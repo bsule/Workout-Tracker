@@ -40,11 +40,16 @@ export function CloudConflictPrompt() {
   useEffect(() => {
     if (userId == null) return
     let cancelled = false
+    // True while this effect holds the open flag but has no alert up yet
+    // (it is reading the cloud copy). Cleanup hands the flag back, so the
+    // next user's prompt is not skipped while this download finishes.
+    let preparing = false
 
     async function maybeShow() {
       if (cancelled || isCloudNewerPromptOpen()) return
       if (!shouldPromptCloudNewer()) return
       setCloudNewerPromptOpen(true)
+      preparing = true
       // Mark before showing: being asked is what counts, not answering.
       markCloudNewerPrompted()
 
@@ -56,10 +61,10 @@ export function CloudConflictPrompt() {
         mobileSync.previewRemote().catch(() => null),
         localCounts(),
       ])
-      if (cancelled) {
-        setCloudNewerPromptOpen(false)
-        return
-      }
+      // Cancelled: cleanup already gave the flag back, and another prompt may
+      // hold it by now.
+      if (cancelled) return
+      preparing = false
 
       Alert.alert(
         "Cloud has newer data",
@@ -135,6 +140,10 @@ export function CloudConflictPrompt() {
     return () => {
       cancelled = true
       unsubscribe()
+      if (preparing) {
+        preparing = false
+        setCloudNewerPromptOpen(false)
+      }
     }
   }, [userId])
 

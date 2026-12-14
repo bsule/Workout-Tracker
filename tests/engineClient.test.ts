@@ -40,7 +40,9 @@ it('serializes replacements with commands and refreshes subscribed queries in th
     return {command_id:'replace',generation,revision,result:null}
   })
   const edit=client.execute('next',{},'now','today')
-  await replace;await edit;await Promise.resolve();await Promise.resolve()
+  // The refresh reads once the queued edit has settled (reads wait for queued
+  // writes), so give it a few microtasks rather than exactly two.
+  await replace;await edit;for(let i=0;i<10;i++)await Promise.resolve()
   expect(events).toEqual(['replace:4','edit:2'])
   expect(client.version).toEqual({generation:2,revision:6})
   expect(client.snapshot('counts',query)).toEqual({status:'ready',value:2,revision:6})

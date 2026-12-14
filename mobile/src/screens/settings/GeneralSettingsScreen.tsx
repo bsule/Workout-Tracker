@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
 import { Alert, ScrollView, StyleSheet, Text } from "react-native"
 import { useWorkoutApi } from "@lift/engine-client/react"
-import { guardWrite } from "../../components/writeError"
+import { guardWrite, reportWriteError } from "../../components/writeError"
 import { SegmentRow, SettingsFooter, SettingsGroup } from "../../components/SettingRows"
 import { useSettings, useWeightUnit } from "../../settings/SettingsProvider"
 import { theme } from "../../theme/theme"
@@ -28,6 +28,9 @@ export function GeneralSettingsScreen() {
         ]),
     })
   ).current
+  function pickTheme(mode: ThemeMode) {
+    chooseTheme(mode).catch((e: unknown) => reportWriteError(e, "Couldn't save theme"))
+  }
 
   return (
     <ScrollView
@@ -84,8 +87,8 @@ export function GeneralSettingsScreen() {
         <SegmentRow
           label="Theme"
           options={[
-            { label: "Dark", active: themeMode === "dark", onPress: () => chooseTheme("dark") },
-            { label: "Light", active: themeMode === "light", onPress: () => chooseTheme("light") },
+            { label: "Dark", active: themeMode === "dark", onPress: () => pickTheme("dark") },
+            { label: "Light", active: themeMode === "light", onPress: () => pickTheme("light") },
           ]}
         />
       </SettingsGroup>

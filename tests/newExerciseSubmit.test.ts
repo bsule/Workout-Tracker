@@ -11,7 +11,7 @@ function ui() {
 }
 
 describe("Create exercise", () => {
-  it("after a successful create the button stays off and a second tap creates nothing", async () => {
+  it("after a successful create a second tap creates nothing", async () => {
     const u = ui()
     const create = vi.fn(async () => ({ id: 9, name: "Row" }))
     const submit = createExerciseSubmit(u)
@@ -20,7 +20,16 @@ describe("Create exercise", () => {
     expect(create).toHaveBeenCalledOnce()
     expect(u.onCreated).toHaveBeenCalledOnce()
     expect(u.onCreated).toHaveBeenCalledWith({ id: 9, name: "Row" })
-    expect(u.setSubmitting.mock.calls).toEqual([[true]])
+  })
+
+  // If navigation does not take over (the picker declined the hand-off), the
+  // spinner must not run forever. The form keeps the button off on its own.
+  it("stops the spinner once the create has been handed off", async () => {
+    const u = ui()
+    const submit = createExerciseSubmit(u)
+    await submit(async () => ({ id: 9 }))
+    expect(u.setSubmitting.mock.calls).toEqual([[true], [false]])
+    expect(u.setSubmitting.mock.invocationCallOrder[1]).toBeGreaterThan(u.onCreated.mock.invocationCallOrder[0])
   })
 
   it("a double tap during the create sends one create", async () => {

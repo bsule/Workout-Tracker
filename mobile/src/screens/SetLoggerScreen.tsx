@@ -62,6 +62,7 @@ import { guardWrite, reportWriteError } from "../components/writeError"
 import { SetSaveQueue, type TapSet } from "../setLogger/saveQueue"
 import { claimNextPlannedSet, releaseLandedPlannedSets } from "../setLogger/plannedClaims"
 import { loggerWorkoutQueries } from "../setLogger/workoutQueries"
+import { leavingRowsAfterDelete } from "../setLogger/leavingRows"
 import { createClaims } from "../state/claims"
 import { HISTORY_PAGE_DAYS } from "@lift/engine-client"
 import type {
@@ -917,8 +918,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // commits. Holding the id lets the record card count that set as logged on
   // the click frame, and stop counting it the moment `sets` agrees - so it is
   // never counted twice.
-  const [optimisticPlannedId, setOptimisticPlannedId] = useState<number | null>(
-    null
+  // One id per Save in flight: a fast double Save now logs two planned sets.
+  const [optimisticPlannedIds, setOptimisticPlannedIds] = useState<ReadonlySet<number>>(
+    () => new Set()
   )
   // Planned sets a tap is already logging. A second Save (or Hit) before the
   // refresh lands reads the same rows; it must take the next planned set, not
@@ -1257,7 +1259,8 @@ export function SetLoggerScreen({ route, navigation }: any) {
     const next = new Set(leavingIdsRef.current)
     for (const id of ids) next.add(id)
     leavingIdsRef.current = next
-    setLeavingIds(next)
+    // The rendered list also keeps rows whose delete is sent but not back yet.
+    setLeavingIds(leavingRowsAfterDelete(next, sentDeletesRef.current, ids))
   }
 
   // Note editor sheet state. Triggered by the "Note" swipe action on a row.
@@ -1517,15 +1520,12 @@ export function SetLoggerScreen({ route, navigation }: any) {
     // `pendingAdds` clears one render after the real rows land. Count only
     // the placeholders whose row has yet to land, so that never double-counts.
     logged += matchPendingAdds(sets, pendingAdds).waiting.length
-    // Planned-set path: count the row until `sets` reports it logged.
-    if (
-      optimisticPlannedId != null &&
-      sets.some((s) => s.id === optimisticPlannedId && s.is_planned)
-    ) {
-      logged++
+    // Planned-set path: count each row until `sets` reports it logged.
+    for (const id of optimisticPlannedIds) {
+      if (sets.some((s) => s.id === id && s.is_planned)) logged++
     }
     return logged + 1
-  }, [sets, pendingAdds, optimisticPlannedId, leavingIds])
+  }, [sets, pendingAdds, optimisticPlannedIds, leavingIds])
 
   // Editing an existing set does not change what comes next, so the card holds
   // still. Without this it jumps as a side effect of tapping a row, which reads
@@ -1674,6 +1674,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
         const id = editingSetId
         const editingRow = sets.find((s) => s.id === id)
         const editingPlanned = editingRow?.is_planned === true
+        // Logging a planned set through Edit claims it too, so a Save tapped
+        // before the refresh takes the next planned set instead of this one.
+        const tookClaim = editingPlanned && plannedClaims.claim(id)
         // An untouched weight field keeps the stored weight as it is, rather
         // than the rounded display value converted back (100 kg would save as
         // 100.0175 kg for a lb user and could move PR stars).
@@ -1694,7 +1697,12 @@ export function SetLoggerScreen({ route, navigation }: any) {
         setTimeout(() => {
           if (editingPlanned) {
             guardWrite(
-              api.logPlannedSet(id, { ...weightPatch, reps: r, created_at: new Date(loggedAt).toISOString() }),
+              api
+                .logPlannedSet(id, { ...weightPatch, reps: r, created_at: new Date(loggedAt).toISOString() })
+                .catch((error: unknown) => {
+                  if (tookClaim) plannedClaims.release(id)
+                  throw error
+                }),
               "Couldn't save set"
             )
           } else {
@@ -1737,7 +1745,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
         if (queued) {
           // Logging against a planned set: same row, fade weight/reps update
           // would be jarring, so no animation.
-          setOptimisticPlannedId(queued.id)
+          setOptimisticPlannedIds((prev) => new Set(prev).add(queued.id))
           // One timestamp for the row and the timer outside the app.
           const loggedAt = Date.now()
           startRestTimer(loggedAt)
@@ -1749,7 +1757,13 @@ export function SetLoggerScreen({ route, navigation }: any) {
             })
             .catch((error: unknown) => {
               plannedClaims.release(queued.id)
-              if (mountedRef.current) setOptimisticPlannedId(null)
+              if (mountedRef.current) {
+                setOptimisticPlannedIds((prev) => {
+                  const next = new Set(prev)
+                  next.delete(queued.id)
+                  return next
+                })
+              }
               reportWriteError(error, "Couldn't save set")
             })
         } else {
@@ -4041,7 +4055,9 @@ function SetListEmptyTransition({
         {children}
       </Animated.View>
       <Animated.View
-        pointerEvents="none"
+        // Touchable once shown, so the "since last set" line opens Reset and
+        // Stop. The fading list underneath takes no touches while empty.
+        pointerEvents={empty ? "box-none" : "none"}
         accessibilityElementsHidden={!empty}
         importantForAccessibility={empty ? "auto" : "no-hide-descendants"}
         onLayout={(event) => setEmptyHeight(event.nativeEvent.layout.height)}

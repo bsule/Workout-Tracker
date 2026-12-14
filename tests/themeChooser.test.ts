@@ -40,3 +40,15 @@ it("switching back and forth saves each change", async () => {
   await choose("dark")
   expect(d.store.mock.calls).toEqual([["light"], ["dark"]])
 })
+
+it("a failed save puts the previous mode back and lets the user try again", async () => {
+  const d = deps()
+  d.store.mockRejectedValueOnce(new Error("disk full"))
+  const choose = createThemeChooser("dark", d)
+  await expect(choose("light")).rejects.toThrow("disk full")
+  expect(d.show.mock.calls).toEqual([["light"], ["dark"]])
+  expect(d.notify).not.toHaveBeenCalled()
+  await choose("light")
+  expect(d.store).toHaveBeenCalledTimes(2)
+  expect(d.notify).toHaveBeenCalledOnce()
+})

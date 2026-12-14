@@ -158,10 +158,11 @@ export function CalendarScreen({ navigation, route }: any) {
   const queryOptions = useScreenQueryOptions(true)
   // Gated on detailReady alongside DayWorkoutContent: the day's workout
   // carries all its sets, so reading it during the transition would
-  // reintroduce the freeze the deferral is meant to remove.
+  // reintroduce the freeze the deferral is meant to remove. `enabled`, not
+  // `active`: an inactive query still reads once when nothing is cached.
   const workoutQuery = useWorkoutByDate(selectedDate, {
     ...queryOptions,
-    active: queryOptions.active !== false && detailReady,
+    enabled: detailReady,
   })
   const noteQuery = useDayNote(selectedDate, queryOptions)
   const weekdayLabels =
@@ -490,9 +491,11 @@ const MonthPage = memo(function MonthPage({
   // Paused while the screen is covered. Only the visible month catches up
   // before a screen above pops back to it.
   const pageOptions = useScreenQueryOptions(active)
+  // `enabled`, not `active`: an inactive query still reads once when nothing
+  // is cached, which read during the slide-in this gate defers.
   const monthOptions = {
     ...pageOptions,
-    active: pageOptions.active !== false && detailReady,
+    enabled: detailReady,
   }
   const calendar = queryValue(useCalendarMonth(monthKey, monthOptions), EMPTY_CALENDAR)
   const plannedList = queryValue(usePlannedDates(monthKey, monthOptions), EMPTY_DATES)

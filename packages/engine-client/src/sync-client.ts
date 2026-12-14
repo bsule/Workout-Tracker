@@ -1,4 +1,4 @@
-import {SnapshotHttp,type RemoteSnapshot,type SyncQuota} from './snapshot-http'
+import {SnapshotHttp,SyncConflict,type RemoteSnapshot,type SyncQuota} from './snapshot-http'
 export interface UploadSnapshot {bytes:Uint8Array;generation:number;revision:number;etag:string|null;deviceId:string}
 export interface SyncEngine {
   prepareUpload(now:string):Promise<UploadSnapshot>
@@ -25,7 +25,13 @@ export class EngineSync {
    * empty) when the user chose to overwrite a newer cloud copy. */
   push(overwriteEtag?:string|null):Promise<{quota:SyncQuota|null}>{
     if(!this.active)return Promise.reject(new Error('Sync session closed.'))
-    if(this.running)return this.running
+    if(this.running){
+      if(overwriteEtag===undefined)return this.running
+      // An overwrite while a normal push runs. If that push lands, the cloud
+      // already holds this device's data; if the cloud refused it, run the
+      // overwrite. Any other failure (offline, quota) would fail again.
+      return this.running.catch(error=>error instanceof SyncConflict?this.push(overwriteEtag):Promise.reject(error))
+    }
     const run=(async()=>{
       const source=await this.engine.prepareUpload(this.now());this.check()
       const expected=overwriteEtag===undefined?source.etag:overwriteEtag

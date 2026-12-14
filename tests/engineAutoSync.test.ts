@@ -121,6 +121,64 @@ describe("cloud copy", () => {
     expect(h.calls).toHaveLength(2)
   })
 
+  // An overwrite tapped while an automatic push is still running used to join
+  // it as a normal push, which could then fail with a conflict.
+  it("an overwrite during a push that lands sends nothing more", async () => {
+    let land!: () => void
+    const held = () => new Promise<Response>((r) => { land = () => r(ok()) })
+    const h = harness([held, remote])
+    const auto = h.service.syncNow()
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1))
+    const overwrite = h.service.forcePush()
+    await vi.waitFor(() => expect(h.calls).toHaveLength(2))
+    land()
+    await auto
+    await expect(overwrite).resolves.toEqual({ quota })
+    expect(h.calls.filter((c) => c.method === "PUT")).toHaveLength(1)
+  })
+
+  it("an overwrite during a push that is refused runs as an overwrite", async () => {
+    let refuse!: () => void
+    const held = () => new Promise<Response>((r) => { refuse = () => r(stale()) })
+    const h = harness([held, remote, ok])
+    const auto = h.service.syncNow()
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1))
+    const overwrite = h.service.forcePush()
+    await vi.waitFor(() => expect(h.calls).toHaveLength(2))
+    refuse()
+    expect(await auto).toEqual({ kind: "stale", remoteEtag: "cloud" })
+    await expect(overwrite).resolves.toEqual({ quota })
+    expect(h.calls[2]).toMatchObject({ method: "PUT", ifMatch: '"cloud"' })
+  })
+
+  it("an overwrite during a push that fails for another reason does not push again", async () => {
+    let fail!: () => void
+    const held = () => new Promise<Response>((r) => { fail = () => r(new Response("down", { status: 503 })) })
+    const h = harness([held, remote])
+    const auto = h.service.syncNow().catch((e) => e)
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1))
+    const overwrite = h.service.forcePush().catch((e) => e)
+    await vi.waitFor(() => expect(h.calls).toHaveLength(2))
+    fail()
+    await auto
+    expect(await overwrite).toBeInstanceOf(Error)
+    expect(h.calls.filter((c) => c.method === "PUT")).toHaveLength(1)
+  })
+
+  it("an overwrite refused because the cloud moved after the preview retries once with its etag", async () => {
+    const moved = () => new Response(JSON.stringify({ etag: "cloud-2" }), { status: 412 })
+    const h = harness([remote, moved, ok])
+    await expect(h.service.forcePush()).resolves.toEqual({ quota })
+    expect(h.calls.map((c) => c.ifMatch)).toEqual([null, '"cloud"', '"cloud-2"'])
+  })
+
+  it("an overwrite refused twice gives up", async () => {
+    const moved = () => new Response(JSON.stringify({ etag: "cloud-2" }), { status: 412 })
+    const h = harness([remote, moved, moved])
+    await expect(h.service.forcePush()).rejects.toThrow("Cloud snapshot changed")
+    expect(h.calls).toHaveLength(3)
+  })
+
   it("force push to an empty cloud uses If-None-Match", async () => {
     const h = harness([() => new Response(null, { status: 204 }), ok])
     await h.service.forcePush()

@@ -443,6 +443,9 @@ describe("the cloud-is-newer prompt", () => {
 })
 
 describe("an explicit Sync now always answers", () => {
+  // The open flag is module state that configure and clear leave alone; a
+  // failing test must not leave it set for the next one.
+  afterEach(() => setCloudNewerPromptOpen(false))
   beforeEach(() => {
     loadSnapshot(snapshotWithData())
     configureSyncClock(memoryClock(String(Date.now() - 5 * DAY)))

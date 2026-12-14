@@ -8,8 +8,9 @@ interface SubmitUi {
 
 /**
  * The new-exercise form's Create action. One create per form: after a
- * success the button stays off, because navigation has taken over and a
- * second tap would make a duplicate (the engine does not dedupe names). A
+ * success a second tap does nothing, because the engine does not dedupe names
+ * and it would make a duplicate. The spinner still stops after the hand-off,
+ * in case navigation declined it; the form keeps the button off itself. A
  * failure turns it back on so the user can fix the name and retry.
  */
 export function createExerciseSubmit(ui: SubmitUi) {
@@ -30,5 +31,6 @@ export function createExerciseSubmit(ui: SubmitUi) {
     }
     state = "done"
     ui.onCreated(created)
+    ui.setSubmitting(false)
   }
 }

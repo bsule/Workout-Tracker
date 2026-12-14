@@ -25,6 +25,9 @@ interface Entry {
   stale: boolean
   /** A read is in flight. */
   reading: boolean
+  /** The read in flight, shared by every subscriber and prefetch that asks
+   * while it runs. Cleared when a commit or an unsubscribe cancels it. */
+  pending: Promise<void> | null
 }
 /** Unsubscribed results kept so a screen that opens again, or a covered
  * screen, shows its last data at once instead of a blank loading frame. */
@@ -104,6 +107,17 @@ export class EngineClient {
   private entries = new Map<string, Entry>()
   private revision = 0
   private writes: Promise<void> = Promise.resolve()
+  /** Writes queued and not yet settled. Reads wait for `writes` only when
+   * there are some, so an idle session still reads at once. */
+  private queuedWrites = 0
+  /** Put a write on the queue: runs after the writes before it. */
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    this.queuedWrites++
+    const run = this.writes.then(work)
+    const settle = () => { this.queuedWrites-- }
+    this.writes = run.then(settle, settle)
+    return run
+  }
   /** Read-only captures still running; `close` waits for them. */
   private observers = new Set<Promise<unknown>>()
   private currentGeneration: number
@@ -121,12 +135,14 @@ export class EngineClient {
       }
       entry.request++
       entry.stale = true
+      entry.reading = false
+      entry.pending = null
       if (replaced) {
         // Another dataset: never show the outgoing one's rows.
         entry.state = { status: 'loading' }
         for (const listener of entry.listeners) listener()
       }
-      if (entry.listeners.size) void this.refresh(key, entry)
+      if (entry.listeners.size) void this.load(key, entry)
     }
   }
 
@@ -147,7 +163,7 @@ export class EngineClient {
   private entry(key: string, query: unknown) {
     let entry = this.entries.get(key)
     if (!entry) {
-      entry = { query, state: { status: 'loading' }, listeners: new Set(), request: 0, stale: true, reading: false }
+      entry = { query, state: { status: 'loading' }, listeners: new Set(), request: 0, stale: true, reading: false, pending: null }
       this.entries.set(key, entry)
       this.markIdle(key)
     }
@@ -163,7 +179,7 @@ export class EngineClient {
     this.idle.delete(key)
     // Read on subscribe unless the kept result is still current, so a
     // commit between the first render and this subscription is not missed.
-    if (entry.stale || entry.state.status !== 'ready') void this.refresh(key, entry)
+    if (entry.stale || entry.state.status !== 'ready') void this.load(key, entry)
     return () => {
       entry.listeners.delete(listener)
       if (!entry.listeners.size && this.entries.get(key) === entry) {
@@ -171,6 +187,7 @@ export class EngineClient {
           // Drop the in-flight read; the kept value may now be behind.
           entry.request++
           entry.reading = false
+          entry.pending = null
           entry.stale = true
         }
         this.markIdle(key)
@@ -183,12 +200,35 @@ export class EngineClient {
     if (this.closed) return Promise.resolve()
     const entry = this.entry(key, query)
     if (!entry.stale && entry.state.status === 'ready') return Promise.resolve()
-    return this.refresh(key, entry)
+    return this.load(key, entry).then(() => {
+      // A commit cancelled the read this joined. Read once more, so a screen
+      // prepared before it is revealed is current, not loading or behind.
+      if (this.closed || this.entries.get(key) !== entry) return
+      if (entry.stale && entry.state.status !== 'error') return this.load(key, entry)
+    })
+  }
+  /** Join the read in flight for this entry, or start one. */
+  private load(key: string, entry: Entry): Promise<void> {
+    if (entry.pending) return entry.pending
+    const read = this.refresh(key, entry)
+    entry.pending = read
+    void read.then(() => {
+      if (entry.pending === read) entry.pending = null
+    })
+    return read
   }
   private async refresh(key: string, entry: Entry, staleRetries = 0): Promise<void> {
     if (this.closed) return
     const request = ++entry.request
     entry.reading = true
+    // Like query(): read after the writes accepted so far. A read sent ahead of
+    // a queued command returns data that command is about to replace, and a
+    // commit that lands while this waits cancels it before it reaches the
+    // engine, so a burst of commands costs one read.
+    if (this.queuedWrites) {
+      await this.writes
+      if (this.closed || request !== entry.request || this.entries.get(key) !== entry) return
+    }
     try {
       const reply = await readQuery(this.transport, entry.query)
       if (this.closed || request !== entry.request || this.entries.get(key) !== entry) return
@@ -227,7 +267,7 @@ export class EngineClient {
    * Replacement receipts advance the generation and invalidate old views. */
   commit<T>(effect: (version: {generation:number; revision:number}) => Promise<Receipt<T>>, command?: unknown): Promise<Receipt<T>> {
     if (this.closed) return Promise.reject(new Error('Engine session closed.'))
-    const run = this.writes.then(async () => {
+    const run = this.enqueue(async () => {
       const base = this.version
       const reply = await effect(base)
       if (this.closed) throw new Error('Engine session closed during command.')
@@ -243,14 +283,13 @@ export class EngineClient {
       this.invalidate(replaced, command)
       return reply
     })
-    this.writes = run.then(() => {}, () => {})
     return run
   }
   /** Atomically replace the entire snapshot dataset with a new snapshot */
   replaceSnapshot(snapshot: unknown): Promise<{generation: number; revision: number}> {
     if (this.closed) return Promise.reject(new Error('Engine session closed.'))
     if (!this.transport.replaceSnapshot) return Promise.reject(new Error('Transport does not support replaceSnapshot.'))
-    const run = this.writes.then(async () => {
+    const run = this.enqueue(async () => {
       const base = this.version
       const reply = await this.transport.replaceSnapshot!(snapshot, base.generation + 1, 1)
       this.currentGeneration = reply.generation
@@ -258,15 +297,13 @@ export class EngineClient {
       this.invalidate(true)
       return reply
     })
-    this.writes = run.then(() => {}, () => {})
     return run
   }
   /** Serialize storage effects with commands, without treating a read or sync
    * acknowledgement as a new data revision. Never hold this across HTTP. */
   effect<T>(effect: (version: {generation:number; revision:number}) => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error('Engine session closed.'))
-    const run = this.writes.then(() => effect(this.version))
-    this.writes = run.then(() => {}, () => {})
+    const run = this.enqueue(() => effect(this.version))
     return run.then(result => {
       if (this.closed) throw new Error('Engine session closed during effect.')
       return result

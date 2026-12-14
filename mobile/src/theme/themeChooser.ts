@@ -15,9 +15,17 @@ export function createThemeChooser(initial: ThemeMode, deps: ThemeChooserDeps) {
   let current = initial
   return async function choose(mode: ThemeMode) {
     if (mode === current) return
+    const previous = current
     current = mode
     deps.show(mode)
-    await deps.store(mode)
+    try {
+      await deps.store(mode)
+    } catch (error) {
+      // Not saved: show the mode that is still stored, so a retry is a change.
+      current = previous
+      deps.show(previous)
+      throw error
+    }
     deps.notify()
   }
 }

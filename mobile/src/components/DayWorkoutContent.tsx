@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import type { WorkoutExercise } from "@lift/core"
 import { queryValue, useWorkoutByDate, useWorkoutApi } from "@lift/engine-client/react"
@@ -25,6 +25,11 @@ export function DayWorkoutContent({ date, onPressExercise }: Props) {
   const startClaims = useRef(createClaims<number>()).current
   // Prepared before a screen above pops back, like the old snapshot read.
   const workout = queryValue(useWorkoutByDate(date, useScreenQueryOptions(true)), null)
+  // Free the claim once the workout is no longer planned here, so a restore
+  // that puts it back to planned can start it again.
+  useEffect(() => {
+    startClaims.retain((id) => workout?.id === id && workout.status === "planned")
+  }, [workout, startClaims])
 
   if (!workout) {
     return (

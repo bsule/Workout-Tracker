@@ -23,9 +23,13 @@ export class WorkoutApi {
   async createWorkout(date:string){const result=await this.command<{row:{id:number};merged_into_finished:boolean}>({op:'create_workout',date});return {...await this.getWorkout(result.row.id),merged_into_finished:result.merged_into_finished}}
   async getWorkout(id:number){const value=await this.query<Workout|null>({kind:'workout',id});if(!value)throw new Error('Workout not found');return value}
   getWorkoutByDate(date:string){return this.query<Workout|null>({kind:'workout_by_date',date})}
-  async patchWorkout(id:number,patch:Partial<Pick<Workout,'notes'|'started_at'|'finished_at'|'gym'|'status'>>){await this.command({op:'patch_workout',id,patch});return this.getWorkout(id)}
-  async startPlannedWorkout(id:number){const now=this.clock().toISOString();return this.patchWorkout(id,{status:'active',started_at:now})}
-  async finishWorkout(id:number){const now=this.clock().toISOString();return this.patchWorkout(id,{status:'done',finished_at:now})}
+  /** Patch a workout and read nothing back: subscribed screens refresh from
+   * the commit, and a read-back threw when the workout was deleted meanwhile. */
+  async updateWorkout(id:number,patch:Partial<Pick<Workout,'notes'|'started_at'|'finished_at'|'gym'|'status'>>):Promise<void>{await this.command({op:'patch_workout',id,patch})}
+  /** updateWorkout plus the workout read back, for the web's localApi contract. */
+  async patchWorkout(id:number,patch:Partial<Pick<Workout,'notes'|'started_at'|'finished_at'|'gym'|'status'>>){await this.updateWorkout(id,patch);return this.getWorkout(id)}
+  startPlannedWorkout(id:number){const now=this.clock().toISOString();return this.updateWorkout(id,{status:'active',started_at:now})}
+  finishWorkout(id:number){const now=this.clock().toISOString();return this.updateWorkout(id,{status:'done',finished_at:now})}
   async deleteWorkout(id:number){await this.command({op:'delete_workout',id})}
   async addExerciseToWorkout(workoutId:number,exerciseId:number){const row=await this.command<{id:number}>({op:'add_exercise',workout_id:workoutId,exercise_id:exerciseId});const workout=await this.getWorkout(workoutId);const we=workout.exercises.find(e=>e.id===row.id);if(!we)throw new Error('Workout exercise not found');return we}
   async removeExerciseFromWorkout(_workoutId:number,weId:number){await this.command({op:'remove_exercise',we_id:weId})}
@@ -43,7 +47,7 @@ export class WorkoutApi {
   async deleteSets(ids:number[]){await this.command({op:'delete_sets',ids})}
   async copyFromWorkout(targetId:number,sourceId:number,withSets=false){await this.command({op:'copy_workout',target_id:targetId,source_id:sourceId,with_sets:withSets});return this.getWorkout(targetId)}
   setDayNote(date:string,text:string){return this.command<void>({op:'set_day_note',date,text})}
-  setWorkoutNote(id:number,text:string){return this.patchWorkout(id,{notes:text.trim()})}
+  setWorkoutNote(id:number,text:string){return this.updateWorkout(id,{notes:text.trim()})}
   setExerciseNote(weId:number,text:string){return this.command<void>({op:'set_exercise_note',we_id:weId,text})}
   listGyms(){return this.query<Gym[]>({kind:'gyms'})}
   createGym(name:string){return this.command<Gym>({op:'create_gym',name})}

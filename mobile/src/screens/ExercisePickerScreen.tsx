@@ -10,6 +10,7 @@ import {
   type TextInputInstance,
 } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
+import { useNavigationState } from "@react-navigation/native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { Category, Exercise } from "@lift/core"
 
@@ -24,6 +25,7 @@ import { CategoryChips } from "../components/CategoryChips"
 import { NewExerciseView } from "../components/NewExerciseView"
 import { createPickerSelectionGuard } from "../navigation/workoutPickerGuard"
 import { bindPickerInteraction } from "../navigation/pickerLifecycle"
+import { isPickerListLive } from "../navigation/pickerListLive"
 
 type Mode = "pick" | "new"
 
@@ -143,15 +145,20 @@ function PickView({
   const [search, setSearch] = useState("")
   const [category, setCategory] = useState<string | null>(null)
   const searchRef = useRef<TextInputInstance>(null)
-  // Not focus-gated: MainTabs preloads this screen while it is hidden, and
-  // the list must be in hand when it opens. The preloaded picker is replaced
-  // after every pick, so it follows few commits.
-  const exercisesQuery = useExercisesQuery({
-    q: search || undefined,
-    category: (category as Category | null) ?? undefined,
-    sort: "last_performed",
-    today: todayString(),
-  })
+  // MainTabs preloads this screen while it is hidden, and the list must be in
+  // hand when it opens, so it stays live while Main is on top. Under any other
+  // screen (a set logger opened from a Day card) it freezes instead of
+  // re-reading after every logged set, and catches up once back on Main.
+  const listLive = useNavigationState(isPickerListLive)
+  const exercisesQuery = useExercisesQuery(
+    {
+      q: search || undefined,
+      category: (category as Category | null) ?? undefined,
+      sort: "last_performed",
+      today: todayString(),
+    },
+    { active: listLive }
+  )
   const exercises = queryValue(exercisesQuery, EMPTY_EXERCISES)
 
   return (

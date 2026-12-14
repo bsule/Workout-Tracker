@@ -39,15 +39,19 @@ export function NewExerciseView({
   const [category, setCategory] = useState<string>(initialCategory ?? "chest")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Set once the exercise exists: the button stays off, so a second tap
+  // cannot make a duplicate while navigation takes over.
+  const [created, setCreated] = useState(false)
   const onCreatedRef = useRef(onCreated)
   onCreatedRef.current = onCreated
-  // One create per form: the button stays off after a success, while
-  // navigation takes over, so a second tap cannot make a duplicate.
   const submit = useRef(
     createExerciseSubmit({
       setSubmitting,
       setError,
-      onCreated: (ex) => onCreatedRef.current(ex),
+      onCreated: (ex) => {
+        setCreated(true)
+        onCreatedRef.current(ex)
+      },
     })
   ).current
 
@@ -102,7 +106,7 @@ export function NewExerciseView({
           label="Create exercise"
           onPress={onCreate}
           loading={submitting}
-          disabled={!name.trim()}
+          disabled={!name.trim() || created}
         />
       </ScrollView>
     </KeyboardAvoidingView>

@@ -120,7 +120,14 @@ export class EngineSyncService {
     const remote = await sync.preview()
     let quota: SyncQuota | null
     try {
-      ;({ quota } = this.remember(await sync.push(remote?.etag ?? null)))
+      try {
+        ;({ quota } = this.remember(await sync.push(remote?.etag ?? null)))
+      } catch (error) {
+        // The cloud moved between the preview and the push. The refusal says
+        // which version it holds now, so overwrite that one (once).
+        if (!(error instanceof SyncConflict)) throw error
+        ;({ quota } = this.remember(await sync.push(error.remoteEtag)))
+      }
     } catch (error) {
       if (error instanceof SyncQuotaError && error.quota) this.lastQuota = error.quota
       throw error

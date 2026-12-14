@@ -466,6 +466,11 @@ function DayContent({
   // `status` stays "planned" until the refresh lands, so a double tap on
   // Start passed the check twice and sent two start commands.
   const startClaims = useRef(createClaims<number>()).current
+  // Free the claim once the workout is no longer planned here, so a restore
+  // that puts it back to planned can start it again.
+  useEffect(() => {
+    startClaims.retain((id) => workout?.id === id && workout.status === "planned")
+  }, [workout, startClaims])
   function handleStart() {
     if (!workout || workout.status !== "planned") return
     const id = workout.id
@@ -885,7 +890,7 @@ function GymPickerModal({
     onClose()
     if (name === workout.gym) return
     deferMutation(() => {
-      guardWrite(api.patchWorkout(workout.id, { gym: name }), "Couldn't set gym")
+      guardWrite(api.updateWorkout(workout.id, { gym: name }), "Couldn't set gym")
     })
   }
 
@@ -893,7 +898,7 @@ function GymPickerModal({
     Keyboard.dismiss()
     onClose()
     deferMutation(() => {
-      guardWrite(api.patchWorkout(workout.id, { gym: "" }), "Couldn't clear gym")
+      guardWrite(api.updateWorkout(workout.id, { gym: "" }), "Couldn't clear gym")
     })
   }
 
@@ -909,7 +914,7 @@ function GymPickerModal({
       // The engine runs these in order: the gym exists before the workout
       // names it.
       if (!existing) guardWrite(api.createGym(name), "Couldn't add gym")
-      guardWrite(api.patchWorkout(workout.id, { gym: existing ?? name }), "Couldn't set gym")
+      guardWrite(api.updateWorkout(workout.id, { gym: existing ?? name }), "Couldn't set gym")
     })
   }
 
