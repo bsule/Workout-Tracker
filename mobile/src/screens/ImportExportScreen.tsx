@@ -23,6 +23,7 @@ import {
 import { useAuth } from "../auth/AuthProvider"
 import { useEngineDataApi } from "@lift/engine-client/react"
 import { Button } from "../components/Button"
+import { confirmOnce, useConfirmGate } from "../components/confirmOnce"
 import { theme } from "../theme/theme"
 import { formatTimestamp } from "../format"
 import { Card } from "../components/Card"
@@ -46,6 +47,9 @@ type PendingImport =
     }
 
 export function ImportExportScreen() {
+  // One "Replace everything?" at a time: confirming two stacked alerts ran
+  // two full wipe-and-load imports.
+  const confirmGate = useConfirmGate()
   const { user } = useAuth()
   const dataApi = useEngineDataApi()
 
@@ -186,21 +190,12 @@ export function ImportExportScreen() {
       return
     }
     if (mode === "replace") {
-      const ok = await new Promise<boolean>((resolve) => {
-        Alert.alert(
-          "Replace everything?",
-          "This permanently deletes every workout, exercise, and set currently in the app, then loads the file. Settings are kept. This cannot be undone.",
-          [
-            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-            {
-              text: "Replace",
-              style: "destructive",
-              onPress: () => resolve(true),
-            },
-          ],
-          { cancelable: true, onDismiss: () => resolve(false) }
-        )
-      })
+      const ok = await confirmOnce(
+        confirmGate,
+        "Replace everything?",
+        "This permanently deletes every workout, exercise, and set currently in the app, then loads the file. Settings are kept. This cannot be undone.",
+        "Replace"
+      )
       if (!ok) return
     }
     setBusy("import")

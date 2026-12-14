@@ -38,6 +38,8 @@ export {
   markCloudNewer,
   markCloudNewerPrompted,
   requestCloudNewerPrompt,
+  setCloudNewerPromptOpen,
+  isCloudNewerPromptOpen,
   hasCloudConflict,
   shouldPromptCloudNewer,
   clearSyncClock,

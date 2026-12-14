@@ -43,7 +43,8 @@ import {
   useWorkoutByDate,
 } from "@lift/engine-client/react"
 import { useScreenQueryOptions } from "../engine/screenQuery"
-import { guardWrite } from "../components/writeError"
+import { guardWrite, reportWriteError } from "../components/writeError"
+import { createClaims, runClaimed } from "../state/claims"
 import { Ionicons } from "@expo/vector-icons"
 import { useIsFocused } from "@react-navigation/native"
 import { Button } from "../components/Button"
@@ -462,9 +463,15 @@ function DayContent({
   }, [rawWorkout])
 
 
+  // `status` stays "planned" until the refresh lands, so a double tap on
+  // Start passed the check twice and sent two start commands.
+  const startClaims = useRef(createClaims<number>()).current
   function handleStart() {
     if (!workout || workout.status !== "planned") return
-    guardWrite(api.startPlannedWorkout(workout.id), "Couldn't start workout")
+    const id = workout.id
+    runClaimed(startClaims, id, () => api.startPlannedWorkout(id)).catch((e: unknown) =>
+      reportWriteError(e, "Couldn't start workout")
+    )
   }
 
   function handlePressExercise(we: WorkoutExercise) {

@@ -112,18 +112,21 @@ export class EngineSyncService {
     }
   }
 
-  /** Overwrite the cloud copy with this device's data, whatever is there. */
-  async forcePush(): Promise<void> {
+  /** Overwrite the cloud copy with this device's data, whatever is there.
+   * Returns the quota from the push reply, so the caller need not fetch it. */
+  async forcePush(): Promise<{ quota: SyncQuota | null }> {
     const { sync } = this.require()
     // Read the cloud's current version so the server accepts the push.
     const remote = await sync.preview()
+    let quota: SyncQuota | null
     try {
-      this.remember(await sync.push(remote?.etag ?? null))
+      ;({ quota } = this.remember(await sync.push(remote?.etag ?? null)))
     } catch (error) {
       if (error instanceof SyncQuotaError && error.quota) this.lastQuota = error.quota
       throw error
     }
     this.options.clock.markSynced()
+    return { quota }
   }
 
   /** The cloud copy with its counts. Only looking never adopts its ETag. */

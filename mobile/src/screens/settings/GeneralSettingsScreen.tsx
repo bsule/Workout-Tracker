@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Alert, ScrollView, StyleSheet, Text } from "react-native"
 import { useWorkoutApi } from "@lift/engine-client/react"
 import { guardWrite } from "../../components/writeError"
@@ -6,6 +6,7 @@ import { SegmentRow, SettingsFooter, SettingsGroup } from "../../components/Sett
 import { useSettings, useWeightUnit } from "../../settings/SettingsProvider"
 import { theme } from "../../theme/theme"
 import { currentMode, setStoredMode, type ThemeMode } from "../../theme/themeMode"
+import { createThemeChooser } from "../../theme/themeChooser"
 
 export function GeneralSettingsScreen() {
   const api = useWorkoutApi()
@@ -15,14 +16,18 @@ export function GeneralSettingsScreen() {
   // needs to follow it.
   const [themeMode, setThemeMode] = useState<ThemeMode>(currentMode())
 
-  async function chooseTheme(m: ThemeMode) {
-    if (m === themeMode) return
-    await setStoredMode(m)
-    setThemeMode(m)
-    Alert.alert("Restart required", "Quit and reopen the app to apply the new theme.", [
-      { text: "OK" },
-    ])
-  }
+  // Tracks the chosen mode itself: React state only changed after the
+  // storage write, so a double tap saved twice and alerted twice.
+  const chooseTheme = useRef(
+    createThemeChooser(themeMode, {
+      store: setStoredMode,
+      show: setThemeMode,
+      notify: () =>
+        Alert.alert("Restart required", "Quit and reopen the app to apply the new theme.", [
+          { text: "OK" },
+        ]),
+    })
+  ).current
 
   return (
     <ScrollView

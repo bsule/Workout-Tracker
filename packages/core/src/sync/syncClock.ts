@@ -63,6 +63,13 @@ let loaded = false
  * button press. In memory only: a request does not outlive the session.
  */
 let forcePrompt = false
+/**
+ * True while the host's prompt is on screen. A Sync now press is answered by
+ * a prompt that is already up, including the one its own refusal just
+ * opened, so requestCloudNewerPrompt() asks for nothing more then. UI state
+ * only: never stored, and not reset by configure or clear.
+ */
+let promptOpen = false
 const listeners = new Set<() => void>()
 
 function emit(): void {
@@ -206,8 +213,21 @@ export function markCloudNewerPrompted(): void {
  */
 export function requestCloudNewerPrompt(): void {
   if (cached.cloudNewerAt === null) return
+  // The prompt on screen already answers the press. A request left pending
+  // here re-opened the same alert after the user chose "Later".
+  if (promptOpen) return
   forcePrompt = true
   emit()
+}
+
+/** The host's prompt opened (true) or closed (false). */
+export function setCloudNewerPromptOpen(open: boolean): void {
+  promptOpen = open
+}
+
+/** True while the host's prompt is on screen. */
+export function isCloudNewerPromptOpen(): boolean {
+  return promptOpen
 }
 
 /** True while a push is known to be refused. Drives the passive marker. */

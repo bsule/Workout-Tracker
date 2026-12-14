@@ -22,6 +22,7 @@ import { ApiError } from "../auth/api"
 import { AI_PROVIDERS } from "../ai"
 import { clearApiKey, getApiKey, setApiKey } from "../ai/keys"
 import { Button } from "../components/Button"
+import { alertOnce, useConfirmGate } from "../components/confirmOnce"
 import { PopupModal } from "../components/PopupModal"
 import { StaticSafeAreaView } from "../components/StaticSafeAreaView"
 import { EXPAND_ANIM } from "../anim"
@@ -53,8 +54,13 @@ export function SettingsScreen({ navigation }: any) {
     | null
   >(null)
 
+  // One confirm at a time: a double tap stacked two, and confirming both ran
+  // the action twice (two full PR recomputes, two logout requests).
+  const confirmGate = useConfirmGate()
+
   function recomputePrs() {
-    Alert.alert(
+    alertOnce(
+      confirmGate,
       "Recompute all PRs?",
       "This clears every PR mark (current and historical) and re-derives them from your set history.",
       [
@@ -88,9 +94,9 @@ export function SettingsScreen({ navigation }: any) {
   }
 
   function confirmLogout() {
-    Alert.alert("Log out?", "You can log back in at any time.", [
+    alertOnce(confirmGate, "Log out?", "You can log back in at any time.", [
       { text: "Cancel", style: "cancel" },
-      { text: "Log out", style: "destructive", onPress: logout },
+      { text: "Log out", style: "destructive", onPress: () => void logout() },
     ])
   }
 

@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 import { Alert } from "react-native"
 import {
   formatLastSynced,
   getSyncClock,
+  isCloudNewerPromptOpen,
   loadSyncClock,
   markCloudNewerPrompted,
+  setCloudNewerPromptOpen,
   shouldPromptCloudNewer,
   subscribeSyncClock,
 } from "@lift/core/sync/syncClock"
@@ -30,16 +32,19 @@ import { mobileSync, type CloudPreview } from "./engineSync"
  */
 export function CloudConflictPrompt() {
   const { user } = useAuth()
-  const openRef = useRef(false)
+  // The id, not the user object: a profile refresh or rename replaces the
+  // object, and re-running this cancelled a prompt mid-download after it was
+  // already marked as shown.
+  const userId = user?.id ?? null
 
   useEffect(() => {
-    if (!user) return
+    if (userId == null) return
     let cancelled = false
 
     async function maybeShow() {
-      if (cancelled || openRef.current) return
+      if (cancelled || isCloudNewerPromptOpen()) return
       if (!shouldPromptCloudNewer()) return
-      openRef.current = true
+      setCloudNewerPromptOpen(true)
       // Mark before showing: being asked is what counts, not answering.
       markCloudNewerPrompted()
 
@@ -52,7 +57,7 @@ export function CloudConflictPrompt() {
         localCounts(),
       ])
       if (cancelled) {
-        openRef.current = false
+        setCloudNewerPromptOpen(false)
         return
       }
 
@@ -60,7 +65,7 @@ export function CloudConflictPrompt() {
         "Cloud has newer data",
         buildMessage(preview, local),
         [
-          { text: "Later", style: "cancel", onPress: () => { openRef.current = false } },
+          { text: "Later", style: "cancel", onPress: () => { setCloudNewerPromptOpen(false) } },
           { text: "Get cloud", onPress: () => void resolve("pull", preview) },
           {
             text: "Overwrite cloud",
@@ -68,7 +73,7 @@ export function CloudConflictPrompt() {
             onPress: () => confirmOverwrite(),
           },
         ],
-        { cancelable: true, onDismiss: () => { openRef.current = false } }
+        { cancelable: true, onDismiss: () => { setCloudNewerPromptOpen(false) } }
       )
     }
 
@@ -80,14 +85,14 @@ export function CloudConflictPrompt() {
         "Overwrite the cloud copy?",
         "The cloud's newer changes will be gone. This cannot be undone.",
         [
-          { text: "Cancel", style: "cancel", onPress: () => { openRef.current = false } },
+          { text: "Cancel", style: "cancel", onPress: () => { setCloudNewerPromptOpen(false) } },
           {
             text: "Overwrite",
             style: "destructive",
             onPress: () => void resolve("push", null),
           },
         ],
-        { cancelable: true, onDismiss: () => { openRef.current = false } }
+        { cancelable: true, onDismiss: () => { setCloudNewerPromptOpen(false) } }
       )
     }
 
@@ -120,7 +125,7 @@ export function CloudConflictPrompt() {
           e instanceof Error ? e.message : "Couldn't reach the server."
         )
       } finally {
-        openRef.current = false
+        setCloudNewerPromptOpen(false)
       }
     }
 
@@ -131,7 +136,7 @@ export function CloudConflictPrompt() {
       cancelled = true
       unsubscribe()
     }
-  }, [user])
+  }, [userId])
 
   return null
 }

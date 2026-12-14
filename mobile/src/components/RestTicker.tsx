@@ -3,6 +3,7 @@ import { Animated, StyleSheet, View } from "react-native"
 import { MenuButton, type MenuAction } from "./MenuPopup"
 import { EASE } from "../anim"
 import { theme, line } from "../theme/theme"
+import { useTick } from "./useTick"
 import { TICKER_HIDE_AFTER_S, elapsedS, formatElapsed } from "@lift/core/format"
 
 const TIMER_MENU: MenuAction[] = [
@@ -37,15 +38,21 @@ const HIDE_AFTER_S = TICKER_HIDE_AFTER_S
  * the anchor (deleting the set it counted from, the 30 minute cutoff) shuts
  * the line with the same motion as Stop timer instead of dropping it in one
  * frame.
+ *
+ * `active={false}` is for a copy kept mounted while hidden (the set logger's
+ * empty state, laid out for its crossfade): it does not tick, and if it
+ * passes the cutoff unseen it shuts without motion.
  */
 export function RestTicker({
   anchorMs,
   onReset,
   onStop,
+  active = true,
 }: {
   anchorMs: number | null
   onReset: () => void
   onStop: () => void
+  active?: boolean
 }) {
   const shown = anchorMs != null && elapsedS(anchorMs) <= HIDE_AFTER_S
   // True once the line has fully shut and renders nothing.
@@ -59,15 +66,13 @@ export function RestTicker({
   // Re-renders 10x/sec; the displayed value reads Date.now() at render time
   // (NOT captured state), so any momentary JS-thread stall during a
   // mutation/persist can only delay the visible second-flip by up to
-  // ~100ms before the next tick re-reads the clock. Keyed on `closed` only,
-  // so the interval stays alive across anchorMs changes. A shut line only
-  // opens again on a new anchor, which is a prop change, so it needs no tick.
-  const [, force] = useState(0)
-  useEffect(() => {
-    if (closed) return
-    const id = setInterval(() => force((c) => c + 1), 100)
-    return () => clearInterval(id)
-  }, [closed])
+  // ~100ms before the next tick re-reads the clock. Keyed on `closed` and
+  // `active` only, so the interval stays alive across anchorMs changes. A
+  // shut line only opens again on a new anchor, which is a prop change, so it
+  // needs no tick; a hidden copy re-renders when it is shown.
+  useTick(!closed && active)
+  // `active` as of the previous render, read by the hiding effect below.
+  const activeBefore = useRef(active)
 
   // Opacity and translateY on the native driver. The tint is a color, which
   // the native driver cannot animate, so it lives on the inner Text alone.
@@ -158,6 +163,12 @@ export function RestTicker({
       setClosed(true)
       return
     }
+    // Hidden, or just shown after passing the cutoff while hidden: nobody saw
+    // it go, so it shuts at once instead of collapsing into view.
+    if (!active || !activeBefore.current) {
+      setClosed(true)
+      return
+    }
     busy.current = true
     shut().start(({ finished }) => {
       // Not finished: a new anchor reopened the line mid-motion, or the
@@ -165,7 +176,11 @@ export function RestTicker({
       if (!finished || !hiding.current) return
       setClosed(true)
     })
-  }, [shown, closed, shut, opacity, shiftY, collapse])
+  }, [shown, closed, active, shut, opacity, shiftY, collapse])
+  // After the hiding effect, so it reads the previous render's value.
+  useEffect(() => {
+    activeBefore.current = active
+  }, [active])
 
   const onSelect = useCallback(
     (id: string) => {

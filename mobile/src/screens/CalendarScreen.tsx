@@ -13,6 +13,7 @@ import {
   type NativeSyntheticEvent,
   type VirtualizedListInstance,
 } from "react-native"
+import { goToDateAction } from "../calendar/goToDate"
 import { Ionicons } from "@expo/vector-icons"
 import type { CalendarMap, Category } from "@lift/core"
 import {
@@ -421,16 +422,13 @@ export function CalendarScreen({ navigation, route }: any) {
                 onPress={() => {
                   setActiveDate(selectedDate)
                   // Works in both contexts:
-                  //   • Tab instance (Calendar tab inside MainTabs): navigate
-                  //     walks up to the parent stack, lands on Main, switches
-                  //     the active tab to Today.
+                  //   • Tab instance (Calendar tab inside MainTabs): the
+                  //     action walks up to the parent stack, lands on Main,
+                  //     switches the active tab to Today.
                   //   • Stack instance (CalendarDate pushed from ExerciseDetail):
-                  //     navigating to "Main" pops both this screen and
-                  //     ExerciseDetail off the stack, then switches the tab.
-                  navigation.navigate("Main", {
-                    screen: "Today",
-                    params: { date: selectedDate },
-                  })
+                  //     it pops back to the existing Main (see goToDateAction:
+                  //     a plain navigate would push a second one).
+                  navigation.dispatch(goToDateAction(selectedDate))
                 }}
                 hitSlop={8}
                 style={({ pressed }) => [styles.goToDateBtn, pressedStyle(pressed)]}

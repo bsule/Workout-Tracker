@@ -60,6 +60,9 @@ import {
 import { useScreenQueryOptions } from "../engine/screenQuery"
 import { guardWrite, reportWriteError } from "../components/writeError"
 import { SetSaveQueue, type TapSet } from "../setLogger/saveQueue"
+import { claimNextPlannedSet, releaseLandedPlannedSets } from "../setLogger/plannedClaims"
+import { loggerWorkoutQueries } from "../setLogger/workoutQueries"
+import { createClaims } from "../state/claims"
 import { HISTORY_PAGE_DAYS } from "@lift/engine-client"
 import type {
   ExerciseHistoryDay,
@@ -737,15 +740,11 @@ export function SetLoggerScreen({ route, navigation }: any) {
   const [tab, setTab] = useState<SubTab>("workout")
 
   // The day's workout, shared with the Day and Calendar screens' cache. Only
-  // a caller that passes no date reads the workout by id instead.
-  const dayQuery = useWorkoutByDate(dayDate ?? "", {
-    ...queryOptions,
-    active: queryOptions.active !== false && dayDate != null,
-  })
-  const byIdQuery = useWorkout(resolved && dayDate == null ? resolved.workoutId : 0, {
-    ...queryOptions,
-    active: queryOptions.active !== false && resolved != null && dayDate == null,
-  })
+  // a caller that passes no date reads the workout by id instead; the other
+  // hook stays mounted but disabled.
+  const workoutQueries = loggerWorkoutQueries(queryOptions, dayDate, resolved?.workoutId ?? null)
+  const dayQuery = useWorkoutByDate(workoutQueries.date, workoutQueries.byDate)
+  const byIdQuery = useWorkout(workoutQueries.workoutId, workoutQueries.byId)
   const dayWorkout: Workout | null = dayDate != null ? queryValue(dayQuery, null) : null
   const realWorkout: Workout | null = resolved
     ? dayDate != null
@@ -921,6 +920,13 @@ export function SetLoggerScreen({ route, navigation }: any) {
   const [optimisticPlannedId, setOptimisticPlannedId] = useState<number | null>(
     null
   )
+  // Planned sets a tap is already logging. A second Save (or Hit) before the
+  // refresh lands reads the same rows; it must take the next planned set, not
+  // log over the first one. A claim ends once `sets` shows the set logged.
+  const plannedClaims = useRef(createClaims<number>()).current
+  useEffect(() => {
+    releaseLandedPlannedSets(sets, plannedClaims)
+  }, [sets, plannedClaims])
 
   // One entry per tap, oldest first: a fast second tap on Save queues a second
   // placeholder instead of replacing the first, so neither row blinks.
@@ -1727,7 +1733,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
           })
         })
       } else {
-        const queued = sets.find((s) => s.is_planned)
+        const queued = claimNextPlannedSet(sets, plannedClaims)
         if (queued) {
           // Logging against a planned set: same row, fade weight/reps update
           // would be jarring, so no animation.
@@ -1742,6 +1748,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
               created_at: new Date(loggedAt).toISOString(),
             })
             .catch((error: unknown) => {
+              plannedClaims.release(queued.id)
               if (mountedRef.current) setOptimisticPlannedId(null)
               reportWriteError(error, "Couldn't save set")
             })
@@ -1985,11 +1992,18 @@ export function SetLoggerScreen({ route, navigation }: any) {
           const w = s.weight
           const r = s.reps
           if (w == null || r == null) return
+          // Reopened before the refresh, or already taken by Save.
+          if (!plannedClaims.claim(s.id)) return
           const loggedAt = Date.now()
           startRestTimer(loggedAt)
           requestAnimationFrame(() => {
             guardWrite(
-              api.logPlannedSet(s.id, { weight: w, reps: r, created_at: new Date(loggedAt).toISOString() }),
+              api
+                .logPlannedSet(s.id, { weight: w, reps: r, created_at: new Date(loggedAt).toISOString() })
+                .catch((error: unknown) => {
+                  plannedClaims.release(s.id)
+                  throw error
+                }),
               "Couldn't save set"
             )
           })
@@ -4540,7 +4554,14 @@ const SetList = memo(function SetList({
         </Text>
       </View>
       {showTimeSinceLastSet && (
-        <RestTicker anchorMs={emptyAnchorMs} onReset={onTimerReset} onStop={onTimerStop} />
+        // Mounted while hidden so the crossfade can measure it; it only
+        // ticks once the empty state is on its way in.
+        <RestTicker
+          anchorMs={emptyAnchorMs}
+          onReset={onTimerReset}
+          onStop={onTimerStop}
+          active={emptying}
+        />
       )}
     </View>
   )

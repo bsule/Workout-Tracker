@@ -1,8 +1,10 @@
+import { useRef } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import type { WorkoutExercise } from "@lift/core"
 import { queryValue, useWorkoutByDate, useWorkoutApi } from "@lift/engine-client/react"
 import { useScreenQueryOptions } from "../engine/screenQuery"
-import { guardWrite } from "./writeError"
+import { reportWriteError } from "./writeError"
+import { createClaims, runClaimed } from "../state/claims"
 import { Button } from "./Button"
 import { CategoryPill } from "./CategoryPill"
 import { NotePreview } from "./NotePreview"
@@ -19,6 +21,8 @@ interface Props {
 
 export function DayWorkoutContent({ date, onPressExercise }: Props) {
   const api = useWorkoutApi()
+  // One start per workout: the banner stays up until the refresh lands.
+  const startClaims = useRef(createClaims<number>()).current
   // Prepared before a screen above pops back, like the old snapshot read.
   const workout = queryValue(useWorkoutByDate(date, useScreenQueryOptions(true)), null)
 
@@ -50,7 +54,10 @@ export function DayWorkoutContent({ date, onPressExercise }: Props) {
             <Button
               label="Start"
               onPress={() => {
-                guardWrite(api.startPlannedWorkout(workout.id), "Couldn't start workout")
+                const id = workout.id
+                runClaimed(startClaims, id, () => api.startPlannedWorkout(id)).catch((e: unknown) =>
+                  reportWriteError(e, "Couldn't start workout")
+                )
               }}
             />
           )}

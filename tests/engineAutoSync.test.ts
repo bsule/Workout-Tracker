@@ -113,6 +113,14 @@ describe("cloud copy", () => {
     expect(h.engine.acknowledgePush).toHaveBeenCalledWith(1, 5, "local", "pushed", "now")
   })
 
+  // The push reply carries the quota; the Sync screen used to fetch it again.
+  it("force push returns the quota from the push reply", async () => {
+    const h = harness([remote, ok])
+    expect(await h.service.forcePush()).toEqual({ quota })
+    expect(h.service.getCachedQuota()).toEqual(quota)
+    expect(h.calls).toHaveLength(2)
+  })
+
   it("force push to an empty cloud uses If-None-Match", async () => {
     const h = harness([() => new Response(null, { status: 204 }), ok])
     await h.service.forcePush()

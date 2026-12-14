@@ -21,6 +21,7 @@ import {
   markCloudNewerPrompted,
   markSynced,
   requestCloudNewerPrompt,
+  setCloudNewerPromptOpen,
   shouldPromptCloudNewer,
   subscribeSyncClock,
   sync as syncModule,
@@ -489,5 +490,33 @@ describe("an explicit Sync now always answers", () => {
     await autoSync.forcePush()
     expect(shouldPromptCloudNewer()).toBe(false)
     expect(hasCloudConflict()).toBe(false)
+  })
+
+  // The Sync now press whose own refusal opened the prompt is already
+  // answered. Asking again for it left the request pending, so the same
+  // alert came back after "Later" on the next clock change.
+  it("a press answered by the prompt it just opened does not queue another", async () => {
+    mockFetch(() => stalePush("cloud-v2"))
+    await autoSync.syncNow()
+    expect(shouldPromptCloudNewer()).toBe(true)
+    // CloudConflictPrompt opens on the refusal...
+    setCloudNewerPromptOpen(true)
+    markCloudNewerPrompted()
+    // ...and the Sync screen then asks for it.
+    requestCloudNewerPrompt()
+    // The user taps Later.
+    setCloudNewerPromptOpen(false)
+    expect(shouldPromptCloudNewer()).toBe(false)
+  })
+
+  it("a press after the prompt closed still re-opens it", async () => {
+    mockFetch(() => stalePush("cloud-v2"))
+    await autoSync.syncNow()
+    setCloudNewerPromptOpen(true)
+    markCloudNewerPrompted()
+    setCloudNewerPromptOpen(false)
+    await autoSync.syncNow()
+    requestCloudNewerPrompt()
+    expect(shouldPromptCloudNewer()).toBe(true)
   })
 })

@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   ScrollView,
   StyleSheet,
@@ -34,6 +33,7 @@ import {
   type SyncQuota as Quota,
 } from "../sync/engineSync"
 import { Button } from "../components/Button"
+import { alertOnce, confirmOnce, useConfirmGate } from "../components/confirmOnce"
 import { theme } from "../theme/theme"
 import { formatTimestamp } from "../format"
 import { Card } from "../components/Card"
@@ -80,11 +80,16 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
     | null
   >(null)
   const [clock, setClock] = useState<SyncClockSnapshot>(() => getSyncClock())
+  // One confirm alert at a time: a double tap stacked two, and confirming
+  // both overwrote the cloud twice (two of the day's pushes).
+  const confirmGate = useConfirmGate()
 
+  // Keyed on the id: a profile refresh replaces the user object.
+  const userId = user?.id ?? null
   useEffect(() => {
-    if (!user) return
+    if (userId == null) return
     mobileSync.fetchQuota().then(setQuota).catch(() => {})
-  }, [user])
+  }, [userId])
 
   // One clock for every sync path: the button below, and the daily check that
   // runs when the app opens. Subscribing keeps the label right either way.
@@ -121,7 +126,8 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
         return
       }
       setStatus({ kind: "ok", msg: "Synced." })
-      const q = await mobileSync.fetchQuota().catch(() => null)
+      // The push reply carries the quota; ask only if it did not.
+      const q = result.quota ?? (await mobileSync.fetchQuota().catch(() => null))
       if (q) setQuota(q)
     } catch (e) {
       if (e instanceof SyncQuotaExceededError) {
@@ -154,7 +160,8 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
   }
 
   function confirmOverwriteCloud() {
-    Alert.alert(
+    alertOnce(
+      confirmGate,
       "Overwrite the cloud copy?",
       "The cloud's newer changes will be gone. This cannot be undone.",
       [
@@ -173,9 +180,9 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
     setBusy("force-push")
     onError(null)
     try {
-      await mobileSync.forcePush()
+      const pushed = await mobileSync.forcePush()
       setStatus({ kind: "ok", msg: "Overwrote cloud with this device's data." })
-      const q = await mobileSync.fetchQuota().catch(() => null)
+      const q = pushed.quota ?? (await mobileSync.fetchQuota().catch(() => null))
       if (q) setQuota(q)
     } catch (e) {
       if (e instanceof SyncQuotaExceededError) {
@@ -209,21 +216,12 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
 
   async function applyPreview() {
     if (!preview) return
-    const ok = await new Promise<boolean>((resolve) => {
-      Alert.alert(
-        "Replace local data with cloud?",
-        "This wipes every workout, exercise, and set on this device, then loads the cloud copy. Cannot be undone.",
-        [
-          { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-          {
-            text: "Replace",
-            style: "destructive",
-            onPress: () => resolve(true),
-          },
-        ],
-        { cancelable: true, onDismiss: () => resolve(false) }
-      )
-    })
+    const ok = await confirmOnce(
+      confirmGate,
+      "Replace local data with cloud?",
+      "This wipes every workout, exercise, and set on this device, then loads the cloud copy. Cannot be undone.",
+      "Replace"
+    )
     if (!ok) return
     setBusy("apply")
     try {
@@ -390,30 +388,23 @@ function RestorePointsCard({ onError }: { onError: (msg: string | null) => void 
   }, [reload])
 
   // One confirm at a time: a fast double tap would otherwise stack two.
-  const confirming = useRef(false)
+  const confirmGate = useConfirmGate()
 
   function confirmRestore(slot: RestorableSlot, title: string, point: SlotInfo) {
-    if (confirming.current) return
-    confirming.current = true
-    const done = () => {
-      confirming.current = false
-    }
-    Alert.alert(
+    alertOnce(
+      confirmGate,
       `Restore "${title}"?`,
       `Your current data is replaced with the copy from ${formatTimestamp(point.savedAt)}. ` +
         "You can undo this from the same list.",
       [
-        { text: "Cancel", style: "cancel", onPress: done },
+        { text: "Cancel", style: "cancel" },
         {
           text: "Restore",
           style: "destructive",
-          onPress: () => {
-            done()
-            void runRestore(slot)
-          },
+          onPress: () => void runRestore(slot),
         },
       ],
-      { cancelable: true, onDismiss: done }
+      { cancelable: true }
     )
   }
 

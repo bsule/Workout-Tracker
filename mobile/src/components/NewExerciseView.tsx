@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   KeyboardAvoidingView,
   Platform,
@@ -13,6 +13,7 @@ import type { Exercise } from "@lift/core"
 import { useWorkoutApi } from "@lift/engine-client/react"
 import { defaultKindForCategory } from "@lift/core/setLogger"
 import { Button } from "./Button"
+import { createExerciseSubmit } from "./newExerciseSubmit"
 import { CategoryChips } from "./CategoryChips"
 import { Input } from "./Input"
 import { theme } from "../theme/theme"
@@ -38,25 +39,29 @@ export function NewExerciseView({
   const [category, setCategory] = useState<string>(initialCategory ?? "chest")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const onCreatedRef = useRef(onCreated)
+  onCreatedRef.current = onCreated
+  // One create per form: the button stays off after a success, while
+  // navigation takes over, so a second tap cannot make a duplicate.
+  const submit = useRef(
+    createExerciseSubmit({
+      setSubmitting,
+      setError,
+      onCreated: (ex) => onCreatedRef.current(ex),
+    })
+  ).current
 
-  async function onCreate() {
+  function onCreate() {
     if (!name.trim()) return
-    setSubmitting(true)
-    setError(null)
-    try {
-      // Cardio is distance_time, like the built-in cardio exercises, so its
-      // minutes x level sets take no PR stars.
-      const ex = await api.createExercise({
+    // Cardio is distance_time, like the built-in cardio exercises, so its
+    // minutes x level sets take no PR stars.
+    void submit(() =>
+      api.createExercise({
         name: name.trim(),
         category,
         kind: defaultKindForCategory(category),
       })
-      onCreated(ex)
-    } catch (e: any) {
-      setError(e?.message ?? "Failed to create exercise")
-    } finally {
-      setSubmitting(false)
-    }
+    )
   }
 
   return (
