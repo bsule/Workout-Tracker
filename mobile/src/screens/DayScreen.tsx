@@ -68,11 +68,11 @@ import {
   usePresence,
 } from "../anim"
 import { pressedStyle } from "../theme/pressable"
-import { theme, line, tint } from "../theme/theme"
-import { useActiveDateAndSetter } from "../state/activeDate"
+import { theme, line, tint, withAlpha } from "../theme/theme"
+import { useActiveDateAndSetter, useHoldDay } from "../state/activeDate"
 import { addDays, todayString } from "../dates"
 import { formatDuration, labelForDate, noteActionLabel } from "@lift/core/format"
-import { isEmptyWorkoutShell, matchGymName } from "@lift/core/workouts"
+import { isEmptyExercise, isEmptyWorkoutShell, matchGymName } from "@lift/core/workouts"
 import { pickerOpeningGuard } from "../navigation/workoutPickerGuard"
 
 // ~6 year sliding window (3 each side of today). Generous enough that
@@ -89,7 +89,7 @@ export function DayScreen({ navigation, route }: any) {
   // Date lives in the shared ActiveDate context - that way the global "+"
   // tab reads the same value DayScreen displays, with zero sync lag. Any
   // initial date param wins on first mount.
-  const { date, setDate } = useActiveDateAndSetter()
+  const { date, setDate, today } = useActiveDateAndSetter()
   // useIsFocused returns false while a stack child (e.g. ExercisePicker) is
   // on top - including during the back-swipe gesture. Gating the horizontal
   // pager's scroll on this prevents the tail end of an edge-swipe-back from
@@ -211,6 +211,11 @@ export function DayScreen({ navigation, route }: any) {
   const [noteDraft, setNoteDraft] = useState("")
   const [noteOriginal, setNoteOriginal] = useState("")
 
+  // The app coming back on a new day must not move the date under any of
+  // these: a note, a selection or a menu choice would land on the wrong day.
+  const [dateMenuOpen, setDateMenuOpen] = useState(false)
+  useHoldDay(noteSheetOpen || selectionMode || dateMenuOpen)
+
   // Changing the date closes the note sheet. The date menu needs no such
   // reset: the system dismisses it on its own, and it is rebuilt from the
   // current date every render.
@@ -324,6 +329,7 @@ export function DayScreen({ navigation, route }: any) {
           date={date}
           onShift={shiftDay}
           onSelectAction={onDateMenuAction}
+          onMenuOpenChange={setDateMenuOpen}
         />
       </View>
 
@@ -331,6 +337,7 @@ export function DayScreen({ navigation, route }: any) {
         <FlatList
           ref={flatListRef}
           data={data}
+          extraData={today}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
           getItemLayout={getItemLayout}
@@ -432,8 +439,13 @@ function DayContent({
   }, [stripEntering, stripFade])
   // An off-screen pager page unmounts the bar without playing its exit, so
   // onExited never fires. Reset here or the summary strip stays hidden.
+  // The gym picker closes too, or it reopens by itself on the way back.
+  const [gymPickerOpen, setGymPickerOpen] = useState(false)
+  useHoldDay(gymPickerOpen)
   useEffect(() => {
-    if (!interactive) setBarMounted(false)
+    if (interactive) return
+    setBarMounted(false)
+    setGymPickerOpen(false)
   }, [interactive])
 
   const api = useWorkoutApi()
@@ -443,7 +455,7 @@ function DayContent({
   const workoutQuery = useWorkoutByDate(date, queryOptions)
   const rawWorkout = queryValue(workoutQuery, undefined) ?? undefined
 
-  // Hide WEs that have no sets yet - they're transient placeholders that only
+  // Hide WEs that have no sets and no note yet - they're transient placeholders that only
   // exist while the user is in SetLogger from the picker flow. If a backwards
   // navigation drops them, we don't want a half-second flash of an empty
   // "Add first set" card. The cleanup hook in SetLoggerScreen still purges
@@ -453,9 +465,7 @@ function DayContent({
   // so the SummaryStrip/empty state don't flash either.
   const workout = useMemo(() => {
     if (!rawWorkout) return rawWorkout
-    const visibleExercises = rawWorkout.exercises.filter(
-      (we) => we.sets.length > 0
-    )
+    const visibleExercises = rawWorkout.exercises.filter((we) => !isEmptyExercise(we))
     if (visibleExercises.length === 0 && isEmptyWorkoutShell(rawWorkout)) {
       return undefined
     }
@@ -514,7 +524,6 @@ function DayContent({
     )
   }
 
-  const [gymPickerOpen, setGymPickerOpen] = useState(false)
   const noteQuery = useDayNote(date, queryOptions)
   const dayNote = queryValue(noteQuery, null) ?? ""
 
@@ -587,7 +596,7 @@ function DayContent({
               )
             })}
           </View>
-        ) : (
+        ) : workoutQuery.status === "loading" ? null : ( // Not read yet, so not "empty".
           <Pressable
             onPress={() => {
               if (interactive && navigation.isFocused()) {
@@ -627,10 +636,12 @@ function DateNav({
   date,
   onShift,
   onSelectAction,
+  onMenuOpenChange,
 }: {
   date: string
   onShift: (delta: number) => void
   onSelectAction: (id: string) => void
+  onMenuOpenChange: (open: boolean) => void
 }) {
   // The date label opens a menu whose items must exist at render time rather
   // than being gathered on press. DateNav subscribes here rather
@@ -639,8 +650,8 @@ function DateNav({
   const queryOptions = useScreenQueryOptions(true)
   const workout = queryValue(useWorkoutByDate(date, queryOptions), null)
   const note = queryValue(useDayNote(date, queryOptions), null) ?? ""
-  // Only sets count: an exercise row with none is a transient placeholder.
-  const hasExercises = workout?.exercises.some((we) => we.sets.length > 0) ?? false
+  // A row with no set and no note is a transient placeholder.
+  const hasExercises = workout?.exercises.some((we) => !isEmptyExercise(we)) ?? false
   const menuCtx = useMemo(() => ({ note, hasExercises }), [note, hasExercises])
 
   const dateMenuActions = useMemo<MenuAction[]>(() => {
@@ -685,6 +696,7 @@ function DateNav({
         style={styles.dateMenuAnchor}
         actions={dateMenuActions}
         onSelect={onSelectAction}
+        onOpenChange={onMenuOpenChange}
       >
         <View style={styles.dateLabel}>
           <Text style={styles.dateText}>{labelForDate(date)}</Text>
@@ -934,7 +946,9 @@ function GymPickerModal({
   if (!mounted) return null
 
   return (
-    <OverlayCard opacity={opacity} visible={visible} onBackdropPress={onClose}>
+    // Hosted in a Modal: this renders inside one pager page, so the header and
+    // a sideways swipe could otherwise change the day under the open picker.
+    <OverlayCard opacity={opacity} visible={visible} onBackdropPress={onClose} hostInModal>
       <View style={styles.gymHeader}>
         <Text style={overlayCardStyles.title}>Gym</Text>
         <Pressable
@@ -1080,11 +1094,12 @@ function formatTime(iso: string): string {
 function PlannedBanner({ date, onStart }: { date: string; onStart: () => void }) {
   const today = todayString()
   const isFuture = date > today
+  const isToday = date === today
   return (
     <View style={[styles.banner, isFuture ? styles.bannerFuture : styles.bannerToday]}>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.bannerTitle}>
-          {isFuture ? "Planned workout" : "You have a planned workout today"}
+          {isToday ? "You have a planned workout today" : "Planned workout"}
         </Text>
         <Text style={styles.bannerSub}>
           {isFuture
@@ -1194,12 +1209,20 @@ function SelectionBar({
       active={active}
       onExited={onExited}
     >
-      <Pressable onPress={onClear} hitSlop={12} style={styles.selectionCancelBtn}>
+      <Pressable
+        onPress={onClear}
+        hitSlop={12}
+        accessibilityRole="button"
+        accessibilityLabel="Cancel selection"
+        style={styles.selectionCancelBtn}
+      >
         <Ionicons name="close" size={22} color={theme.colors.foreground} />
       </Pressable>
       <Text style={styles.selectionCount}>{count} selected</Text>
       <Pressable
         onPress={onRemove}
+        hitSlop={8}
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.selectionRemoveBtn,
           pressed && { opacity: 0.85 },
@@ -1499,7 +1522,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: theme.colors.destructive,
-    backgroundColor: "rgba(239,68,68,0.10)",
+    backgroundColor: withAlpha(theme.colors.destructive, 0.10),
   },
   selectionRemoveText: {
     color: theme.colors.destructive,

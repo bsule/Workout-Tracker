@@ -14,7 +14,8 @@ import { useNavigationState } from "@react-navigation/native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { Category, Exercise } from "@lift/core"
 
-import { queryValue, useExercisesQuery } from "@lift/engine-client/react"
+import { useExercisesQuery } from "@lift/engine-client/react"
+import { useLastReady } from "../hooks/useLastReady"
 import { todayString } from "../dates"
 import { useActiveDate } from "../state/activeDate"
 import { pressedStyle } from "../theme/pressable"
@@ -159,16 +160,16 @@ function PickView({
     },
     { active: listLive }
   )
-  const exercises = queryValue(exercisesQuery, EMPTY_EXERCISES)
+  const exercises = useLastReady(exercisesQuery, EMPTY_EXERCISES)
 
   return (
     <Pressable style={{ flex: 1 }} onPress={() => Keyboard.dismiss()}>
       <View style={styles.header}>
-        <Pressable onPress={onClose} hitSlop={12} style={styles.headerSideBtn}>
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerSideBtn}>
           <Ionicons name="close" size={28} color={theme.colors.foreground} />
         </Pressable>
         <Text style={styles.title}>Choose Exercise</Text>
-        <Pressable onPress={() => onCreateNew(search, category)} hitSlop={12} style={styles.headerSideBtn}>
+        <Pressable onPress={() => onCreateNew(search, category)} hitSlop={12} accessibilityRole="button" accessibilityLabel="New exercise" style={styles.headerSideBtn}>
           <Ionicons name="add" size={28} color={theme.colors.foreground} />
         </Pressable>
       </View>
@@ -211,9 +212,11 @@ function PickView({
         )}
         ItemSeparatorComponent={() => <View style={styles.sep} />}
         ListEmptyComponent={
-          <Text style={{ color: theme.colors.muted, padding: theme.spacing[4] }}>
-            No exercises match.
-          </Text>
+          exercisesQuery.status === "ready" ? (
+            <Text style={{ color: theme.colors.muted, padding: theme.spacing[4] }}>
+              No exercises match.
+            </Text>
+          ) : undefined
         }
       />
     </Pressable>

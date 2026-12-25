@@ -170,7 +170,7 @@ function ImportExport({ username }: { username: string }) {
   }
 
   const exportDisabled = busy != null
-  const importDisabled = busy != null && busy !== "import"
+  const importDisabled = busy != null
 
   return (
     <SettingsPage title="Import / Export">

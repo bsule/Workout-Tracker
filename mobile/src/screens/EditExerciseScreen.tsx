@@ -65,7 +65,7 @@ function EditExerciseForm({ navigation, exercise }: { navigation: any; exercise:
       edges={["top"]}
     >
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12} style={styles.headerSideBtn}>
+        <Pressable onPress={() => navigation.goBack()} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerSideBtn}>
           <Ionicons name="close" size={28} color={theme.colors.foreground} />
         </Pressable>
         <Text style={styles.headerTitle}>Edit Exercise</Text>

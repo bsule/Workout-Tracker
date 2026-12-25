@@ -100,7 +100,10 @@ export function SettingsScreen({ navigation }: any) {
     ])
   }
 
+  // `editingField` outlives `editorOpen`, so the card keeps its title and text
+  // while it fades out.
   const [editingField, setEditingField] = useState<ProfileField | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
   const [draft, setDraft] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -176,16 +179,16 @@ export function SettingsScreen({ navigation }: any) {
 
   function openEditor(field: ProfileField) {
     setEditingField(field)
+    setEditorOpen(true)
     setDraft(field === "username" ? user?.username ?? "" : user?.email ?? "")
     setError(null)
   }
   function closeEditor() {
-    setEditingField(null)
-    setDraft("")
-    setError(null)
+    setEditorOpen(false)
   }
   async function saveProfile() {
-    if (!editingField) return
+    // Fading out after a save: a second tap must not save again.
+    if (!editorOpen || !editingField) return
     const trimmed = draft.trim()
     if (!trimmed) return
     setBusy(true)
@@ -365,7 +368,7 @@ export function SettingsScreen({ navigation }: any) {
       </ScrollView>
 
       <ProfileEditorModal
-        visible={editingField != null}
+        visible={editorOpen}
         field={editingField}
         draft={draft}
         busy={busy}

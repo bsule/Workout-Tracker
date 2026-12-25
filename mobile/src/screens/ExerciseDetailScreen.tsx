@@ -40,6 +40,8 @@ export function ExerciseDetailScreen({ navigation, route }: any) {
 
   // The whole history: History, Graph and Records read every day.
   const historyQuery = useFullExerciseHistory(exerciseId, queryOptions)
+  // Still reading: blank stats and panels, not a claim that there is no history.
+  const historyLoading = historyQuery.status === "loading"
   const history: ExerciseHistoryDay[] = useStableValue(
     queryValue(historyQuery, null)?.items ?? EMPTY_HISTORY,
     sameHistory
@@ -98,8 +100,8 @@ export function ExerciseDetailScreen({ navigation, route }: any) {
         {tab === "history" && (
           <>
             <View style={styles.statsRow}>
-              <Stat label="Workouts" value={String(totalWorkouts)} />
-              <Stat label="Last" value={lastDate ? formatRelative(lastDate) : "-"} />
+              <Stat label="Workouts" value={historyLoading ? " " : String(totalWorkouts)} />
+              <Stat label="Last" value={historyLoading ? " " : lastDate ? formatRelative(lastDate) : "-"} />
             </View>
 
             <Button label="Log a set" onPress={logToday} />
@@ -107,7 +109,9 @@ export function ExerciseDetailScreen({ navigation, route }: any) {
         )}
       </View>
 
-      {tab === "history" ? (
+      {historyLoading && tab !== "settings" ? (
+        <View style={{ flex: 1 }} />
+      ) : tab === "history" ? (
         <PastHistoryList
           days={history}
           currentDate={todayString()}

@@ -267,7 +267,7 @@ function RepRow({
         // Every row carries the transparent edge so marking one never shifts
         // its text.
         "block w-full border-l-[3px] border-l-transparent px-3 py-2.5 text-left transition-colors hover:bg-foreground/[.04]",
-        !first && "border-t border-t-white/5",
+        !first && "border-t border-t-white/5 [.light_&]:border-t-black/10",
         row.isTopOneRm &&
           "border-l-[oklch(0.78_0.18_80)] bg-[oklch(0.78_0.18_80_/_0.05)]"
       )}
@@ -281,7 +281,7 @@ function RepRow({
           {recordRepsText(row.reps, isCardio)}
         </span>
         {row.isTopOneRm && (
-          <span className="rounded-full bg-[oklch(0.78_0.18_80_/_0.16)] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[oklch(0.78_0.18_80)]">
+          <span className="rounded-full bg-[oklch(0.78_0.18_80_/_0.16)] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[oklch(0.78_0.18_80)] [.light_&]:text-[#a16207]">
             Best
           </span>
         )}

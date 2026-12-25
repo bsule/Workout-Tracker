@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useReducer, useState } from "react"
 import {
   Keyboard,
   Pressable,
@@ -18,6 +18,7 @@ import {
   oneRmKgFromDisplay,
   percentOfOneRm,
 } from "@lift/core/oneRepMax"
+import { acceptNumericText, stepNumericValue } from "@lift/core/setLogger"
 import { theme, line, tint } from "../theme/theme"
 import { useWeightUnit } from "../settings/SettingsProvider"
 
@@ -43,6 +44,8 @@ export function OneRepMaxScreen({ navigation }: any) {
         <View style={styles.header}>
           <Pressable
             onPress={() => navigation.goBack()}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
             hitSlop={12}
             style={styles.headerSideBtn}
           >
@@ -75,6 +78,7 @@ export function OneRepMaxScreen({ navigation }: any) {
               step={step}
               min={0}
               onChange={setWeight}
+              allowDecimal
             />
             <NumericField
               label="Reps"
@@ -114,6 +118,7 @@ function NumericField({
   step,
   min,
   onChange,
+  allowDecimal = false,
 }: {
   label: string
   unit?: string
@@ -121,7 +126,19 @@ function NumericField({
   step: number
   min: number
   onChange: (v: number) => void
+  allowDecimal?: boolean
 }) {
+  // The typed text, so "62." survives until the 5 arrives. Replaced only when
+  // `value` changed from outside it (a +/- tap), as in the set logger.
+  const [text, setText] = useState(() => String(value))
+  const [syncedValue, setSyncedValue] = useState(value)
+  if (value !== syncedValue) {
+    setSyncedValue(value)
+    if (acceptNumericText(text, allowDecimal)?.value !== value) setText(String(value))
+  }
+  // A refused edit changes no state, so this forces the render that puts the
+  // native text back to `text`.
+  const [, refuse] = useReducer((n: number) => n + 1, 0)
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -130,22 +147,35 @@ function NumericField({
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Pressable
-          onPress={() => onChange(Math.max(min, value - step))}
+          onPress={() => onChange(stepNumericValue(value, -step, min))}
+          accessibilityRole="button"
+          accessibilityLabel={`Decrease ${label}`}
           style={styles.stepBtn}
         >
           <Text style={styles.stepBtnText}>−</Text>
         </Pressable>
         <TextInput
-          value={String(value)}
+          value={text}
           onChangeText={(t) => {
-            const n = Number(t.replace(/[^0-9.\-]/g, ""))
-            onChange(Number.isFinite(n) ? n : 0)
+            const next = acceptNumericText(t, allowDecimal)
+            if (!next) {
+              refuse()
+              return
+            }
+            setText(next.text)
+            onChange(next.value)
           }}
-          keyboardType="numeric"
+          keyboardType={allowDecimal ? "decimal-pad" : "number-pad"}
           selectTextOnFocus
+          accessibilityLabel={label}
           style={styles.numericInput}
         />
-        <Pressable onPress={() => onChange(value + step)} style={styles.stepBtn}>
+        <Pressable
+          onPress={() => onChange(stepNumericValue(value, step, min))}
+          accessibilityRole="button"
+          accessibilityLabel={`Increase ${label}`}
+          style={styles.stepBtn}
+        >
           <Text style={styles.stepBtnText}>+</Text>
         </Pressable>
       </View>

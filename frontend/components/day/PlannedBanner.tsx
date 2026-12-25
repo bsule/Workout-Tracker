@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils"
 /**
  * The banner over a planned workout, copied from mobile. Today or a past
  * date: the primary banner with Start. A future date: a quiet one with no
- * button, since a plan starts when its day arrives. `title` overrides the
- * today/past heading (the calendar's detail reads "Planned workout" there).
+ * button, since a plan starts when its day arrives. `title` overrides
+ * today's heading (the calendar's detail reads "Planned workout" there).
  */
 export function PlannedBanner({
   date,
@@ -18,7 +18,8 @@ export function PlannedBanner({
   onStart: () => void
   title?: string
 }) {
-  const isFuture = date > todayString()
+  const today = todayString()
+  const isFuture = date > today
   return (
     <div
       className={cn(
@@ -30,9 +31,9 @@ export function PlannedBanner({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="text-sm font-bold">
-          {isFuture
-            ? "Planned workout"
-            : (title ?? "You have a planned workout today")}
+          {date === today
+            ? (title ?? "You have a planned workout today")
+            : "Planned workout"}
         </div>
         <div className="text-xs text-muted-foreground">
           {isFuture

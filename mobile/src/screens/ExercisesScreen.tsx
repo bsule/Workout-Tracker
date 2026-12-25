@@ -16,14 +16,15 @@ import ReanimatedSwipeable, {
 } from "react-native-gesture-handler/ReanimatedSwipeable"
 import { SwipeActionTray } from "../components/SwipeActionTray"
 import type { Exercise } from "@lift/core"
-import { queryValue, useExercisesQuery, useWorkoutApi } from "@lift/engine-client/react"
+import { useExercisesQuery, useWorkoutApi } from "@lift/engine-client/react"
+import { useLastReady } from "../hooks/useLastReady"
 import { useScreenQueryOptions } from "../engine/screenQuery"
 import { todayString } from "../dates"
 import { guardWrite } from "../components/writeError"
 import { CategoryBadge } from "../components/CategoryBadge"
 import { StaticSafeAreaView } from "../components/StaticSafeAreaView"
 import { pressedStyle } from "../theme/pressable"
-import { theme } from "../theme/theme"
+import { theme, withAlpha } from "../theme/theme"
 import { useCategoryColor } from "../categories/CategoryStylesProvider"
 import { formatExerciseSubtitle } from "../format"
 
@@ -37,7 +38,7 @@ export function ExercisesScreen({ navigation }: any) {
     { q: search || undefined, sort: "last_performed", today: todayString() },
     useScreenQueryOptions(true)
   )
-  const exercises = queryValue(exercisesQuery, EMPTY_EXERCISES)
+  const exercises = useLastReady(exercisesQuery, EMPTY_EXERCISES)
 
   function openDetail(ex: Exercise) {
     navigation.navigate("ExerciseDetail", { exerciseId: ex.id })
@@ -81,6 +82,8 @@ export function ExercisesScreen({ navigation }: any) {
           <Text style={styles.title}>Exercises</Text>
           <Pressable
             onPress={openCreate}
+            accessibilityRole="button"
+            accessibilityLabel="New exercise"
             hitSlop={12}
             style={styles.headerSideBtn}
           >
@@ -211,6 +214,8 @@ function ExerciseRow({
         >
           <Pressable
             onPress={() => closeThen(onEdit)}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${ex.name}`}
             style={({ pressed }) => [
               styles.swipeAction,
               styles.swipeActionEdit,
@@ -222,6 +227,8 @@ function ExerciseRow({
           </Pressable>
           <Pressable
             onPress={() => closeThen(onDelete)}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete ${ex.name}`}
             style={({ pressed }) => [
               styles.swipeAction,
               styles.swipeActionDelete,
@@ -336,8 +343,8 @@ const styles = StyleSheet.create({
     borderColor: "rgba(0,119,188,0.32)",
   },
   swipeActionDelete: {
-    backgroundColor: "rgba(239,68,68,0.14)",
-    borderColor: "rgba(239,68,68,0.32)",
+    backgroundColor: withAlpha(theme.colors.destructive, 0.14),
+    borderColor: withAlpha(theme.colors.destructive, 0.32),
   },
   swipeActionPressed: {
     opacity: 0.6,

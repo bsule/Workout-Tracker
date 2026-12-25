@@ -3,6 +3,7 @@ import { addDays, buildMonthGrid, enumerateDates, todayString } from "@lift/core
 import {
   agoLabel,
   elapsedS,
+  exerciseNameFromSearch,
   formatDuration,
   formatElapsed,
   formatRelative,
@@ -16,6 +17,7 @@ import {
 import { readSettings } from "@lift/core/settings"
 import {
   gymRenameError,
+  isEmptyExercise,
   isEmptyWorkoutShell,
   lastWorkoutTopSet,
   matchGymName,
@@ -32,6 +34,15 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe("exerciseNameFromSearch", () => {
+  it("trims and capitalizes each word, leaving the rest as typed", () => {
+    expect(exerciseNameFromSearch("  incline db press ")).toBe("Incline Db Press")
+    expect(exerciseNameFromSearch("JM press")).toBe("JM Press")
+    expect(exerciseNameFromSearch("élévation  latérale")).toBe("Élévation  Latérale")
+    expect(exerciseNameFromSearch("")).toBe("")
+  })
 })
 
 describe("readSettings", () => {
@@ -165,6 +176,13 @@ describe("workout rules", () => {
     expect(isEmptyWorkoutShell({ ...shell, gym: "Home" })).toBe(false)
     expect(isEmptyWorkoutShell({ ...shell, started_at: "2026-09-24T10:00:00Z" })).toBe(false)
     expect(isEmptyWorkoutShell({ ...shell, status: "planned" as const })).toBe(false)
+  })
+
+  it("isEmptyExercise keeps a row with a set or a note", () => {
+    expect(isEmptyExercise({ sets: [], note: "" })).toBe(true)
+    expect(isEmptyExercise({ sets: [], note: "  \n" })).toBe(true)
+    expect(isEmptyExercise({ sets: [], note: "left shoulder sore" })).toBe(false)
+    expect(isEmptyExercise({ sets: [{}], note: "" })).toBe(false)
   })
 
   function day(date: string, sets: [number | null, number | null][]): ExerciseHistoryDay {

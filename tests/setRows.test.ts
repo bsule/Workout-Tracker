@@ -18,6 +18,7 @@ import {
   recordRepsText,
   setPositions,
   setValueText,
+  stepNumericValue,
   weightFieldValue,
 } from "@lift/core/setLogger"
 import { currentSnapshot, loadSnapshot, resetStore } from "./helpers/store"
@@ -198,6 +199,19 @@ describe("acceptNumericText", () => {
     expect(acceptNumericText("", true)).toEqual({ text: "", value: 0 })
     expect(acceptNumericText("12a", false)).toEqual({ text: "12", value: 12 })
     expect(acceptNumericText("1.5", false)).toEqual({ text: "15", value: 15 })
+  })
+})
+
+describe("stepNumericValue", () => {
+  it("drops float noise from a step", () => {
+    expect(stepNumericValue(132.3, -5, 0)).toBe(127.3)
+    expect(stepNumericValue(32.2, -2.5, 0)).toBe(29.7)
+    expect(stepNumericValue(61.2, 1.25, 0)).toBe(62.45)
+  })
+
+  it("stops at the minimum", () => {
+    expect(stepNumericValue(2, -5, 0)).toBe(0)
+    expect(stepNumericValue(1, -1, 1)).toBe(1)
   })
 })
 

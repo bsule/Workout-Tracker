@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { CalendarDays, ChevronDown, FileText } from "lucide-react"
 
@@ -26,6 +26,10 @@ interface Props {
   isCardio?: boolean
 }
 
+/** Day cards drawn at first, and added each time the end comes near. Drawing
+ *  every session at once took over a second for a history of a thousand. */
+const PAGE_DAYS = 30
+
 /** Where a day card's calendar icon goes: the calendar with that date picked. */
 export function calendarHref(date: string): string {
   return `/calendar?date=${date}`
@@ -39,6 +43,25 @@ export function ExerciseHistory({ history, currentDate, isCardio = false }: Prop
     return pastDays(history, cutoff).sort((a, b) => (a.date < b.date ? 1 : -1))
   }, [history, currentDate])
 
+  const [shown, setShown] = useState(PAGE_DAYS)
+  const hasMore = shown < past.length
+  const endRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const end = endRef.current
+    if (!end || !hasMore) return
+    // Well before the end is on screen, so scrolling never reaches a gap. Runs
+    // again after each batch: a new observer reports at once if the end is
+    // still near.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => n + PAGE_DAYS)
+      },
+      { rootMargin: "1500px 0px" }
+    )
+    observer.observe(end)
+    return () => observer.disconnect()
+  }, [hasMore, shown])
+
   if (past.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-foreground/10 bg-foreground/[.01] p-6 text-center text-sm text-muted-foreground">
@@ -50,7 +73,7 @@ export function ExerciseHistory({ history, currentDate, isCardio = false }: Prop
   return (
     <div className="space-y-3">
       <SectionTitle>Past sessions</SectionTitle>
-      {past.map((day) => (
+      {past.slice(0, shown).map((day) => (
         <DayBlock
           key={day.date}
           day={day}
@@ -58,6 +81,7 @@ export function ExerciseHistory({ history, currentDate, isCardio = false }: Prop
           calendarHref={calendarHref(day.date)}
         />
       ))}
+      {hasMore && <div ref={endRef} aria-hidden className="h-px" />}
     </div>
   )
 }

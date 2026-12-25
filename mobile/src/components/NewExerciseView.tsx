@@ -11,6 +11,7 @@ import {
 import { Ionicons } from "@expo/vector-icons"
 import type { Exercise } from "@lift/core"
 import { useWorkoutApi } from "@lift/engine-client/react"
+import { exerciseNameFromSearch } from "@lift/core/format"
 import { defaultKindForCategory } from "@lift/core/setLogger"
 import { Button } from "./Button"
 import { createExerciseSubmit } from "./newExerciseSubmit"
@@ -31,11 +32,7 @@ export function NewExerciseView({
   onCreated: (ex: Exercise) => void
 }) {
   const api = useWorkoutApi()
-  const [name, setName] = useState(() =>
-    initialName.trim().replace(/(^|\s)(\S)/gu, (_, space: string, first: string) =>
-      space + first.toUpperCase()
-    )
-  )
+  const [name, setName] = useState(() => exerciseNameFromSearch(initialName))
   const [category, setCategory] = useState<string>(initialCategory ?? "chest")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -74,7 +71,7 @@ export function NewExerciseView({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12} style={styles.headerSideBtn}>
+        <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back" style={styles.headerSideBtn}>
           <Ionicons name="chevron-back" size={26} color={theme.colors.foreground} />
         </Pressable>
         <Text style={styles.title}>New Exercise</Text>

@@ -1,7 +1,6 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Minus, Plus } from "lucide-react"
 import { defaultStep, formatWeight } from "@/lib/units"
 import {
   ONE_RM_PERCENTS,
@@ -10,6 +9,7 @@ import {
   percentOfOneRm,
 } from "@lift/core/oneRepMax"
 import { PageWrapper } from "@/components/layout/PageWrapper"
+import { NumericField } from "@/components/workouts/NumericField"
 import { useWeightUnit } from "@/components/settings/SettingsProvider"
 
 export default function OneRepMaxPage() {
@@ -57,6 +57,7 @@ export default function OneRepMaxPage() {
             step={step}
             min={0}
             onChange={setWeight}
+            allowDecimal
           />
           <div className="h-4" />
           <NumericField
@@ -96,65 +97,5 @@ export default function OneRepMaxPage() {
         )}
       </main>
     </PageWrapper>
-  )
-}
-
-function NumericField({
-  label,
-  unit,
-  value,
-  step,
-  min,
-  onChange,
-}: {
-  label: string
-  unit?: string
-  value: number
-  step: number
-  min: number
-  onChange: (v: number) => void
-}) {
-  return (
-    <div>
-      <div className="flex items-baseline justify-between">
-        <label className="text-xs font-bold uppercase tracking-[0.18em] text-muted-foreground">
-          {label}
-        </label>
-        {unit && (
-          <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
-            {unit}
-          </span>
-        )}
-      </div>
-      <div className="mt-2 flex items-stretch gap-2">
-        <button
-          type="button"
-          onClick={() => onChange(Math.max(min, value - step))}
-          className="flex size-12 items-center justify-center rounded-xl border border-foreground/10 bg-foreground/[.03] text-foreground/80 hover:border-foreground/20 hover:bg-foreground/[.06] active:translate-y-px transition-colors"
-          aria-label={`Decrease ${label}`}
-        >
-          <Minus className="size-5" />
-        </button>
-        <input
-          type="number"
-          inputMode="decimal"
-          value={Number.isFinite(value) ? value : 0}
-          onChange={(e) => {
-            const n = Number(e.target.value)
-            onChange(Number.isFinite(n) ? n : 0)
-          }}
-          onFocus={(e) => e.target.select()}
-          className="font-mono h-12 w-full flex-1 rounded-xl border border-foreground/10 bg-foreground/[.03] px-3 text-center text-3xl font-semibold tabular-nums tracking-tight focus:outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/30"
-        />
-        <button
-          type="button"
-          onClick={() => onChange(value + step)}
-          className="flex size-12 items-center justify-center rounded-xl border border-foreground/10 bg-foreground/[.03] text-foreground/80 hover:border-foreground/20 hover:bg-foreground/[.06] active:translate-y-px transition-colors"
-          aria-label={`Increase ${label}`}
-        >
-          <Plus className="size-5" />
-        </button>
-      </div>
-    </div>
   )
 }

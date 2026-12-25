@@ -172,6 +172,7 @@ export function MenuPopup({
 export function MenuButton({
   actions,
   onSelect,
+  onOpenChange,
   title,
   accessibilityLabel,
   style,
@@ -179,6 +180,8 @@ export function MenuButton({
 }: {
   actions: MenuAction[]
   onSelect: (id: string) => void
+  /** For a caller that must hold something still while the menu is up. */
+  onOpenChange?: (open: boolean) => void
   title?: string
   accessibilityLabel?: string
   style?: StyleProp<ViewStyle>
@@ -194,8 +197,10 @@ export function MenuButton({
       onPress={() => {
         if (open.current) return
         open.current = true
+        onOpenChange?.(true)
         present(actions, onSelect, title, () => {
           open.current = false
+          onOpenChange?.(false)
         })
       }}
       unstable_pressDelay={0}

@@ -5,15 +5,15 @@ import { Modal } from "@/components/ui/Modal"
 import {
   Check,
   FileText,
-  Minus,
+  MoreHorizontal,
   Pencil,
-  Plus,
   Star,
   StickyNote,
   Trash2,
   X,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { NumericField } from "@/components/workouts/NumericField"
 import { PrIcon } from "@/components/workouts/PrIcon"
 import { RestTicker } from "@/components/workouts/RestTicker"
 import { useConfirm } from "@/components/ui/ConfirmDialog"
@@ -37,8 +37,6 @@ import {
 } from "@/components/settings/SettingsProvider"
 import { lastSetAnchorMs, tickerAnchor } from "@lift/core/restTimer"
 import {
-  acceptClockText,
-  acceptNumericText,
   createdAtForRest,
   deleteSetsTitle,
   editedWeight,
@@ -62,6 +60,10 @@ import type { ExerciseHistoryDay, WorkoutSet } from "@/types"
 const HOLD_MS = 250
 /** A pointer that moves this far is a scroll or a drag, not a hold. */
 const HOLD_SLOP_PX = 8
+/** After Update or Cancel the same buttons read Save and Clear. The second
+ *  click of a double click inside this window is ignored: it would log a new
+ *  set, or zero the form. */
+const EDIT_EXIT_GUARD_MS = 320
 
 /** PR gold as text, like mobile's prText token (dark, then light). */
 const PR_TEXT = "text-[#e0c050] [.light_&]:text-[#a16207]"
@@ -152,11 +154,17 @@ export function SetLogger({
   const editingSet = sets.find((s) => s.id === editingSetId) ?? null
   const editing = editingSet != null
 
+  const editEndedAt = useRef(0)
+  const editJustEnded = () => Date.now() - editEndedAt.current < EDIT_EXIT_GUARD_MS
+  const formRef = useRef<HTMLDivElement | null>(null)
+
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const selected = selectedIds.filter((id) => sets.some((s) => s.id === id))
   const selectionMode = selected.length > 0
 
   const [activePlanned, setActivePlanned] = useState<WorkoutSet | null>(null)
+  // Touch screens: the logged set whose Edit / Note / Delete popup is open.
+  const [actionsSet, setActionsSet] = useState<WorkoutSet | null>(null)
   const [noteSet, setNoteSet] = useState<WorkoutSet | null>(null)
   const [noteDraft, setNoteDraft] = useState("")
 
@@ -202,6 +210,7 @@ export function SetLogger({
   }
 
   function save() {
+    if (!editingSet && editJustEnded()) return
     setError(null)
     const invalid = setFormError(weight, reps, isCardio)
     if (invalid) {
@@ -217,6 +226,7 @@ export function SetLogger({
         const restChanged = restAnchorIso != null && restSec !== originalRestSec
         const newCreatedAt =
           restChanged && restAnchorIso ? createdAtForRest(restAnchorIso, restSec) : null
+        editEndedAt.current = Date.now()
         cancelEdit()
         // An untouched weight field keeps the stored weight as it is, rather
         // than the rounded display value converted back.
@@ -267,9 +277,11 @@ export function SetLogger({
 
   function clearOrCancel() {
     if (editing) {
+      editEndedAt.current = Date.now()
       cancelEdit()
       return
     }
+    if (editJustEnded()) return
     setWeight(0)
     setReps(0)
     setError(null)
@@ -356,8 +368,11 @@ export function SetLogger({
         </div>
       ) : (
         <div
+          ref={formRef}
           className={cn(
-            "rounded-2xl border bg-card/60 p-5 shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset] transition-colors duration-300 sm:p-6",
+            // Clears the sticky navbar (two rows on a phone) when an edit
+            // scrolls the form into view.
+            "scroll-mt-28 rounded-2xl border bg-card/60 p-5 shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset] transition-colors duration-300 sm:p-6",
             editing ? "border-foreground/80" : "border-foreground/10"
           )}
         >
@@ -445,6 +460,7 @@ export function SetLogger({
         onEdit={startEdit}
         onNote={openNote}
         onDelete={deleteOne}
+        onActions={setActionsSet}
       />
 
       {renderBelow?.(displayPosition)}
@@ -461,6 +477,28 @@ export function SetLogger({
         onEdit={() => {}}
         onClose={() => setNoteSet(null)}
         onSave={persistNote}
+      />
+
+      <SetActionsDialog
+        set={actionsSet}
+        title={actionsSet ? plannedSetTitle(actionsSet, unit, isCardio) : ""}
+        onClose={() => setActionsSet(null)}
+        onEdit={(s) => {
+          setActionsSet(null)
+          startEdit(s)
+          // The form can be above the screen on a phone with many sets.
+          requestAnimationFrame(() =>
+            formRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+          )
+        }}
+        onNote={(s) => {
+          setActionsSet(null)
+          openNote(s)
+        }}
+        onDelete={(s) => {
+          setActionsSet(null)
+          void deleteOne(s)
+        }}
       />
 
       <PlannedSetDialog
@@ -490,92 +528,6 @@ export function SetLogger({
   )
 }
 
-/**
- * A number input with +/- steppers. The text is buffered locally, so "" and
- * "1." survive while typing instead of snapping back to "0" and "1". It
- * resyncs from `value` only when that differs from what the text parses to
- * (a stepper click, an edit loading a set).
- */
-function NumericField({
-  label,
-  unit,
-  value,
-  step,
-  min,
-  onChange,
-  allowDecimal = false,
-  clock = false,
-}: {
-  label: string
-  unit?: string
-  value: number
-  step: number
-  min: number
-  onChange: (v: number) => void
-  allowDecimal?: boolean
-  /** Cardio time: shows and takes minutes as a clock ("32:00", "32:18"). */
-  clock?: boolean
-}) {
-  const accept = (t: string) => (clock ? acceptClockText(t) : acceptNumericText(t, allowDecimal))
-  const show = (v: number) => (clock ? formatCardioTime(v) : String(v))
-  const [text, setText] = useState(() => show(value))
-  const [syncedValue, setSyncedValue] = useState(value)
-  if (value !== syncedValue) {
-    setSyncedValue(value)
-    const parsed = accept(text)?.value
-    if (parsed !== value) setText(show(value))
-  }
-
-  return (
-    <div>
-      <div className="flex items-baseline justify-between">
-        <label className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-          {label}
-        </label>
-        {unit && (
-          <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
-            {unit}
-          </span>
-        )}
-      </div>
-      <div className="mt-2 flex items-stretch gap-2">
-        <button
-          type="button"
-          onClick={() => onChange(Math.max(min, value - step))}
-          className="flex size-12 items-center justify-center rounded-xl border border-foreground/10 bg-foreground/[.03] text-foreground/80 transition-colors hover:border-foreground/20 hover:bg-foreground/[.06] active:translate-y-px"
-          aria-label={`Decrease ${label}`}
-        >
-          <Minus className="size-5" />
-        </button>
-        <input
-          type="text"
-          inputMode={allowDecimal ? "decimal" : "numeric"}
-          aria-label={label}
-          value={text}
-          onChange={(e) => {
-            // Text that is not a number ("1.2.3") is refused, so what the
-            // field shows is always what Save stores.
-            const next = accept(e.target.value)
-            if (!next) return
-            setText(next.text)
-            onChange(next.value)
-          }}
-          onFocus={(e) => e.target.select()}
-          className="h-12 w-full min-w-0 flex-1 rounded-xl border border-foreground/10 bg-foreground/[.03] px-3 text-center font-mono text-3xl font-semibold tabular-nums tracking-tight focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/30"
-        />
-        <button
-          type="button"
-          onClick={() => onChange(value + step)}
-          className="flex size-12 items-center justify-center rounded-xl border border-foreground/10 bg-foreground/[.03] text-foreground/80 transition-colors hover:border-foreground/20 hover:bg-foreground/[.06] active:translate-y-px"
-          aria-label={`Increase ${label}`}
-        >
-          <Plus className="size-5" />
-        </button>
-      </div>
-    </div>
-  )
-}
-
 function SetList({
   sets,
   isCardio,
@@ -589,6 +541,7 @@ function SetList({
   onEdit,
   onNote,
   onDelete,
+  onActions,
 }: {
   sets: WorkoutSet[]
   isCardio: boolean
@@ -603,6 +556,8 @@ function SetList({
   onEdit: (s: WorkoutSet) => void
   onNote: (s: WorkoutSet) => void
   onDelete: (s: WorkoutSet) => void
+  /** Opens the action popup, the touch stand-in for the hover buttons. */
+  onActions: (s: WorkoutSet) => void
 }) {
   const showRestTime = useShowRestTime()
   const selectionMode = selectedIds.length > 0
@@ -644,6 +599,7 @@ function SetList({
             onEdit={onEdit}
             onNote={onNote}
             onDelete={onDelete}
+            onActions={onActions}
           />
         ))}
       </div>
@@ -667,6 +623,7 @@ function SetRow({
   onEdit,
   onNote,
   onDelete,
+  onActions,
 }: {
   index: number
   /** The set position prs.ts counts (setPositions), for the "Set N PR" badge. */
@@ -682,6 +639,8 @@ function SetRow({
   onEdit: (s: WorkoutSet) => void
   onNote: (s: WorkoutSet) => void
   onDelete: (s: WorkoutSet) => void
+  /** Opens the action popup, the touch stand-in for the hover buttons. */
+  onActions: (s: WorkoutSet) => void
 }) {
   const unit = useWeightUnit()
   const showPositionPrs = useShowPositionPrs()
@@ -817,7 +776,25 @@ function SetRow({
         </span>
         {planned ? (
           <span className="text-[11px] font-semibold italic text-muted-foreground">planned</span>
-        ) : null}
+        ) : (
+          // Touch only: the buttons below need a hover. Hidden, not removed,
+          // while selecting, so the reps column does not move.
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              onActions(s)
+            }}
+            aria-label={`Actions for set ${index}`}
+            className={cn(
+              "-my-2 -mr-2 hidden size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground active:bg-foreground/10 [@media(hover:none)]:flex",
+              selectionMode && "invisible"
+            )}
+          >
+            <MoreHorizontal className="size-5" />
+          </button>
+        )}
       </div>
 
       {!planned && s.note.trim() && (
@@ -909,6 +886,53 @@ function PlannedSetDialog({
         >
           <Pencil className="size-4" />
           Not hit
+        </button>
+        <button
+          type="button"
+          onClick={() => onDelete(s)}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 py-3 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/20"
+        >
+          <Trash2 className="size-4" />
+          Delete
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+/** The hover buttons of a logged set as a popup, for touch screens. */
+function SetActionsDialog({
+  set,
+  title,
+  onClose,
+  onEdit,
+  onNote,
+  onDelete,
+}: {
+  set: WorkoutSet | null
+  title: string
+  onClose: () => void
+  onEdit: (s: WorkoutSet) => void
+  onNote: (s: WorkoutSet) => void
+  onDelete: (s: WorkoutSet) => void
+}) {
+  if (!set) return null
+  const s = set
+  const neutral =
+    "inline-flex items-center justify-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[.03] py-3 text-sm font-semibold text-foreground transition-colors hover:bg-foreground/[.07]"
+  return (
+    <Modal open={true} onClose={onClose} title={title} className="max-w-xs">
+      <h2 className="text-center text-base font-semibold tabular-nums tracking-tight">
+        {title}
+      </h2>
+      <div className="mt-4 flex flex-col gap-2">
+        <button type="button" onClick={() => onEdit(s)} className={neutral}>
+          <Pencil className="size-4" />
+          Edit
+        </button>
+        <button type="button" onClick={() => onNote(s)} className={neutral}>
+          <StickyNote className="size-4" />
+          {s.note ? "Edit note" : "Add note"}
         </button>
         <button
           type="button"

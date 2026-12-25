@@ -27,6 +27,7 @@
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
@@ -66,6 +67,7 @@
   --accent: oklch(0.20 0 0);
   --accent-foreground: oklch(0.97 0 0);
   --destructive: oklch(0.60 0.22 25);    /* red-500 #ef4444 */
+  --destructive-foreground: oklch(0.97 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 8%);
   --ring: oklch(0.55 0.16 240);          /* Bold primary focus ring */
@@ -102,6 +104,7 @@
   --accent: oklch(0.94 0 0);
   --accent-foreground: oklch(0.15 0 0);
   --destructive: oklch(0.55 0.22 25);
+  --destructive-foreground: oklch(0.99 0 0);
   --border: oklch(0 0 0 / 12%);
   --input: oklch(0 0 0 / 8%);
   --ring: oklch(0.55 0.16 240);
@@ -137,6 +140,7 @@
   --accent: oklch(0.20 0 0);
   --accent-foreground: oklch(0.97 0 0);
   --destructive: oklch(0.60 0.22 25);
+  --destructive-foreground: oklch(0.97 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 8%);
   --ring: oklch(0.61 0.20 260);
@@ -242,4 +246,12 @@
 }
 .light .thin-scrollbar::-webkit-scrollbar-thumb:hover {
   background-color: oklch(0 0 0 / 35%);
+}
+
+/* iOS Safari zooms the page when a focused field's text is under 16px. Outside
+   the layers, so it beats the text-sm utility on touch devices only. */
+@media (pointer: coarse) {
+  :is(input, textarea, select).text-sm {
+    font-size: 16px;
+  }
 }

@@ -53,22 +53,26 @@ export default function SettingsHubPage() {
     return subscribeSyncClock(() => setCloudConflict(hasCloudConflict()))
   }, [])
 
+  // `editingField` outlives `editorOpen`, so the card keeps its title while it
+  // fades out.
   const [editingField, setEditingField] = useState<ProfileField | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
   const [draft, setDraft] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function openEditor(field: ProfileField) {
     setEditingField(field)
+    setEditorOpen(true)
     setDraft(field === "username" ? user?.username ?? "" : user?.email ?? "")
     setError(null)
   }
   function closeEditor() {
-    setEditingField(null)
-    setError(null)
+    setEditorOpen(false)
   }
   async function saveProfile() {
-    if (!editingField) return
+    // Fading out after a save: a second click must not save again.
+    if (!editorOpen || !editingField) return
     const trimmed = draft.trim()
     if (!trimmed) return
     setBusy(true)
@@ -185,7 +189,7 @@ export default function SettingsHubPage() {
       </div>
 
       <PopupModal
-        open={editingField != null}
+        open={editorOpen}
         title={editingField === "email" ? "Edit email" : "Edit username"}
         onClose={closeEditor}
       >

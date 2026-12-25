@@ -32,6 +32,7 @@ import { GeneralSettingsScreen } from "../screens/settings/GeneralSettingsScreen
 import { SetLoggerSettingsScreen } from "../screens/settings/SetLoggerSettingsScreen"
 import { RestTimerSettingsScreen } from "../screens/settings/RestTimerSettingsScreen"
 // import { AiPlanScreen } from "../screens/AiPlanScreen" // AI disabled for now
+import { DayRolloverBinding } from "../state/DayRolloverBinding"
 import { TabFadeIn } from "../components/TabFadeIn"
 import { pickerOpeningGuard } from "./workoutPickerGuard"
 import { bindPickerPreload } from "./pickerLifecycle"
@@ -145,6 +146,7 @@ function MainTabs() {
   }), [navigation])
   return (
     <>
+      <DayRolloverBinding />
       <Tabs.Navigator
         // Pre-mount every tab. Lazy mount on first focus is the cause of the
         // "header pops in late / content shifts" jank — the screen first

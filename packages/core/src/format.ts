@@ -19,6 +19,14 @@ function formatDays(d: number): string {
   return "last year"
 }
 
+/** The name a new exercise starts with when its form opens from a search:
+ *  trimmed, with each word's first character capitalized. */
+export function exerciseNameFromSearch(search: string): string {
+  return search.trim().replace(/(^|\s)(\S)/gu, (_, space: string, first: string) =>
+    space + first.toUpperCase()
+  )
+}
+
 /** An ISO timestamp in the device's locale, or the raw string if unparseable. */
 export function formatTimestamp(iso: string): string {
   const t = Date.parse(iso)

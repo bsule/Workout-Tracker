@@ -1,20 +1,15 @@
 "use client"
 
 import Link from "next/link"
-import { use, useEffect, useMemo, useRef } from "react"
+import { use, useEffect, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronLeft } from "lucide-react"
-import {
-  useStore,
-  useHydrated,
-  localApi as api,
-  deleteWorkout,
-} from "@/lib/store"
+import { useStore, useHydrated } from "@/lib/store"
 import { FullPageLoader } from "@/components/ui/Spinner"
 import { getWorkoutQ } from "@/lib/store/queries"
 import { useAuth } from "@/components/auth/AuthProvider"
 import { ExerciseLoggerView } from "@/components/workouts/ExerciseLoggerView"
-import { isEmptyWorkoutShell } from "@lift/core/workouts"
+import { useDropEmptyExercise } from "@/components/workouts/useDropEmptyExercise"
 
 export default function ExerciseLoggerPage({
   params,
@@ -44,35 +39,7 @@ export default function ExerciseLoggerPage({
     if (!loading && !user) router.replace("/login")
   }, [user, loading, router])
 
-  // On leave, if no set was ever logged on this exercise, drop the empty row
-  // so it doesn't show up as a ghost on the day view. If that leaves an empty
-  // shell of a workout (core isEmptyWorkoutShell), delete the workout too.
-  //
-  // The check runs a tick after unmount and is skipped when the same page
-  // mounted again in between: React's dev double-mount would otherwise run
-  // it on arrival.
-  const activeKey = useRef<string | null>(null)
-  useEffect(() => {
-    const workoutId = Number(id)
-    const weId = Number(we_id)
-    const key = `${workoutId}:${weId}`
-    activeKey.current = key
-    return () => {
-      activeKey.current = null
-      setTimeout(() => {
-        if (activeKey.current === key) return
-        const w = getWorkoutQ(workoutId)
-        if (!w) return
-        const currentWe = w.exercises.find((e) => e.id === weId)
-        if (!currentWe || currentWe.sets.length > 0) return
-        if (w.exercises.length === 1 && isEmptyWorkoutShell(w)) {
-          deleteWorkout(workoutId)
-        } else {
-          void api.removeExerciseFromWorkout(workoutId, weId)
-        }
-      }, 0)
-    }
-  }, [id, we_id])
+  useDropEmptyExercise(Number(id), Number(we_id))
 
   if (loading || !user || !hydrated) {
     return <FullPageLoader />

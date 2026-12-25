@@ -33,6 +33,11 @@ interface Props {
  */
 export function ExercisePicker({ mode = "browse", onPick, onCreated, onViewChange }: Props) {
   const [view, setViewState] = useState<"list" | "new">("list")
+  // What the list was searching for when "New" was clicked, like mobile.
+  const [seed, setSeed] = useState<{ name: string; category: string | null }>({
+    name: "",
+    category: null,
+  })
   function setView(next: "list" | "new") {
     setViewState(next)
     onViewChange?.(next)
@@ -55,13 +60,24 @@ export function ExercisePicker({ mode = "browse", onPick, onCreated, onViewChang
         <NewExerciseForm
           submitLabel="Create exercise"
           placeholder="e.g. Bench Press"
+          initialName={seed.name}
+          initialCategory={seed.category}
           onCreated={(ex) => (onCreated ?? onPick)?.(ex)}
         />
       </div>
     )
   }
 
-  return <ExerciseList mode={mode} onPick={onPick} onCreateNew={() => setView("new")} />
+  return (
+    <ExerciseList
+      mode={mode}
+      onPick={onPick}
+      onCreateNew={(name, category) => {
+        setSeed({ name, category })
+        setView("new")
+      }}
+    />
+  )
 }
 
 function ExerciseList({
@@ -71,7 +87,7 @@ function ExerciseList({
 }: {
   mode: "browse" | "pick"
   onPick?: (exercise: Exercise) => void
-  onCreateNew: () => void
+  onCreateNew: (name: string, category: string | null) => void
 }) {
   const router = useRouter()
   const confirm = useConfirm()
@@ -109,12 +125,19 @@ function ExerciseList({
     <div className="space-y-4">
       <div className="flex items-center justify-end">
         {mode === "pick" ? (
-          <button type="button" onClick={onCreateNew} className={newClass}>
+          <button type="button" onClick={() => onCreateNew(search, category)} className={newClass}>
             <Plus className="size-4" />
             New
           </button>
         ) : (
-          <Link href="/exercises/new" className={newClass}>
+          <Link
+            href={
+              search.trim()
+                ? `/exercises/new?name=${encodeURIComponent(search.trim())}`
+                : "/exercises/new"
+            }
+            className={newClass}
+          >
             <Plus className="size-4" />
             New
           </Link>

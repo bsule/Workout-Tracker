@@ -17,6 +17,15 @@ export function isEmptyWorkoutShell(
 }
 
 /**
+ * True when an exercise row holds nothing worth keeping: no set and no note.
+ * The day views hide such a row and the set logger drops it when the user
+ * leaves. A row with a note stays, or leaving would delete what they wrote.
+ */
+export function isEmptyExercise(we: { sets: readonly unknown[]; note: string }): boolean {
+  return we.sets.length === 0 && !we.note.trim()
+}
+
+/**
  * Heaviest set from the most recent prior workout for this exercise, used to
  * prefill the log-set form when there's nothing else to seed from. `history`
  * is newest first (getExerciseHistoryQ). Skips the current workout's date so

@@ -217,7 +217,7 @@ export function ImportExportScreen() {
   }
 
   const exportDisabled = busy != null
-  const importDisabled = busy != null && busy !== "import"
+  const importDisabled = busy != null
 
   return (
     // Pushed route with a native header, which already clears the status

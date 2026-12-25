@@ -69,7 +69,11 @@ function NewExercisePageInner() {
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      <NewExerciseForm submitLabel="Create" onCreated={onCreated} />
+      <NewExerciseForm
+        submitLabel="Create"
+        initialName={params.get("name") ?? ""}
+        onCreated={onCreated}
+      />
     </div>
   )
 }

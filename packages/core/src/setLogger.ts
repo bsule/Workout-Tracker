@@ -377,6 +377,15 @@ export function acceptNumericText(
 }
 
 /**
+ * A numeric field's value after a +/- tap, never under `min`. Rounded to three
+ * decimals: plain float math turned 132.3 - 5 into 127.30000000000001. Not for
+ * the cardio clock, whose minutes carry seconds as a long fraction.
+ */
+export function stepNumericValue(value: number, delta: number, min: number): number {
+  return Math.max(min, Math.round((value + delta) * 1000) / 1000)
+}
+
+/**
  * What the cardio Time field takes from typed text, in minutes: "32", "32:18"
  * or "1:05:00" (h:mm:ss, the way formatCardioTime shows a time past an hour).
  * A typed "." or "," counts as ":": the field opens the number pad, whose

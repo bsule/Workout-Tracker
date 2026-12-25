@@ -13,7 +13,7 @@ import { Ionicons } from "@expo/vector-icons"
 import type { Category } from "@lift/core"
 import { Button } from "../components/Button"
 import { PopupModal } from "../components/PopupModal"
-import { LIST_ANIM } from "../anim"
+import { DUR, LIST_ANIM, deferPastAnimation } from "../anim"
 import { theme, line, tint } from "../theme/theme"
 import {
   COLOR_PALETTE,
@@ -37,22 +37,29 @@ export function CategoryStylesScreen() {
     removeCategory,
   } = useCategoryStyles()
 
+  // `editor` outlives `editorOpen`, so the card keeps its title and buttons
+  // while it fades out.
   const [editor, setEditor] = useState<EditorState | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
 
   function openCreate() {
     setEditor({ mode: "create" })
+    setEditorOpen(true)
   }
   function openEdit(c: Category) {
     setEditor({ mode: "edit", category: c })
+    setEditorOpen(true)
   }
   function closeEditor() {
-    setEditor(null)
+    setEditorOpen(false)
   }
 
   function commitEdit(c: Category, label: string, color: string) {
-    setLabel(c, label)
-    setColor(c, color)
     closeEditor()
+    deferPastAnimation(() => {
+      setLabel(c, label)
+      setColor(c, color)
+    }, DUR.fade)
   }
   function commitCreate(label: string, color: string) {
     // The new row arrives in the card and pushes the Add button down. Same
@@ -75,9 +82,11 @@ export function CategoryStylesScreen() {
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            LayoutAnimation.configureNext(LIST_ANIM)
-            removeCategory(c)
             closeEditor()
+            deferPastAnimation(() => {
+              LayoutAnimation.configureNext(LIST_ANIM)
+              removeCategory(c)
+            }, DUR.fade)
           },
         },
       ]
@@ -134,7 +143,7 @@ export function CategoryStylesScreen() {
       </ScrollView>
 
       <CategoryEditorModal
-        visible={editor != null}
+        visible={editorOpen}
         editor={editor}
         currentLabel={
           editor?.mode === "edit" ? labels[editor.category] ?? editor.category : ""
@@ -158,13 +167,16 @@ export function CategoryStylesScreen() {
         }
         onCancel={closeEditor}
         onSave={(label, color) => {
+          // Fading out after a save: a second tap must not save again.
+          if (!editorOpen) return
           if (editor?.mode === "create") commitCreate(label, color)
           else if (editor?.mode === "edit") commitEdit(editor.category, label, color)
         }}
         onReset={() => {
           if (editor?.mode === "edit") {
-            resetCategory(editor.category)
+            const c = editor.category
             closeEditor()
+            deferPastAnimation(() => resetCategory(c), DUR.fade)
           }
         }}
         onDelete={() => {

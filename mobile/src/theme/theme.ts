@@ -56,6 +56,15 @@ export function line(alpha: number): string {
   return `rgba(${theme.colors.overlayRgb},${Number(a.toFixed(3))})`
 }
 
+/** A palette color at `alpha`. Use this for a colored fill instead of typing
+ *  the rgba: a typed one stays the dark palette's color in light mode. */
+export function withAlpha(hex: string, alpha: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m) return tint(alpha)
+  const n = parseInt(m[1], 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
+}
+
 export function categoryColor(slug: string): string {
   return theme.colors.cat[slug] ?? theme.colors.muted
 }

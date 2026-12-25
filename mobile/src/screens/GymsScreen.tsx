@@ -31,6 +31,7 @@ export function GymsScreen() {
   const api = useWorkoutApi()
   const gymsQuery = useGyms()
   const gyms = queryValue(gymsQuery, EMPTY_GYMS)
+  const loaded = gymsQuery.status === "ready"
   const [draft, setDraft] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -42,13 +43,13 @@ export function GymsScreen() {
 
   // Keys of rows already on screen. A row whose key is not in here yet is a
   // gym that was just added, and it plays the enter animation. Seeded with
-  // the first render's gyms so opening the page animates nothing.
+  // the first loaded gyms so opening the page animates nothing.
   const knownKeys = useRef<Set<string> | null>(null)
-  if (knownKeys.current == null) {
+  if (loaded && knownKeys.current == null) {
     knownKeys.current = new Set(gyms.map(gymKey))
   }
   useEffect(() => {
-    for (const g of gyms) knownKeys.current!.add(gymKey(g))
+    for (const g of gyms) knownKeys.current?.add(gymKey(g))
   }, [gyms])
 
   function addGym() {
@@ -178,7 +179,7 @@ export function GymsScreen() {
           {error && <Text style={styles.error}>{error}</Text>}
         </Card>
 
-        {gyms.length === 0 ? (
+        {!loaded ? null : gyms.length === 0 ? (
           <Text style={styles.empty}>No gyms yet.</Text>
         ) : (
           <Card style={styles.listCard}>
@@ -215,6 +216,8 @@ export function GymsScreen() {
                       <>
                         <Pressable
                           onPress={cancelEdit}
+                          accessibilityRole="button"
+                          accessibilityLabel="Cancel"
                           hitSlop={8}
                           style={({ pressed }) => [
                             styles.iconBtn,
@@ -229,6 +232,8 @@ export function GymsScreen() {
                         </Pressable>
                         <Pressable
                           onPress={commitEdit}
+                          accessibilityRole="button"
+                          accessibilityLabel="Save name"
                           hitSlop={8}
                           style={({ pressed }) => [
                             styles.iconBtn,
@@ -246,6 +251,8 @@ export function GymsScreen() {
                       <>
                         <Pressable
                           onPress={() => startEdit(g)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit ${g.name}`}
                           hitSlop={8}
                           style={({ pressed }) => [
                             styles.iconBtn,
@@ -260,6 +267,8 @@ export function GymsScreen() {
                         </Pressable>
                         <Pressable
                           onPress={() => confirmDeleteGym(g)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete ${g.name}`}
                           hitSlop={8}
                           style={({ pressed }) => [
                             styles.iconBtn,

@@ -32,7 +32,7 @@ import { NotePreview } from "../components/NotePreview"
 import { NoteSheet } from "../components/NoteSheet"
 import { NavArrowButton } from "../components/NavArrowButton"
 import { StaticSafeAreaView } from "../components/StaticSafeAreaView"
-import { useActiveDateAndSetter } from "../state/activeDate"
+import { useActiveDateAndSetter, useDayRollover, useHoldDay } from "../state/activeDate"
 import { pressedStyle } from "../theme/pressable"
 import { useSettings } from "../settings/SettingsProvider"
 import { theme, line, tint } from "../theme/theme"
@@ -127,9 +127,11 @@ export function CalendarScreen({ navigation, route }: any) {
   // two setState calls and a setParams, all inside the 120ms slide.
   const appliedOnce = useRef(false)
   useEffect(() => {
-    if (!incomingDate) return
+    // Marked on the first pass even without a date: the tab mounts with none,
+    // and its first "Open calendar" must move the grid, not count as a mount.
     const isMount = !appliedOnce.current
     appliedOnce.current = true
+    if (!incomingDate) return
     // Only the tab instance owns the global active date. The pushed instance
     // sits on top of SetLogger / ExerciseDetail, so writing the date here
     // would move the Today tab underneath: popping back to it would land the
@@ -183,6 +185,7 @@ export function CalendarScreen({ navigation, route }: any) {
     setNoteMode("view")
     setNoteOpen(true)
   }
+  useHoldDay(noteOpen)
   // Picking another day drops the popup rather than leaving it open over a
   // note that is no longer the one on screen.
   useEffect(() => {
@@ -250,6 +253,23 @@ export function CalendarScreen({ navigation, route }: any) {
     pager.current?.scrollToIndex({ index: target, animated: paging.current })
     if (!paging.current) commitMonth(target)
   }
+
+  // When the app comes back on a new day the active date moves to it. The tab's
+  // selection follows if it was on the old today, or + would add to a day
+  // other than the one selected here. The grid turns the page only if it was
+  // showing the old day's month.
+  const rollover = useDayRollover()
+  const onDayMoved = useRef<(from: string, to: string) => void>(() => {})
+  useLayoutEffect(() => {
+    onDayMoved.current = (from, to) => {
+      if (pushed || selectedDate !== from) return
+      setSelectedDate(to)
+      if (visibleIndex === monthIndex(parseYear(from), parseMonth(from))) {
+        jumpToMonth(monthIndex(parseYear(to), parseMonth(to)), false)
+      }
+    }
+  })
+  useEffect(() => rollover.onMove((from, to) => onDayMoved.current(from, to)), [rollover])
 
   function changeMonth(delta: number) {
     if (paging.current || !pageWidth) return

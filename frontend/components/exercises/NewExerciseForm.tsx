@@ -4,6 +4,7 @@ import { useState } from "react"
 import type { Exercise } from "@/types"
 import { Button } from "@/components/ui/button"
 import { localApi as api } from "@/lib/store"
+import { exerciseNameFromSearch } from "@lift/core/format"
 import { defaultKindForCategory } from "@lift/core/setLogger"
 import { CategoryChips } from "./CategoryChips"
 
@@ -21,14 +22,20 @@ export const fieldInputClass =
 export function NewExerciseForm({
   submitLabel,
   placeholder,
+  initialName = "",
+  initialCategory,
   onCreated,
 }: {
   submitLabel: string
   placeholder?: string
+  /** The search the form was opened from; seeds the name. */
+  initialName?: string
+  /** The category filter it was opened from. */
+  initialCategory?: string | null
   onCreated: (ex: Exercise) => void
 }) {
-  const [name, setName] = useState("")
-  const [category, setCategory] = useState<string>("chest")
+  const [name, setName] = useState(() => exerciseNameFromSearch(initialName))
+  const [category, setCategory] = useState<string>(initialCategory ?? "chest")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

@@ -20,7 +20,7 @@ import {
 } from "@/lib/store"
 import { addDays, todayString } from "@lift/core/dates"
 import { formatDuration, noteActionLabel } from "@lift/core/format"
-import { isEmptyWorkoutShell } from "@lift/core/workouts"
+import { isEmptyExercise, isEmptyWorkoutShell } from "@lift/core/workouts"
 import { cn } from "@/lib/utils"
 import { setActiveDate } from "@/lib/activeDate"
 import type { Workout } from "@/types"
@@ -67,14 +67,12 @@ export function DayView({ date }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
     [hydrated, date, snapshot]
   )
-  // Hide WEs that have no sets yet: they're transient placeholders the
+  // Hide WEs that have no sets and no note yet: they're transient placeholders the
   // exercise picker creates before the user has saved their first set. If
   // that empties a workout holding nothing else, treat it as not existing.
   const workout = useMemo(() => {
     if (!rawWorkout) return rawWorkout
-    const visibleExercises = rawWorkout.exercises.filter(
-      (we) => we.sets.length > 0
-    )
+    const visibleExercises = rawWorkout.exercises.filter((we) => !isEmptyExercise(we))
     if (visibleExercises.length === 0 && isEmptyWorkoutShell(rawWorkout)) {
       return null
     }
@@ -164,10 +162,10 @@ export function DayView({ date }: Props) {
   }, [confirm, date])
 
   // The date label's menu. The delete item only appears once some exercise
-  // on the day has a set, as on mobile.
+  // on the day has a set or a note, as on mobile.
   const menuItems = useMemo<ActionMenuItem[]>(() => {
     const hasExercises =
-      !!rawWorkout && rawWorkout.exercises.some((we) => we.sets.length > 0)
+      !!rawWorkout && rawWorkout.exercises.some((we) => !isEmptyExercise(we))
     const items: ActionMenuItem[] = [
       {
         label: noteActionLabel(date, !!dayNote.trim()),

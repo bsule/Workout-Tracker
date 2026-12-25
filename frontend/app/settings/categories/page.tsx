@@ -13,7 +13,11 @@ import { useConfirm } from "@/components/ui/ConfirmDialog"
 import { categoryVar, cn } from "@/lib/utils"
 import type { Category } from "@/types"
 
-type EditorState = { mode: "edit"; category: Category } | { mode: "create" }
+// Which extra buttons an edit shows is settled when it opens: saving changes
+// the answer, and the card must not grow or shrink as it fades out.
+type EditorState =
+  | { mode: "edit"; category: Category; showReset: boolean; showDelete: boolean }
+  | { mode: "create" }
 
 export default function CategoryStylesPage() {
   const {
@@ -30,7 +34,9 @@ export default function CategoryStylesPage() {
   } = useCategoryStyles()
   const confirm = useConfirm()
 
+  // `editor` outlives `editorOpen` for the same reason.
   const [editor, setEditor] = useState<EditorState | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
   const [label, setLabelDraft] = useState("")
   // Undefined while a built-in still shows its theme color.
   const [color, setColorDraft] = useState<string | undefined>(COLOR_PALETTE[0])
@@ -38,22 +44,25 @@ export default function CategoryStylesPage() {
 
   function openCreate() {
     setEditor({ mode: "create" })
+    setEditorOpen(true)
     setLabelDraft("")
     setColorDraft(COLOR_PALETTE[0])
     setError(null)
   }
   function openEdit(c: Category) {
-    setEditor({ mode: "edit", category: c })
+    setEditor({ mode: "edit", category: c, showReset: canReset(c), showDelete: !isDefault(c) })
+    setEditorOpen(true)
     setLabelDraft(labels[c] ?? c)
     setColorDraft(colors[c])
     setError(null)
   }
   function closeEditor() {
-    setEditor(null)
+    setEditorOpen(false)
   }
 
   function save() {
-    if (!editor || !label.trim()) return
+    // Fading out after a save: a second click must not save again.
+    if (!editorOpen || !editor || !label.trim()) return
     if (editor.mode === "create") {
       const slug = addCategory(label, color ?? COLOR_PALETTE[0])
       if (!slug) {
@@ -81,8 +90,8 @@ export default function CategoryStylesPage() {
   }
 
   const editing = editor?.mode === "edit" ? editor.category : null
-  const showReset = editing != null && canReset(editing)
-  const showDelete = editing != null && !isDefault(editing)
+  const showReset = editor?.mode === "edit" && editor.showReset
+  const showDelete = editor?.mode === "edit" && editor.showDelete
 
   return (
     <SettingsPage title="Categories" subtitle="Saved on this device.">
@@ -117,7 +126,7 @@ export default function CategoryStylesPage() {
       </Button>
 
       <PopupModal
-        open={editor != null}
+        open={editorOpen}
         title={editor?.mode === "create" ? "New category" : "Edit category"}
         onClose={closeEditor}
       >

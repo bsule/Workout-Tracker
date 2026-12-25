@@ -158,7 +158,7 @@ function PickView({
   return (
     <>
       <View style={styles.header}>
-        <Pressable onPress={onClose} hitSlop={12} style={styles.headerSideBtn}>
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerSideBtn}>
           <Ionicons name="close" size={28} color={theme.colors.foreground} />
         </Pressable>
         <Text style={styles.title}>
@@ -169,7 +169,7 @@ function PickView({
             <Text style={styles.doneText}>Done</Text>
           </Pressable>
         ) : (
-          <Pressable onPress={() => onCreateNew(search, category)} hitSlop={12} style={styles.headerSideBtn}>
+          <Pressable onPress={() => onCreateNew(search, category)} hitSlop={12} accessibilityRole="button" accessibilityLabel="New exercise" style={styles.headerSideBtn}>
             <Ionicons name="add" size={28} color={theme.colors.foreground} />
           </Pressable>
         )}

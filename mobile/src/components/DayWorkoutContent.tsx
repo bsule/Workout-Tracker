@@ -24,12 +24,16 @@ export function DayWorkoutContent({ date, onPressExercise }: Props) {
   // One start per workout: the banner stays up until the refresh lands.
   const startClaims = useRef(createClaims<number>()).current
   // Prepared before a screen above pops back, like the old snapshot read.
-  const workout = queryValue(useWorkoutByDate(date, useScreenQueryOptions(true)), null)
+  const workoutQuery = useWorkoutByDate(date, useScreenQueryOptions(true))
+  const workout = queryValue(workoutQuery, null)
   // Free the claim once the workout is no longer planned here, so a restore
   // that puts it back to planned can start it again.
   useEffect(() => {
     startClaims.retain((id) => workout?.id === id && workout.status === "planned")
   }, [workout, startClaims])
+
+  // Still reading: nothing, not a claim that the day is empty.
+  if (workoutQuery.status === "loading") return null
 
   if (!workout) {
     return (

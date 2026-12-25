@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { use, useEffect, useMemo, useRef } from "react"
+import { use, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronLeft } from "lucide-react"
 import {
@@ -15,6 +15,7 @@ import {
 import { FullPageLoader } from "@/components/ui/Spinner"
 import { useAuth } from "@/components/auth/AuthProvider"
 import { ExerciseLoggerView } from "@/components/workouts/ExerciseLoggerView"
+import { useDropEmptyExercise } from "@/components/workouts/useDropEmptyExercise"
 import { loggerHref } from "@/lib/loggerHref"
 import { todayString } from "@lift/core/dates"
 import type { Exercise } from "@/types"
@@ -25,8 +26,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
  * The set logger before the workout or its exercise row exists (mobile's
  * `pendingCreate`). Nothing is written until the first saved set, which
  * creates the workout (or reuses that day's), adds the exercise and logs the
- * set in one batch, then moves to the real logger route. Backing out creates
- * nothing. If the day's workout already has this exercise, this redirects.
+ * set in one batch. The page then stays up on the new row and only the address
+ * changes to the real logger route: navigating there remounted the form and
+ * wiped anything typed right after the save. Backing out creates nothing. If
+ * the day's workout already has this exercise, this redirects.
  */
 export default function PendingLoggerPage({
   params,
@@ -57,6 +60,10 @@ export default function PendingLoggerPage({
 
   const createdWorkoutId = useRef<number | null>(null)
   const navigated = useRef(false)
+  // Only a row this page made: one that was already there belongs to the real
+  // route, which the effect below hands over to.
+  const [created, setCreated] = useState<{ workoutId: number; weId: number } | null>(null)
+  useDropEmptyExercise(created?.workoutId ?? null, created?.weId ?? null)
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login")
@@ -95,8 +102,8 @@ export default function PendingLoggerPage({
     ? existingWorkout.status === "planned"
     : date > todayString()
 
-  // Once the row exists (the first save, or it was already there) this shows
-  // the real row until the redirect lands, so the form never blinks out.
+  // Once the row exists this shows the real row: for good after the first
+  // save, or until the redirect lands if it was already there.
   return (
     <ExerciseLoggerView
       workoutDate={date}
@@ -112,9 +119,12 @@ export default function PendingLoggerPage({
       }}
       onCreated={(weId) => {
         const wid = createdWorkoutId.current
-        if (wid == null || navigated.current) return
+        if (wid == null) return
         navigated.current = true
-        router.replace(loggerHref(wid, weId))
+        setCreated({ workoutId: wid, weId })
+        // Next.js keeps its router in step with replaceState, so a reload or
+        // a shared link opens the real route.
+        window.history.replaceState(null, "", loggerHref(wid, weId))
       }}
       onExerciseDeleted={() => router.replace(`/workouts/date/${date}`)}
     />

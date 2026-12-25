@@ -40,6 +40,8 @@ function SubTabBarImpl<T extends SubTab>({
             // Catches the few points above the bar's top border as well; the
             // only thing up there is the scroll view's bottom padding.
             hitSlop={{ top: 6 }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
             style={styles.subTabBtn}
           >
             <Ionicons

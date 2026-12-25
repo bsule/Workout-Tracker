@@ -94,19 +94,22 @@ import {
 } from "../anim"
 import { sameHistory } from "../store/sameHistory"
 import { useStableValue } from "../hooks/useStableValue"
+import { useHoldFor } from "../hooks/useHoldFor"
 import { PrIcon } from "../components/PrIcon"
 import { SetList as SharedSetList } from "../components/SetList"
 import { pressedStyle } from "../theme/pressable"
-import { theme, line, tint } from "../theme/theme"
+import { theme, line, tint, withAlpha } from "../theme/theme"
 import { useSettings, useWeightUnit } from "../settings/SettingsProvider"
 import { agoLabel, niceDate, recordDate, shortDate } from "@lift/core/format"
 import {
+  isEmptyExercise,
   isEmptyWorkoutShell,
   lastWorkoutTopSet as coreLastWorkoutTopSet,
 } from "@lift/core/workouts"
 import {
   acceptClockText,
   acceptNumericText,
+  stepNumericValue,
   formatCardioTime,
   createdAtForRest,
   deleteSetsTitle,
@@ -208,6 +211,9 @@ const EX_NOTE_REVEAL_MS = DUR.noteReveal
 const LAST_TIME_COLLAPSE_MS = 150
 
 const EMPTY_HISTORY: ExerciseHistoryDay[] = []
+
+/** How long after a save the history re-read waits. Past every save animation. */
+const HISTORY_HOLD_MS = 1500
 
 /** For a NoteSheet that opens at the input: there is no "Edit" button to wire. */
 function noop() {}
@@ -443,6 +449,8 @@ const LogSetPanel = memo(function LogSetPanel({
       >
         <Pressable
           onPress={onClearSelection}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel selection"
           hitSlop={12}
           style={styles.selectionCancelBtn}
         >
@@ -451,6 +459,8 @@ const LogSetPanel = memo(function LogSetPanel({
         <Text style={styles.selectionCount}>{selectedCount} selected</Text>
         <Pressable
           onPress={onDeleteSelected}
+          hitSlop={8}
+          accessibilityRole="button"
           style={({ pressed }) => [
             styles.selectionDeleteBtn,
             pressed && { opacity: 0.85 },
@@ -544,6 +554,7 @@ const LogSetPanel = memo(function LogSetPanel({
           <PhaseButton
             defaultLabel="Save"
             altLabel="Update"
+            alt={editing}
             phase={editAnim}
             onPress={onSave}
             style={{ flex: 1 }}
@@ -551,6 +562,7 @@ const LogSetPanel = memo(function LogSetPanel({
           <PhaseButton
             defaultLabel="Clear"
             altLabel="Cancel"
+            alt={editing}
             phase={editAnim}
             variant="secondary"
             onPress={onClearOrCancel}
@@ -816,14 +828,24 @@ export function SetLoggerScreen({ route, navigation }: any) {
     tab === "graph" ||
     tab === "summary" ||
     (tab === "workout" && firstPaintDone && showLastTime)
+  // Every save makes the whole history stale. Re-reading it on the spot put
+  // that work in the middle of the new row's animation. On the workout tab
+  // only the "Last time" card uses it, and that card leaves today's sets out,
+  // so the re-read waits until the save has settled. Any other tab, or a
+  // later moment, reads it at once.
+  const [historyHeld, holdHistory] = useHoldFor(HISTORY_HOLD_MS)
   const historyQuery = useFullExerciseHistory(exerciseId ?? -1, {
     ...queryOptions,
+    active: queryOptions.active !== false && !(historyHeld && tab === "workout"),
     enabled: needsHistory && exerciseId != null,
   })
   const rawHistory: ExerciseHistoryDay[] =
     exerciseId != null && needsHistory
       ? queryValue(historyQuery, null)?.items ?? EMPTY_HISTORY
       : EMPTY_HISTORY
+  // Still reading: the tabs stay blank rather than say nothing was logged.
+  const historyLoading =
+    exerciseId != null && needsHistory && historyQuery.status === "loading"
   // Identity-stable while the content is unchanged, so LastTimePanel,
   // GraphPanel, and SummaryPanel skip their render on commits that did not
   // touch this exercise's history (a set edit elsewhere, a note, a sync).
@@ -945,6 +967,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // When the last edit was saved. The form flips back to add mode on that
   // tap, so a fast second tap meant for Update would log a new set instead.
   const editSavedAtRef = useRef(0)
+  // When Cancel last ended an edit. The same button then reads Clear, so the
+  // second tap of a double tap would zero the form.
+  const editCancelledAtRef = useRef(0)
 
   // Late prefill. The day's workout or the prior session may not be in hand
   // on the first frame (nothing kept them). Fill the fields once they are,
@@ -1096,7 +1121,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  // On leave, if the user never logged a set on this exercise, drop the
+  // On leave, if this exercise has no set and no note, drop the
   // empty WE so it doesn't litter the day's view as a ghost "Add first set"
   // card. We hook `beforeRemove` (not the unmount cleanup) so the store
   // mutation lands *before* the back-transition animation starts —
@@ -1107,6 +1132,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // route, so reading the render's values directly would see a stale copy.
   const latestRef = useRef({ workout: realWorkout, workoutId, weId })
   latestRef.current = { workout: realWorkout, workoutId, weId }
+  // The last exercise note saved here. Its row may not be back yet when the
+  // user leaves, and the leave check below must not drop a row with a note.
+  const savedNoteRef = useRef<{ weId: number; note: string } | null>(null)
   // Set ids whose delete has been sent but may not be back in `sets` yet.
   const sentDeletesRef = useRef(new Set<number>())
   useEffect(() => {
@@ -1135,10 +1163,12 @@ export function SetLoggerScreen({ route, navigation }: any) {
         // deleteSet runs after we're gone).
         const leaving = leavingIdsRef.current
         const sent = sentDeletesRef.current
-        const effectiveLen = currentWe.sets.filter(
+        const setsLeft = currentWe.sets.filter(
           (s) => !leaving.has(s.id) && !sent.has(s.id)
-        ).length
-        if (effectiveLen > 0) return
+        )
+        const saved = savedNoteRef.current
+        const note = saved?.weId === weId ? saved.note : currentWe.note
+        if (!isEmptyExercise({ sets: setsLeft, note })) return
         // isEmptyWorkoutShell keeps a workout that has a note, a gym, a
         // start time or a plan: a note-only workout stays on purpose.
         const isOnlyExercise = w.exercises.length === 1
@@ -1219,6 +1249,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
   function startDeleteMany(requestedIds: number[]) {
     const ids = [...new Set(requestedIds)].filter((id) => !leavingIdsRef.current.has(id))
     if (ids.length === 0) return
+    holdHistory()
     dbg(`delete tap ids=${ids.join(",")}`)
     if (editingSetId != null && ids.includes(editingSetId)) cancelEdit()
     const remaining = new Set(ids)
@@ -1305,6 +1336,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
     if (!we) return
     // Grows the header, which pushes the form and the set list down.
     LayoutAnimation.configureNext(NOTE_SHIFT_ANIM)
+    savedNoteRef.current = { weId: we.id, note: exNoteDraft }
     guardWrite(api.setExerciseNote(we.id, exNoteDraft), "Couldn't save note")
   }
 
@@ -1589,8 +1621,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
   const onSave = useStableCallback(save)
   const onClearOrCancel = useStableCallback(() => {
     if (editingSetId != null) {
+      editCancelledAtRef.current = Date.now()
       cancelEdit()
-    } else {
+    } else if (Date.now() - editCancelledAtRef.current >= EDIT_MS + ANIM_SLACK_MS) {
       setWeight(0)
       setReps(0)
       setError(null)
@@ -1665,6 +1698,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
       setError(formError)
       return
     }
+    holdHistory()
     try {
       if (editingSetId != null) {
         // Editing requires `resolved` (you can't edit a set that doesn't
@@ -1885,7 +1919,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
         )}
       </Pressable>
 
-      {tab === "history" ? (
+      {tab === "history" && historyLoading ? (
+        <View style={styles.contentScroll} />
+      ) : tab === "history" ? (
         <PastHistoryList
           style={styles.contentScroll}
           contentContainerStyle={styles.listScrollContent}
@@ -1937,8 +1973,8 @@ export function SetLoggerScreen({ route, navigation }: any) {
               onShowMore={showSummaryTab}
             />
           )}
-          {tab === "graph" && <GraphPanel days={history} unit={unit} isCardio={isCardio} />}
-          {tab === "summary" && (
+          {tab === "graph" && !historyLoading && <GraphPanel days={history} unit={unit} isCardio={isCardio} />}
+          {tab === "summary" && !historyLoading && (
             <SummaryPanel
               days={history}
               unit={unit}
@@ -2008,6 +2044,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
           if (w == null || r == null) return
           // Reopened before the refresh, or already taken by Save.
           if (!plannedClaims.claim(s.id)) return
+          holdHistory()
           const loggedAt = Date.now()
           startRestTimer(loggedAt)
           requestAnimationFrame(() => {
@@ -2124,6 +2161,7 @@ function PlannedSetActionsModal({
 function PhaseButton({
   defaultLabel,
   altLabel,
+  alt,
   phase,
   variant = "primary",
   onPress,
@@ -2131,6 +2169,9 @@ function PhaseButton({
 }: {
   defaultLabel: string
   altLabel: string
+  /** Which label counts now. Both are drawn, so a screen reader would read
+   *  "Save Update" without it. */
+  alt: boolean
   phase: Animated.Value
   variant?: "primary" | "secondary"
   onPress?: () => void
@@ -2146,6 +2187,8 @@ function PhaseButton({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={alt ? altLabel : defaultLabel}
       style={({ pressed }) => [
         styles.phaseBtn,
         { borderColor: border },
@@ -2959,8 +3002,11 @@ export function PastHistoryList({
   )
   if (past.length === 0) {
     return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>No past workouts for this exercise yet.</Text>
+      // The list's own box, so the padding holds and the tab bar stays down.
+      <View style={[style, contentContainerStyle]}>
+        <View style={styles.empty}>
+          <Text style={styles.emptyText}>No past workouts for this exercise yet.</Text>
+        </View>
       </View>
     )
   }
@@ -3112,7 +3158,9 @@ export function GraphPanel({
         </View>
 
         <SvgLineChart
-          key={`${metric}-${setIndex}`}
+          // The count too: a point that lands after the graph opened should be
+          // the one marked and scrolled to.
+          key={`${metric}-${setIndex}-${points.length}`}
           points={points}
           unit={unit}
           metric={metric}
@@ -3142,6 +3190,17 @@ export function GraphPanel({
   )
 }
 
+// The chart's fixed geometry.
+const POINT_SPACING = 58
+const INITIAL = 18
+const END = 18
+const CANVAS_H = 220
+const TOP_PAD = 12
+const BOT_PAD = 24
+const DRAW_H = CANVAS_H - TOP_PAD - BOT_PAD
+/** Radius of the dot that marks the picked point. */
+const ACTIVE_R = 6.5
+
 function SvgLineChart({
   points,
   unit,
@@ -3153,45 +3212,120 @@ function SvgLineChart({
   metric: GraphMetric
   peak: number
 }) {
-  const POINT_SPACING = 58
-  const INITIAL = 18
-  const END = 18
-  const CANVAS_H = 220
-  const TOP_PAD = 12
-  const BOT_PAD = 24
-  const DRAW_H = CANVAS_H - TOP_PAD - BOT_PAD
-
-  // Round step, floored yMin, and the ticks: @lift/core/exerciseStats.
-  const { yMin, yMax, ticks: yTickValues } = yAxisScale(points.map((p) => p.value))
-  const tickTexts = yTickValues.map((v) => graphValueParts(v, metric, unit).value)
-  // 42 fits every weight tick. A cardio clock past an hour ("1:15:00") needs
-  // more, about 6 points a character at this size.
-  const Y_AXIS_W = Math.max(42, ...tickTexts.map((t) => t.length * 6 + 8))
-
   const screenWidth = Dimensions.get("window").width
-  const visibleW = screenWidth - theme.spacing[4] * 4 - Y_AXIS_W
-  const naturalW = INITIAL + Math.max(0, points.length - 1) * POINT_SPACING + END
-  const contentW = Math.max(visibleW, naturalW)
+  // Everything drawn from the data alone. Dragging only moves the marker, so
+  // none of this may be rebuilt then: a long history is hundreds of points.
+  const { axisW, visibleW, contentW, xFor, yFor, axis, canvas } = useMemo(() => {
+    // Round step, floored yMin, and the ticks: @lift/core/exerciseStats.
+    const { yMin, yMax, ticks: yTickValues } = yAxisScale(points.map((p) => p.value))
+    const tickTexts = yTickValues.map((v) => graphValueParts(v, metric, unit).value)
+    // 42 fits every weight tick. A cardio clock past an hour ("1:15:00") needs
+    // more, about 6 points a character at this size.
+    const axisW = Math.max(42, ...tickTexts.map((t) => t.length * 6 + 8))
 
-  const xFor = (i: number) => {
-    if (points.length === 1) return contentW / 2
-    return INITIAL + (i * (contentW - INITIAL - END)) / (points.length - 1)
-  }
-  const yFor = (v: number) =>
-    TOP_PAD + (1 - (v - yMin) / (yMax - yMin)) * DRAW_H
+    const visibleW = screenWidth - theme.spacing[4] * 4 - axisW
+    const naturalW = INITIAL + Math.max(0, points.length - 1) * POINT_SPACING + END
+    const contentW = Math.max(visibleW, naturalW)
 
-  let linePath = ""
-  let areaPath = ""
-  points.forEach((p, i) => {
-    const x = xFor(i)
-    const y = yFor(p.value)
-    linePath += i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`
-    if (i === 0) areaPath += `M ${x} ${TOP_PAD + DRAW_H} L ${x} ${y}`
-    else areaPath += ` L ${x} ${y}`
-    if (i === points.length - 1) areaPath += ` L ${x} ${TOP_PAD + DRAW_H} Z`
-  })
+    const xFor = (i: number) => {
+      if (points.length === 1) return contentW / 2
+      return INITIAL + (i * (contentW - INITIAL - END)) / (points.length - 1)
+    }
+    const yFor = (v: number) =>
+      TOP_PAD + (1 - (v - yMin) / (yMax - yMin)) * DRAW_H
 
-  const labelIndices = xLabelIndices(points.length)
+    let linePath = ""
+    let areaPath = ""
+    points.forEach((p, i) => {
+      const x = xFor(i)
+      const y = yFor(p.value)
+      linePath += i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`
+      if (i === 0) areaPath += `M ${x} ${TOP_PAD + DRAW_H} L ${x} ${y}`
+      else areaPath += ` L ${x} ${y}`
+      if (i === points.length - 1) areaPath += ` L ${x} ${TOP_PAD + DRAW_H} Z`
+    })
+
+    const axis = (
+      <Svg width={axisW} height={CANVAS_H}>
+        {yTickValues.map((v, i) => (
+          <SvgText
+            key={i}
+            x={axisW - 6}
+            y={yFor(v) + 3}
+            fontSize={10}
+            fontWeight="600"
+            textAnchor="end"
+            fill={theme.colors.muted}
+          >
+            {tickTexts[i]}
+          </SvgText>
+        ))}
+      </Svg>
+    )
+    const canvas = (
+      <Svg width={contentW} height={CANVAS_H}>
+        <G>
+          {yTickValues.map((v, i) => (
+            <SvgLine
+              key={i}
+              x1={0}
+              x2={contentW}
+              y1={yFor(v)}
+              y2={yFor(v)}
+              stroke={line(0.06)}
+              strokeWidth={1}
+            />
+          ))}
+        </G>
+        <SvgPath
+          d={areaPath}
+          fill={theme.colors.primary}
+          fillOpacity={0.18}
+        />
+        <SvgPath
+          d={linePath}
+          stroke={theme.colors.primary}
+          strokeWidth={2}
+          fill="none"
+        />
+        {points.map((p, i) => {
+          const isPeak = p.value === peak
+          return (
+            <G key={i}>
+              <Circle
+                cx={xFor(i)}
+                cy={yFor(p.value)}
+                r={isPeak ? 5 : 4}
+                fill={isPeak ? theme.colors.secondary : theme.colors.primary}
+              />
+              <Circle
+                cx={xFor(i)}
+                cy={yFor(p.value)}
+                r={22}
+                fill="transparent"
+                onPress={() => setActiveIdx(i)}
+              />
+            </G>
+          )
+        })}
+        {xLabelIndices(points.length).map((i) => (
+          <SvgText
+            key={`xl-${i}`}
+            x={xFor(i)}
+            y={CANVAS_H - 6}
+            fontSize={10}
+            fontWeight="600"
+            textAnchor="middle"
+            fill={theme.colors.muted}
+          >
+            {shortDate(points[i].date)}
+          </SvgText>
+        ))}
+      </Svg>
+    )
+    return { axisW, visibleW, contentW, xFor, yFor, axis, canvas }
+  }, [points, metric, unit, peak, screenWidth])
+
   const [activeIdx, setActiveIdx] = useState<number | null>(
     points.length > 0 ? points.length - 1 : null
   )
@@ -3210,22 +3344,8 @@ function SvgLineChart({
 
   return (
     <View style={{ flexDirection: "row" }}>
-      <View style={{ width: Y_AXIS_W, height: CANVAS_H }}>
-        <Svg width={Y_AXIS_W} height={CANVAS_H}>
-          {yTickValues.map((v, i) => (
-            <SvgText
-              key={i}
-              x={Y_AXIS_W - 6}
-              y={yFor(v) + 3}
-              fontSize={10}
-              fontWeight="600"
-              textAnchor="end"
-              fill={theme.colors.muted}
-            >
-              {tickTexts[i]}
-            </SvgText>
-          ))}
-        </Svg>
+      <View style={{ width: axisW, height: CANVAS_H }}>
+        {axis}
       </View>
 
       <ScrollView
@@ -3267,76 +3387,30 @@ function SvgLineChart({
           onPress={() => setActiveIdx(null)}
           style={{ width: contentW, height: CANVAS_H }}
         >
-          <Svg width={contentW} height={CANVAS_H}>
-            <G>
-              {yTickValues.map((v, i) => (
-                <SvgLine
-                  key={i}
-                  x1={0}
-                  x2={contentW}
-                  y1={yFor(v)}
-                  y2={yFor(v)}
-                  stroke={line(0.06)}
-                  strokeWidth={1}
-                />
-              ))}
-            </G>
-            <SvgPath
-              d={areaPath}
-              fill={theme.colors.primary}
-              fillOpacity={0.18}
-            />
-            <SvgPath
-              d={linePath}
-              stroke={theme.colors.primary}
-              strokeWidth={2}
-              fill="none"
-            />
-            {points.map((p, i) => {
-              const isPeak = p.value === peak
-              const isActive = activeIdx === i
-              return (
-                <G key={i}>
-                  <Circle
-                    cx={xFor(i)}
-                    cy={yFor(p.value)}
-                    r={isActive ? 6.5 : isPeak ? 5 : 4}
-                    fill={isPeak ? theme.colors.secondary : theme.colors.primary}
-                  />
-                  <Circle
-                    cx={xFor(i)}
-                    cy={yFor(p.value)}
-                    r={22}
-                    fill="transparent"
-                    onPress={() => setActiveIdx(i)}
-                  />
-                </G>
-              )
-            })}
-            {labelIndices.map((i) => (
-              <SvgText
-                key={`xl-${i}`}
-                x={xFor(i)}
-                y={CANVAS_H - 6}
-                fontSize={10}
-                fontWeight="600"
-                textAnchor="middle"
-                fill={theme.colors.muted}
-              >
-                {shortDate(points[i].date)}
-              </SvgText>
-            ))}
-            {active && activeIdx != null && (
-              <SvgLine
-                x1={xFor(activeIdx)}
-                x2={xFor(activeIdx)}
-                y1={TOP_PAD}
-                y2={TOP_PAD + DRAW_H}
-                stroke={line(0.22)}
-                strokeWidth={1}
+          {canvas}
+
+          {/* The marker is plain views over the drawing. Inside the Svg, moving
+              it would redraw every point. */}
+          {active && activeIdx != null && (
+            <>
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.chartActiveDot,
+                  {
+                    left: xFor(activeIdx) - ACTIVE_R,
+                    top: yFor(active.value) - ACTIVE_R,
+                    backgroundColor:
+                      active.value === peak ? theme.colors.secondary : theme.colors.primary,
+                  },
+                ]}
               />
-            )}
-          </Svg>
+              <View
+                pointerEvents="none"
+                style={[styles.chartActiveLine, { left: xFor(activeIdx) - 0.5 }]}
+              />
+            </>
+          )}
 
           {active && activeIdx != null && (
             <View
@@ -3389,6 +3463,9 @@ function Segmented<T extends string | number>({
           <Pressable
             key={o.value}
             onPress={() => onChange(o.value)}
+            hitSlop={{ top: 6, bottom: 6 }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             style={({ pressed }) => [
               styles.metricButton,
               active && styles.metricButtonActive,
@@ -3911,6 +3988,8 @@ function CalendarButton({
       onPress={onPress}
       hitSlop={10}
       unstable_pressDelay={0}
+      accessibilityRole="button"
+      accessibilityLabel="Open in calendar"
       style={({ pressed }) => [style, pressedStyle(pressed)]}
     >
       <Ionicons name="calendar-outline" size={size} color={theme.colors.muted} />
@@ -3940,6 +4019,8 @@ function NumericField({
 }) {
   const accept = (t: string) => (clock ? acceptClockText(t) : acceptNumericText(t, allowDecimal))
   const show = (v: number) => (clock ? formatCardioTime(v) : String(v))
+  const stepBy = (delta: number) =>
+    onChange(clock ? Math.max(min, value + delta) : stepNumericValue(value, delta, min))
   // Local text state so intermediate input like "1." doesn't get clobbered
   // by a re-render (which would format value back to "1" and drop the dot).
   // We only resync from `value` when it differs from what the current text
@@ -3963,7 +4044,9 @@ function NumericField({
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Pressable
-          onPress={() => onChange(Math.max(min, value - step))}
+          onPress={() => stepBy(-step)}
+          accessibilityRole="button"
+          accessibilityLabel={`Decrease ${label}`}
           style={({ pressed }) => [styles.stepBtn, pressedStyle(pressed)]}
         >
           <Text style={styles.stepBtnText}>−</Text>
@@ -3986,9 +4069,15 @@ function NumericField({
           // layouts and autocorrected, so digits typed after ":" were lost.
           keyboardType={allowDecimal || clock ? "decimal-pad" : "number-pad"}
           selectTextOnFocus
+          accessibilityLabel={label}
           style={styles.numericInput}
         />
-        <Pressable onPress={() => onChange(value + step)} style={({ pressed }) => [styles.stepBtn, pressedStyle(pressed)]}>
+        <Pressable
+          onPress={() => stepBy(step)}
+          accessibilityRole="button"
+          accessibilityLabel={`Increase ${label}`}
+          style={({ pressed }) => [styles.stepBtn, pressedStyle(pressed)]}
+        >
           <Text style={styles.stepBtnText}>+</Text>
         </Pressable>
       </View>
@@ -4434,6 +4523,8 @@ const SetRow = memo(function SetRow({
           >
             <Pressable
               onPress={() => closeThen(() => onEdit(s))}
+              accessibilityRole="button"
+              accessibilityLabel="Edit set"
               style={({ pressed }) => [
                 styles.swipeAction,
                 styles.swipeActionEdit,
@@ -4449,6 +4540,8 @@ const SetRow = memo(function SetRow({
             </Pressable>
             <Pressable
               onPress={() => closeThen(() => onAddNote(s))}
+              accessibilityRole="button"
+              accessibilityLabel="Set note"
               style={({ pressed }) => [
                 styles.swipeAction,
                 styles.swipeActionNote,
@@ -4464,6 +4557,8 @@ const SetRow = memo(function SetRow({
             </Pressable>
             <Pressable
               onPress={() => closeThen(() => onDelete(s))}
+              accessibilityRole="button"
+              accessibilityLabel="Delete set"
               style={({ pressed }) => [
                 styles.swipeAction,
                 styles.swipeActionDelete,
@@ -5009,16 +5104,16 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   plannedActionHit: {
-    backgroundColor: "rgba(62,230,192,0.18)",
-    borderColor: "rgba(62,230,192,0.35)",
+    backgroundColor: withAlpha(theme.colors.secondary, 0.18),
+    borderColor: withAlpha(theme.colors.secondary, 0.35),
   },
   plannedActionNotHit: {
     backgroundColor: tint(0.06),
     borderColor: line(0.12),
   },
   plannedActionDelete: {
-    backgroundColor: "rgba(239,68,68,0.14)",
-    borderColor: "rgba(239,68,68,0.32)",
+    backgroundColor: withAlpha(theme.colors.destructive, 0.14),
+    borderColor: withAlpha(theme.colors.destructive, 0.32),
   },
   setSwipeContainer: {
     backgroundColor: "transparent",
@@ -5053,8 +5148,8 @@ const styles = StyleSheet.create({
     borderColor: line(0.12),
   },
   swipeActionDelete: {
-    backgroundColor: "rgba(239,68,68,0.14)",
-    borderColor: "rgba(239,68,68,0.32)",
+    backgroundColor: withAlpha(theme.colors.destructive, 0.14),
+    borderColor: withAlpha(theme.colors.destructive, 0.32),
   },
   swipeActionPressed: {
     opacity: 0.6,
@@ -5119,7 +5214,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: theme.colors.destructive,
-    backgroundColor: "rgba(239,68,68,0.10)",
+    backgroundColor: withAlpha(theme.colors.destructive, 0.10),
   },
   selectionDeleteText: {
     color: theme.colors.destructive,
@@ -5267,6 +5362,19 @@ const styles = StyleSheet.create({
     color: theme.colors.muted,
     fontSize: 11,
     fontWeight: "700",
+  },
+  chartActiveDot: {
+    position: "absolute",
+    width: ACTIVE_R * 2,
+    height: ACTIVE_R * 2,
+    borderRadius: ACTIVE_R,
+  },
+  chartActiveLine: {
+    position: "absolute",
+    top: TOP_PAD,
+    width: 1,
+    height: DRAW_H,
+    backgroundColor: line(0.22),
   },
   chartDeltaUp: { color: theme.colors.secondary },
   chartDeltaDown: { color: theme.colors.destructive },
@@ -5477,13 +5585,13 @@ const styles = StyleSheet.create({
   // carries the transparent edge so marking one never shifts its text.
   repPrRowTop: {
     borderLeftColor: GOLD,
-    backgroundColor: "rgba(250,204,21,0.05)",
+    backgroundColor: withAlpha(GOLD, 0.05),
   },
   repPrBestChip: {
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 999,
-    backgroundColor: "rgba(250,204,21,0.16)",
+    backgroundColor: withAlpha(GOLD, 0.16),
   },
   repPrBestChipText: {
     color: GOLD,

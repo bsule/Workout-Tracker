@@ -328,7 +328,7 @@ function ExerciseSettingsPanel({
                 unrecognized ones) stays an option, so saving the name does
                 not silently switch it to the first one. */}
             {(categories.includes(category) ? categories : [...categories, category]).map((c) => (
-              <option key={c} value={c} className="bg-neutral-900 text-foreground">
+              <option key={c} value={c} className="bg-neutral-900 text-foreground [.light_&]:bg-popover">
                 {labels[c] ?? c}
               </option>
             ))}
