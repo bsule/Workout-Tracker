@@ -18,6 +18,7 @@ import {
 import { parse } from "@lift/core/store/blob"
 import { API_BASE } from "../auth/api"
 import { mobileSessions } from "../engine/mobileEngine"
+import { describeSnapshot } from "../../modules/lift-engine"
 
 export { SyncQuotaError, SyncConflict, type SyncQuota } from "@lift/engine-client/snapshot-http"
 export type { CloudPreview } from "@lift/engine-client/auto-sync"
@@ -69,6 +70,9 @@ export const mobileSync = new EngineSyncService({
     markCloudNewer,
   },
   async describe(bytes) {
+    const found = await describeSnapshot(bytes)
+    if (found) return found
+    // parse() reads what native would not, and raises the errors screens show.
     const { snapshot } = await parse(bytes)
     return {
       exportedAt: snapshot.exported_at ?? null,

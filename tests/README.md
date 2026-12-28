@@ -63,6 +63,7 @@ core. They import those files by relative path. They render no components.
 
 | File | Covers |
 |------|--------|
+| `describeSnapshot.test.ts` | the mobile cloud preview counts: native's answer is used without parsing on the JS thread, `parse` keeps the copies native leaves to it (and their errors), an oversized copy is not parsed, and an older development build without the function still works; `engine-parity/describe.json` is shared with `crates/lift-codec/tests/describe.rs` |
 | `monthPaging.test.ts` | calendar month geometry and paging offsets (the module now lives in `@lift/core/monthPaging`; mobile re-exports it) |
 | `sameHistory.test.ts` | history-equality check that skips mobile re-renders (`@lift/core/exerciseStats`; mobile re-exports it) |
 | `webStorageMove.test.ts` | the web account-store move: `users/<username>` to `accounts/<id>` in IndexedDB (on `fake-indexeddb`, one transaction) and OPFS (an in-memory directory tree; copy then delete, and a copy cut short runs again) |

@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from 'expo-modules-core'
+import type { PreviewCounts } from '@lift/engine-client/auto-sync'
 import type { DataTransport } from '@lift/engine-client/data-api'
 import type { UploadSnapshot } from '@lift/engine-client/sync-client'
 import type { EngineTransport, QueryReply, Receipt } from '@lift/engine-client'
@@ -31,6 +32,7 @@ interface NativeModule {
   exportLegacyFitnotes(snapshotJson: string, skeleton: Uint8Array, now: string): Promise<Uint8Array>
   exportLegacyJson(snapshotJson: string, username: string, now: string): Promise<string>
   info(): Promise<EngineInfo>
+  describeSnapshot?(bytes: Uint8Array): Promise<PreviewCounts | null>
   parseAiPlan(session: string, raw: string): Promise<string>
   exportJson(session: string, username: string, now: string): Promise<string>
   prepareUpload(session: string, now: string): Promise<UploadSnapshot>
@@ -85,6 +87,16 @@ export async function openNativeTransport(session:string,path:string,deviceId:st
     syncState:async()=>JSON.parse(await native.syncState(session)),
   }
   return {transport,data,generation:opened.generation,revision:opened.revision}
+}
+
+/**
+ * The counts in a snapshot, read off the JS thread. Null when the caller has
+ * to read it: native does not vouch for this copy, or a development build is
+ * older than this JavaScript.
+ */
+export async function describeSnapshot(bytes: Uint8Array): Promise<PreviewCounts | null> {
+  const found = await native?.describeSnapshot?.(bytes)
+  return found ? { ...found, exportedAt: found.exportedAt ?? null } : null
 }
 
 /** Read-only migration bridge: never opens another authoritative store. */

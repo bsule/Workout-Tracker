@@ -17,7 +17,7 @@ use std::{
 };
 
 const CANDIDATES: [&str; 3] = ["snapshot.bin", "snapshot.bin.bak", "snapshot.bin.bak2"];
-const MAX_EXPANDED: usize = 128 * 1024 * 1024;
+pub(crate) const MAX_EXPANDED: usize = 128 * 1024 * 1024;
 const STAGING_PREFIX: &str = ".lift-migration-";
 
 /// What the host knew about the legacy store, from outside the snapshot.

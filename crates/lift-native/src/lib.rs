@@ -54,6 +54,34 @@ pub fn export_legacy_json(
         .map_err(|e| bridge_error(e.to_string()))
 }
 
+#[derive(uniffi::Record)]
+pub struct SnapshotSummary {
+    pub exported_at: Option<String>,
+    pub workout_count: u32,
+    pub set_count: u32,
+    pub custom_exercise_count: u32,
+    pub gym_count: u32,
+}
+
+/// The counts a cloud preview shows. Needs no open session. None means the
+/// copy is one this reader does not vouch for (damaged, newer, unusual), and
+/// the TypeScript `parse` decides what the user sees. Only an oversized copy
+/// is rejected here.
+#[uniffi::export]
+pub fn describe_snapshot(bytes: Vec<u8>) -> Result<Option<SnapshotSummary>, EngineError> {
+    match lift_codec::describe(&bytes, migration::MAX_EXPANDED) {
+        Ok(s) => Ok(Some(SnapshotSummary {
+            exported_at: s.exported_at,
+            workout_count: s.workout_count,
+            set_count: s.set_count,
+            custom_exercise_count: s.custom_exercise_count,
+            gym_count: s.gym_count,
+        })),
+        Err(e @ lift_codec::CodecError::TooLarge) => Err(bridge_error(e.to_string())),
+        Err(_) => Ok(None),
+    }
+}
+
 mod error;
 mod fitnotes_export;
 mod migration;

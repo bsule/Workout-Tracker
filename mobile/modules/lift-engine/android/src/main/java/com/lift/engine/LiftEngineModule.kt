@@ -4,6 +4,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import com.lift.engine.generated.EngineException
 import com.lift.engine.generated.NativeEngine
+import com.lift.engine.generated.describeSnapshot
 import com.lift.engine.generated.engineInfo
 import com.lift.engine.generated.exportLegacyFitnotes
 import com.lift.engine.generated.exportLegacyJson
@@ -76,6 +77,12 @@ class LiftEngineModule : Module() {
 
     AsyncFunction("exportLegacyFitnotes") { snapshotJson: String, skeleton: ByteArray, now: String -> coded { exportLegacyFitnotes(snapshotJson, skeleton, now) } }.runOnQueue(captureScope)
     AsyncFunction("exportLegacyJson") { snapshotJson: String, username: String, now: String -> coded { exportLegacyJson(snapshotJson, username, now) } }.runOnQueue(captureScope)
+
+    AsyncFunction("describeSnapshot") { bytes: ByteArray ->
+      coded { describeSnapshot(bytes) }?.let {
+        mapOf("exportedAt" to it.exportedAt, "workoutCount" to it.workoutCount.toDouble(), "setCount" to it.setCount.toDouble(), "customExerciseCount" to it.customExerciseCount.toDouble(), "gymCount" to it.gymCount.toDouble())
+      }
+    }.runOnQueue(captureScope)
 
     AsyncFunction("open") { id: String, path: String, deviceId: String, now: String, legacyJson: String ->
       if (synchronized(stateLock) { engine != null }) throw CodedException("ERR_ENGINE", "Close the active session first", null)

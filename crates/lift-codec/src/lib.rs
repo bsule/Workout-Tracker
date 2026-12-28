@@ -1,5 +1,5 @@
 //! Legacy cloud snapshot compatibility. Local database versions are independent.
-use flate2::{read::GzDecoder, write::GzEncoder, Compression};
+use flate2::{bufread::GzDecoder, write::GzEncoder, Compression};
 use lift_domain::{model::*, table::Table};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -26,15 +26,17 @@ fn invalid(e: impl std::fmt::Display) -> CodecError {
 }
 
 fn gunzip(bytes: &[u8], max_expanded: usize) -> Result<Vec<u8>, CodecError> {
+    Ok(gunzip_member(bytes, max_expanded)?.0)
+}
+/// The first gzip member, and whatever follows it.
+fn gunzip_member(bytes: &[u8], max_expanded: usize) -> Result<(Vec<u8>, &[u8]), CodecError> {
     let mut raw = Vec::with_capacity(bytes.len().saturating_mul(6).min(max_expanded));
-    GzDecoder::new(bytes)
-        .take((max_expanded as u64).saturating_add(1))
-        .read_to_end(&mut raw)
-        .map_err(invalid)?;
+    let mut member = GzDecoder::new(bytes).take((max_expanded as u64).saturating_add(1));
+    member.read_to_end(&mut raw).map_err(invalid)?;
     if raw.len() > max_expanded {
         return Err(CodecError::TooLarge);
     }
-    Ok(raw)
+    Ok((raw, member.into_inner().into_inner()))
 }
 /// Gzipped snapshot JSON to a migrated JSON value. Prefer `decode_snapshot`.
 pub fn decode(bytes: &[u8], max_expanded: usize) -> Result<(Value, bool), CodecError> {
@@ -230,6 +232,8 @@ mod tests {
     }
 }
 
+mod describe;
+pub use describe::{describe, Summary};
 pub mod export;
 pub mod fitnotes;
 pub mod names;
