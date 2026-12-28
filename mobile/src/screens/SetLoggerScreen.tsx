@@ -51,6 +51,7 @@ import {
   useFullExerciseHistory,
   useLastTime,
   lastTimeRead,
+  historyAllRead,
   type LastTime,
   useWorkout,
   useWorkoutApi,
@@ -205,6 +206,10 @@ const HISTORY_HOLD_MS = 1500
 
 /** For a NoteSheet that opens at the input: there is no "Edit" button to wire. */
 function noop() {}
+
+/** The card while its read is out: it draws nothing, but stays mounted, so
+ * it grows into its rows as they arrive. */
+const NO_LAST_TIME: LastTime = { last: null, top: [], positions: [], prefill: null }
 
 /** A few small lists, so comparing the text is cheap. */
 function sameLastTime(a: LastTime | null, b: LastTime | null) {
@@ -814,7 +819,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
     active: queryOptions.active !== false && !historyHeld,
     enabled: tab === "workout" && firstPaintDone && showLastTime && exerciseId != null,
   })
-  // Null while reading, so the card shows nothing rather than "no history".
+  // Null while reading: the card draws nothing rather than "no history".
   const lastTime = useStableValue(queryValue(lastTimeQuery, null), sameLastTime)
   const rawHistory: ExerciseHistoryDay[] =
     exerciseId != null && needsHistory
@@ -856,10 +861,8 @@ export function SetLoggerScreen({ route, navigation }: any) {
       const kept = client.snapshot<LastTime>(key, query)
       if (kept.status === "ready") return kept.value.prefill
     }
-    const cached = client.snapshot<{ total: number; items: ExerciseHistoryDay[] }>(
-      `history_all:${id}`,
-      { kind: "history_all", exercise_id: id }
-    )
+    const all = historyAllRead(id)
+    const cached = client.snapshot<{ total: number; items: ExerciseHistoryDay[] }>(all.key, all.query)
     return cached.status === "ready"
       ? lastWorkoutTopSet(cached.value.items, currentDate)
       : undefined
@@ -872,6 +875,8 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // Seed each field independently, as before, and read the prior session at
   // most once when either field needs a fallback.
   const [initialForm] = useState(() => {
+    // A card kept from an earlier visit that a save has since outdated.
+    if (exerciseId != null && workout) client.dropStale(lastTimeRead(exerciseId, workout.date).key)
     const needsTop = seed?.weight == null || seed?.reps == null
     return formFrom(needsTop ? cachedTopSet(exerciseId, workout?.date ?? null) : null)
   })
@@ -1148,7 +1153,28 @@ export function SetLoggerScreen({ route, navigation }: any) {
     }
   }, [navigation, swipeHold, prepareReturn, openingFromPicker, saveQueue, api])
 
-  const showSummaryTab = useCallback(() => setTab("summary"), [])
+  // The History, Graph and Summary tabs read the whole history, which the
+  // workout tab does not keep current. The read starts as the finger lands, so
+  // it is usually there by the time the tap switches tabs, and a list a save
+  // has outdated is dropped rather than shown.
+  const readHistoryFor = useCallback(
+    (next: SubTab) => {
+      if (exerciseId == null || (next !== "history" && next !== "graph" && next !== "summary")) return
+      const { key, query } = historyAllRead(exerciseId)
+      client.dropStale(key)
+      void client.prefetch(key, query)
+    },
+    [client, exerciseId]
+  )
+  // Also reads for a tap with no press-in (VoiceOver) and for "Show more".
+  const selectTab = useCallback(
+    (next: SubTab) => {
+      readHistoryFor(next)
+      setTab(next)
+    },
+    [readHistoryFor]
+  )
+  const showSummaryTab = useCallback(() => selectTab("summary"), [selectTab])
 
   /**
    * Every date tap on this screen opens a calendar of its own, pushed on top
@@ -1892,9 +1918,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
               onDelete={onRowDelete}
             />
           )}
-          {tab === "workout" && firstPaintDone && showLastTime && lastTime && (
+          {tab === "workout" && firstPaintDone && showLastTime && (
             <LastTimePanel
-              data={lastTime}
+              data={lastTime ?? NO_LAST_TIME}
               unit={unit}
               nextPosition={displayPosition}
               isWeightReps={we.exercise.kind === "weight_reps"}
@@ -1920,7 +1946,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
       {/* Gated on firstPaintDone so the bar's 5 Pressables + Ionicons aren't
        *  on the first commit. The bar is at the bottom edge — the last pixels
        *  to slide into view — so mounting it one rAF later is invisible. */}
-      {firstPaintDone && <SubTabBar tab={tab} onChange={setTab} />}
+      {firstPaintDone && <SubTabBar tab={tab} onChange={selectTab} onPressIn={readHistoryFor} />}
       {/* Gated on firstPaintDone so the Modal's host-view allocation isn't on
        *  the critical path of the slide-in. The Modal is invisible during the
        *  push animation anyway; mounting it one frame later is imperceptible. */}

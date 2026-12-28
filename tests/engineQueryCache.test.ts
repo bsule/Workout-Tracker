@@ -244,6 +244,32 @@ describe("the Last time card's read", () => {
     expect(client.snapshot(one.key, one.query)).toEqual({ status: "loading" })
   })
 
+  it("drops an outdated result nobody shows, and keeps a current or shown one", async () => {
+    const t = fakeTransport(data)
+    const client = new EngineClient(t.transport, 1, 1)
+    const leave = client.subscribe(one.key, one.query, () => {})
+    client.subscribe(two.key, two.query, () => {})
+    await flush()
+    leave()
+    client.dropStale(one.key) // current: kept
+    expect(client.snapshot(one.key, one.query)).toMatchObject({ value: "exercise 1" })
+    t.hold(true)
+    await client.execute("a", save, "now", "today")
+    client.dropStale(two.key) // on screen: kept until the new read lands
+    expect(client.snapshot(two.key, two.query)).toMatchObject({ value: "exercise 2" })
+    client.dropStale(one.key)
+    expect(client.snapshot(one.key, one.query)).toEqual({ status: "loading" })
+    // The press-in read and the tab's subscription share one request.
+    const reads = t.reads.length
+    const pressIn = client.prefetch(one.key, one.query)
+    client.subscribe(one.key, one.query, () => {})
+    expect(t.reads).toHaveLength(reads + 1)
+    t.hold(false)
+    t.release()
+    await pressIn
+    expect(client.snapshot(one.key, one.query)).toMatchObject({ revision: 2 })
+  })
+
   it("reads once after a held save, delete and save, and again for a stale prefill", async () => {
     const t = fakeTransport(data)
     const client = new EngineClient(t.transport, 1, 1)

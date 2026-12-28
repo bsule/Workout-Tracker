@@ -193,6 +193,12 @@ export class EngineClient {
       }
     }
   }
+  /** Forget a result nobody is showing that a commit has made stale, so the
+   * next screen to ask shows nothing while it reads, never the old rows. */
+  dropStale(key: string): void {
+    const entry = this.entries.get(key)
+    if (entry?.stale && !entry.listeners.size && entry.state.status === 'ready') entry.state = { status: 'loading' }
+  }
   /** Bring one result up to date without subscribing (a covered screen about
    * to be revealed, or a value a handler needs next). */
   prefetch(key: string, query: unknown): Promise<void> {

@@ -146,10 +146,15 @@ export function useExerciseQuery(id: number, options?: QueryOptions): QueryState
   return useQuery<Exercise | null>(`exercise:${id}`, query, options)
 }
 
+/** The cache key and query of one whole-history read. */
+export function historyAllRead(exerciseId: number) {
+  return { key: `history_all:${exerciseId}`, query: { kind: 'history_all', exercise_id: exerciseId } }
+}
+
 /** Every history day for an exercise, newest first (History, Graph, Records). */
 export function useFullExerciseHistory(exerciseId: number, options?: QueryOptions): QueryState<{ total: number; items: ExerciseHistoryDay[] }> {
-  const query = useMemo(() => ({ kind: 'history_all', exercise_id: exerciseId }), [exerciseId])
-  return useQuery<{ total: number; items: ExerciseHistoryDay[] }>(`history_all:${exerciseId}`, query, options)
+  const { key, query } = useMemo(() => historyAllRead(exerciseId), [exerciseId])
+  return useQuery<{ total: number; items: ExerciseHistoryDay[] }>(key, query, options)
 }
 
 /** What the set logger's "Last time" card shows for one day. Weights are kg
