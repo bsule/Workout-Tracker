@@ -6,10 +6,11 @@ const nextConfig: NextConfig = {
   // date or exercise renders from memory without asking the server.
   cacheComponents: true,
   partialPrefetching: true,
-  // How long the browser keeps a fetched shell (default 5 minutes). Shells
-  // hold no data, and a new deploy reloads the app on its next request.
   experimental: {
-    staleTimes: { static: 30 * 24 * 60 * 60 },
+    // How long the browser keeps a fetched shell (default 5 minutes). Three
+    // hours covers a long workout, offline included. Until it expires, a tab
+    // left open over a deploy keeps running the old build from memory.
+    staleTimes: { static: 3 * 60 * 60 },
     // Dev only: no error overlay for pages that never opted into validation.
     instantInsights: { validationLevel: "manual-warning" },
   },

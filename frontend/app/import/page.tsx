@@ -77,6 +77,13 @@ function ImportExport({ username }: { username: string }) {
         await downloadFitnotesDb(snapshot)
       }
     } catch (e) {
+      // A deploy removed the chunk this tab was about to load. Reload into the
+      // new build, but only if the server answers: offline that would lose the
+      // app.
+      if (e instanceof Error && e.name === "ChunkLoadError") {
+        const up = await fetch(location.href, { method: "HEAD" }).catch(() => null)
+        if (up?.ok) return location.reload()
+      }
       setError(e instanceof Error ? e.message : "Export failed.")
     } finally {
       setBusy(null)

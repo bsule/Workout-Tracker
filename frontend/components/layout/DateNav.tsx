@@ -1,9 +1,7 @@
 "use client"
 
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
-import { useRouter } from "next/navigation"
-import { useEffect } from "react"
-import { addDays, todayString } from "@lift/core/dates"
+import { addDays } from "@lift/core/dates"
 import { labelForDate } from "@lift/core/format"
 import { ActionMenu, type ActionMenuItem } from "@/components/ui/ActionMenu"
 
@@ -21,18 +19,8 @@ interface Props {
  * opens the date menu.
  */
 export function DateNav({ date, onChange, menuItems }: Props) {
-  const router = useRouter()
-  const today = todayString()
   const prev = addDays(date, -1)
   const next = addDays(date, 1)
-  const isToday = date === today
-
-  useEffect(() => {
-    router.prefetch(`/workouts/date/${prev}`)
-    router.prefetch(`/workouts/date/${next}`)
-    if (!isToday) router.prefetch(`/workouts/date/${today}`)
-  }, [router, prev, next, isToday, today])
-
   const label = labelForDate(date)
 
   return (
