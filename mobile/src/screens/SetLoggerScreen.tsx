@@ -43,14 +43,15 @@ import { SwipeHold } from "../animation/SwipeHold"
 import {
   defaultStep,
   toKg,
-  topRepRecords,
-  topRepRecordsByPosition,
 } from "@lift/core"
 import {
   queryValue,
   useDayNote,
   useEngineClient,
   useFullExerciseHistory,
+  useLastTime,
+  lastTimeRead,
+  type LastTime,
   useWorkout,
   useWorkoutApi,
   useWorkoutByDate,
@@ -62,7 +63,6 @@ import { claimNextPlannedSet, releaseLandedPlannedSets } from "../setLogger/plan
 import { loggerWorkoutQueries } from "../setLogger/workoutQueries"
 import { leavingRowsAfterDelete } from "../setLogger/leavingRows"
 import { createClaims } from "../state/claims"
-import { HISTORY_PAGE_DAYS } from "@lift/engine-client"
 import type {
   ExerciseHistoryDay,
   TopRepRecord,
@@ -101,13 +101,13 @@ import { agoLabel, niceDate, recordDate, shortDate } from "@lift/core/format"
 import {
   isEmptyExercise,
   isEmptyWorkoutShell,
+  lastWorkoutTopSet,
 } from "@lift/core/workouts"
 import {
   createdAtForRest,
   deleteSetsTitle,
   editedWeight,
   isCardioCategory,
-  lastSessionBefore,
   lastSessionChipParts,
   lastSessionSummary,
   lastTimeCardOpen,
@@ -205,6 +205,11 @@ const HISTORY_HOLD_MS = 1500
 
 /** For a NoteSheet that opens at the input: there is no "Edit" button to wire. */
 function noop() {}
+
+/** A few small lists, so comparing the text is cheap. */
+function sameLastTime(a: LastTime | null, b: LastTime | null) {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
 // First-frame placeholder for the editing form. See the use site for the
 // derivation of 254. Transparent so the empty card outline doesn't flash
@@ -791,26 +796,26 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // `weight` field) and a level integer (in the `reps` field). No kg/lb
   // conversion is applied for cardio.
   const isCardio = isCardioCategory(we?.exercise.category)
-  // Lazy: only read the history when a tab that needs it is active.
-  // The workout tab's "Last time" card reads history as well. Gated on
-  // firstPaintDone so the push animation and the first commit still pay
-  // nothing for the query, and none at all when the card is switched off.
-  const needsHistory =
-    tab === "history" ||
-    tab === "graph" ||
-    tab === "summary" ||
-    (tab === "workout" && firstPaintDone && showLastTime)
-  // Every save makes the whole history stale. Re-reading it on the spot put
-  // that work in the middle of the new row's animation. On the workout tab
-  // only the "Last time" card uses it, and that card leaves today's sets out,
-  // so the re-read waits until the save has settled. Any other tab, or a
-  // later moment, reads it at once.
-  const [historyHeld, holdHistory] = useHoldFor(HISTORY_HOLD_MS)
+  // Lazy: only read the whole history when a tab that lists it is open.
+  const needsHistory = tab === "history" || tab === "graph" || tab === "summary"
   const historyQuery = useFullExerciseHistory(exerciseId ?? -1, {
     ...queryOptions,
-    active: queryOptions.active !== false && !(historyHeld && tab === "workout"),
     enabled: needsHistory && exerciseId != null,
   })
+  // The workout tab's "Last time" card reads only what it shows. Gated on
+  // firstPaintDone so the push animation and the first commit still pay
+  // nothing for it, and none at all when the card is switched off. A save
+  // makes it stale; re-reading on the spot put that work in the middle of the
+  // new row's animation, and the card leaves today's sets out, so the re-read
+  // waits until the save has settled.
+  const [historyHeld, holdHistory] = useHoldFor(HISTORY_HOLD_MS)
+  const lastTimeQuery = useLastTime(exerciseId ?? -1, workout?.date ?? "", {
+    ...queryOptions,
+    active: queryOptions.active !== false && !historyHeld,
+    enabled: tab === "workout" && firstPaintDone && showLastTime && exerciseId != null,
+  })
+  // Null while reading, so the card shows nothing rather than "no history".
+  const lastTime = useStableValue(queryValue(lastTimeQuery, null), sameLastTime)
   const rawHistory: ExerciseHistoryDay[] =
     exerciseId != null && needsHistory
       ? queryValue(historyQuery, null)?.items ?? EMPTY_HISTORY
@@ -818,7 +823,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // Still reading: the tabs stay blank rather than say nothing was logged.
   const historyLoading =
     exerciseId != null && needsHistory && historyQuery.status === "loading"
-  // Identity-stable while the content is unchanged, so LastTimePanel,
+  // Identity-stable while the content is unchanged, so PastHistoryList,
   // GraphPanel, and SummaryPanel skip their render on commits that did not
   // touch this exercise's history (a set edit elsewhere, a note, a sync).
   const history = useStableValue(rawHistory, sameHistory)
@@ -842,18 +847,25 @@ export function SetLoggerScreen({ route, navigation }: any) {
   const lastSet = sets.length ? sets[sets.length - 1] : null
   const seed = nextPlanned ?? lastSet
 
-  // The exercise history this screen (or the exercise page) already holds, or
-  // undefined when none is kept.
-  function cachedHistory(id: number | null) {
+  // The prior session's top set from what this screen (or the exercise page)
+  // already holds, or undefined when nothing is kept.
+  function cachedTopSet(id: number | null, currentDate: string | null) {
     if (id == null) return undefined
+    if (currentDate != null) {
+      const { key, query } = lastTimeRead(id, currentDate)
+      const kept = client.snapshot<LastTime>(key, query)
+      if (kept.status === "ready") return kept.value.prefill
+    }
     const cached = client.snapshot<{ total: number; items: ExerciseHistoryDay[] }>(
       `history_all:${id}`,
       { kind: "history_all", exercise_id: id }
     )
-    return cached.status === "ready" ? cached.value.items : undefined
+    return cached.status === "ready"
+      ? lastWorkoutTopSet(cached.value.items, currentDate)
+      : undefined
   }
-  function formFrom(history: readonly ExerciseHistoryDay[] = []) {
-    const form = seedSetForm({ sets, isPlanned, history, workoutDate: workout?.date ?? null, isCardio })
+  function formFrom(top: LastTime["prefill"] = null) {
+    const form = seedSetForm({ sets, isPlanned, history: [], top, workoutDate: workout?.date ?? null, isCardio })
     return { weight: weightFieldValue(form.weight, unit, isCardio), reps: form.reps }
   }
 
@@ -861,7 +873,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // most once when either field needs a fallback.
   const [initialForm] = useState(() => {
     const needsTop = seed?.weight == null || seed?.reps == null
-    return formFrom(needsTop ? cachedHistory(exerciseId) : [])
+    return formFrom(needsTop ? cachedTopSet(exerciseId, workout?.date ?? null) : null)
   })
   const [weight, setWeight] = useState(initialForm.weight)
   const [reps, setReps] = useState(initialForm.reps)
@@ -945,8 +957,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
   useEffect(() => {
     if (prefillDoneRef.current || !formSourceReady || exerciseId == null) return
     prefillDoneRef.current = true
-    const apply = (history?: readonly ExerciseHistoryDay[]) => {
-      const next = formFrom(history)
+    const date = workout?.date ?? null
+    const apply = (top?: LastTime["prefill"]) => {
+      const next = formFrom(top)
       const current = formRef.current
       const auto = autoFormRef.current
       if (current.weight !== auto.weight || current.reps !== auto.reps) return
@@ -959,19 +972,15 @@ export function SetLoggerScreen({ route, navigation }: any) {
       apply()
       return
     }
-    const cached = cachedHistory(exerciseId)
-    if (cached !== undefined) {
-      apply(cached)
-      return
-    }
-    api
-      .exerciseHistoryPage(exerciseId, 0, HISTORY_PAGE_DAYS)
-      .then((page) => {
-        if (mountedRef.current) apply(page.items)
-      })
-      .catch(() => {
-        // The prefill is a convenience; the defaults stay.
-      })
+    if (date == null) return
+    // Shares the card's read, and costs none when the kept value is current.
+    // A stale one is read again, so it never settles the form.
+    const { key, query } = lastTimeRead(exerciseId, date)
+    void client.prefetch(key, query).then(() => {
+      const read = client.snapshot<LastTime>(key, query)
+      // The prefill is a convenience; on a failed read the defaults stay.
+      if (mountedRef.current && read.status === "ready") apply(read.value.prefill)
+    })
   }, [formSourceReady, exerciseId])
 
   // Writes and PR previews for tapped sets, in tap order. See
@@ -1883,10 +1892,9 @@ export function SetLoggerScreen({ route, navigation }: any) {
               onDelete={onRowDelete}
             />
           )}
-          {tab === "workout" && firstPaintDone && showLastTime && (
+          {tab === "workout" && firstPaintDone && showLastTime && lastTime && (
             <LastTimePanel
-              days={history}
-              currentDate={workout.date}
+              data={lastTime}
               unit={unit}
               nextPosition={displayPosition}
               isWeightReps={we.exercise.kind === "weight_reps"}
@@ -2190,7 +2198,7 @@ function ExpandableNote({ note }: { note: string }) {
  *  it lands on the same frame as the newly logged set's own fade-in, and two
  *  slow fades at once read as the screen hesitating. */
 const POSITION_SWAP_MS = 140
-/** Row slots the position body always reserves, records or not. */
+/** The most record rows the engine returns per list. */
 const POSITION_ROWS = 3
 /** Line height of the header's right-hand slot texts. Explicit, because the
  *  slot stacks them with a negative margin of exactly this much. */
@@ -2274,8 +2282,7 @@ function PositionRows({
  * longest time at each level (topRecordsLabel names them).
  */
 const LastTimePanel = memo(function LastTimePanel({
-  days,
-  currentDate,
+  data,
   unit,
   nextPosition,
   isWeightReps,
@@ -2283,13 +2290,12 @@ const LastTimePanel = memo(function LastTimePanel({
   onPressDate,
   onShowMore,
 }: {
-  days: ExerciseHistoryDay[]
-  /** The day being logged. Its own sets are already on screen above. */
-  currentDate: string
+  /** Read for the day being logged. */
+  data: LastTime
   unit: "kg" | "lb"
   /** 1-based position the next save would take. 1 means nothing is logged for
-   *  this exercise today. Comes from the screen's `sets`, never from `days`:
-   *  `days` only moves once the store mutation commits, which is too late to
+   *  this exercise today. Comes from the screen's `sets`, never from `data`:
+   *  `data` only moves once the store mutation commits, which is too late to
    *  start an animation on the click frame. */
   nextPosition: number
   /** Set positions only mean something for weight×reps exercises — prs.ts
@@ -2302,34 +2308,18 @@ const LastTimePanel = memo(function LastTimePanel({
   /** Opens the Summary tab, which carries the full record table. */
   onShowMore?: () => void
 }) {
-  // Also skips a future-dated session, which is not a "last time".
-  const last = useMemo(() => lastSessionBefore(days, currentDate), [days, currentDate])
-
-  // Both record sets are built from every day EXCEPT the one being logged.
+  // `last` also skips a future-dated session, which is not a "last time".
   //
-  // In steady state that changes nothing on screen. The last-time layer only
-  // shows while the day has no logged set, so today contributes nothing to it.
-  // Position mode always shows the position *after* the last one logged, which
-  // today has not filled. Today's own sets are on screen in the list above
-  // either way.
-  //
-  // What it removes is drift. Deleting a set fades the row immediately but
-  // runs api.deleteSet 180ms later, so for those frames the records still hold
-  // a set that is on its way out. When the mutation landed, the layer
-  // re-measured shorter and the card's height animation retargeted mid-flight.
-  // That is the glitch on delete, and on the add that followed it. Excluding
-  // today makes both record sets identical before and after the commit, so the
-  // measured height never moves and the animation runs once.
-  const priorDays = useMemo(
-    () => days.filter((d) => d.date !== currentDate),
-    [days, currentDate]
-  )
-  const top = useMemo(() => topRepRecords(priorDays, POSITION_ROWS), [priorDays])
-  // Every position in one pass, so a swap is a map lookup rather than a fresh
-  // scan of the whole history.
+  // Both record sets leave out the day being logged. Position mode always
+  // shows the position *after* the last one logged, which today has not
+  // filled, and today's own sets are on screen in the list above. It also
+  // keeps the card's height still while a delete lands: with today's sets in,
+  // the records would change mid-animation and retarget it.
+  const { last, top } = data
+  // Every position comes in one read, so a swap is a map lookup.
   const byPosition = useMemo(
-    () => topRepRecordsByPosition(priorDays, POSITION_ROWS),
-    [priorDays]
+    () => new Map(data.positions.map((p) => [p.position, p.records])),
+    [data.positions]
   )
 
   const hasSets = nextPosition >= 2

@@ -38,19 +38,22 @@ export function seedSetForm({
   sets,
   isPlanned,
   history,
+  top,
   workoutDate,
   isCardio,
 }: {
   sets: readonly Pick<WorkoutSet, "weight" | "reps" | "is_planned">[]
   isPlanned: boolean
   history: readonly ExerciseHistoryDay[]
+  /** That session's top set, for a caller that already has it: `history` is
+   *  then not read. */
+  top?: { weight: number; reps: number } | null
   workoutDate: string | null
   isCardio: boolean
 }): { weight: number; reps: number } {
   const nextPlanned = !isPlanned ? sets.find((s) => s.is_planned) ?? null : null
   const lastSet = sets.length ? sets[sets.length - 1] : null
   const seed = nextPlanned ?? lastSet
-  let top: { weight: number; reps: number } | null | undefined
   const topSet = () => (top === undefined ? (top = lastWorkoutTopSet(history, workoutDate)) : top)
   const weight =
     seed?.weight != null

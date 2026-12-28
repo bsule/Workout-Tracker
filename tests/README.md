@@ -25,6 +25,7 @@ live under `mobile/src`; they import those by relative path.
 | `materialize.test.ts` | view-model mapping, Brzycki 1RM, durations |
 | `queries.test.ts` | fuzzy match, exercise/workout/calendar/day-note queries |
 | `records.test.ts` | top-weight-per-rep records, overall and per position |
+| `lastTimeParity.test.ts` | the fixture (`engine-parity/last_time.json`) that the engine's `last_time` query is checked against: the TypeScript history query and "Last time" card functions over seeded histories |
 | `mutations.test.ts` | every store mutation + cascade behavior (incl. `setDayNote`, and the `created_at` the set logger passes) |
 | `prs.test.ts` | PR / historical-PR / position-PR computation, and live flags matching a from-scratch pass after edits, deletes and sets logged on a past day |
 | `predictPrFlags.test.ts` | the set logger's tap-time PR preview (`predictPrFlags` in `prs.ts`) matches the flags the store saves, over a random run of sets and over bursts of sets tapped before any is written (a fast double tap on Save), and a tie with an earlier set is never a record |
@@ -100,7 +101,7 @@ under `engine-parity/` and `scripts/engine/`.
 | `engineClient.test.ts` | the session client: late reads dropped after close, serialized commands, failed commands not blocking later ones, replacements bumping the generation, selective invalidation |
 | `engineReadSharing.test.ts` | read sharing in the query cache: two subscribers or a subscriber and a prefetch share one read, a read asked for behind a queued command runs after it, a commit mid-read starts a fresh read and a prefetch that joined it still ends current, and back-to-back commands refresh a subscriber once |
 | `workoutApiPatch.test.ts` | `updateWorkout`, Start, finish and the session note send one command and read nothing back (so a workout deleted meanwhile raises no false error); `patchWorkout` keeps its read-back for the web |
-| `engineQueryCache.test.ts` | retained results (no blank frame on reopen, no refetch while idle, catch-up on resubscribe), `prefetch`, the paged whole-history read from one revision, calendar invalidation on exercise edits, and the query hook under StrictMode double subscribe, unmount mid-read, a key change, a covered screen, and `queryValue` throwing a failed read |
+| `engineQueryCache.test.ts` | retained results (no blank frame on reopen, no refetch while idle, catch-up on resubscribe), `prefetch`, the paged whole-history read from one revision, calendar invalidation on exercise edits, the Last time card's read (what makes it stale, a switch mid-read, held saves), and the query hook under StrictMode double subscribe, unmount mid-read, a key change, a covered screen, and `queryValue` throwing a failed read |
 | `engineSessions.test.ts` | one account session at a time: a late open closes before the next account starts |
 | `engineDataApi.test.ts` | imports and uploads share the command queue; replace refuses a changed local version |
 | `engineCaptureQueue.test.ts` | restore points wait for earlier saves but never hold up a later one; unchanged data skips the restore point; close waits for a capture in flight |

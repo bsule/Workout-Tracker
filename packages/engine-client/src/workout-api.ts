@@ -50,7 +50,6 @@ export class WorkoutApi {
   createGym(name:string){return this.command<Gym>({op:'create_gym',name})}
   renameGym(id:number,name:string){return this.command<Gym|null>({op:'rename_gym',id,name})}
   async deleteGym(id:number){await this.command({op:'delete_gym',id})}
-  exerciseHistoryPage(id:number,offset=0,limit=30){return this.query<{total:number;items:ExerciseHistoryDay[]}>({kind:'history',exercise_id:id,offset,limit})}
   recomputePrs(){return this.command<{recomputed:number}>({op:'recompute_prs'})}
   predictPr(exerciseId:number,weId:number,weight:number,reps:number,queued:readonly {weight:number;reps:number}[]=[]){
     return this.query<{isPr:boolean;isPosPr:boolean;position:number}>({

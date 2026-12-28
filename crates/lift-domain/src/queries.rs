@@ -331,6 +331,106 @@ impl Indexes {
         }
         json!({"isPr":is_pr,"isPosPr":is_pos_pr,"position":position})
     }
+    /// The "Last time" card's values, as core's `lastSessionBefore`,
+    /// `topRepRecords`, `topRepRecordsByPosition` and `lastWorkoutTopSet` give
+    /// them over this exercise's history: newest day first, the rows of one day
+    /// in table order, positions counted per row, the first weight seen wins a
+    /// tie, and only weight x reps sets count.
+    pub fn last_time(&self, s: &Snapshot, id: u64, date: &str) -> Value {
+        let mut rows: Vec<(&str, u64)> = self
+            .by_exercise
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| {
+                let we = &s.workout_exercises[i];
+                let w = &s.workouts[*self.workouts.get(&we.workout_id)?];
+                (w.status != "planned").then_some((w.date.as_str(), we.id))
+            })
+            .collect();
+        // Stable, so the rows of one day keep their order.
+        rows.sort_by(|a, b| b.0.cmp(a.0));
+
+        let mut last = Value::Null;
+        let mut prefill = Value::Null;
+        // Position (0 for any) -> reps -> heaviest weight and its day.
+        let mut best: BTreeMap<u32, HashMap<u64, (f64, &str)>> = BTreeMap::new();
+        for day in rows.chunk_by(|a, b| a.0 == b.0) {
+            let day_date = day[0].0;
+            // (id, weight, reps, position)
+            let mut logged: Vec<(u64, f64, f64, u32)> = vec![];
+            for &(_, we) in day {
+                let mut sets = self.sets(s, we);
+                sets.sort_by_key(|s| (s.order, s.id));
+                let pairs = sets
+                    .into_iter()
+                    .filter(|s| !s.is_planned)
+                    .filter_map(|s| Some((s.id, s.weight?, s.reps?)));
+                for ((set_id, weight, reps), position) in pairs.zip(1..) {
+                    logged.push((set_id, weight, reps, position));
+                }
+            }
+            if logged.is_empty() {
+                continue;
+            }
+            if last.is_null() && day_date < date {
+                let sets: Vec<Value> = logged
+                    .iter()
+                    .map(|&(id, weight, reps, _)| json!({"id":id,"weight":weight,"reps":reps}))
+                    .collect();
+                last = json!({"date":day_date,"sets":sets});
+            }
+            if day_date == date {
+                continue;
+            }
+            if prefill.is_null() {
+                // By raw weight, not weight_key: as `lastWorkoutTopSet`.
+                let top = logged
+                    .iter()
+                    .fold(logged[0], |top, &x| if x.1 > top.1 { x } else { top });
+                prefill = json!({"weight":top.1,"reps":top.2});
+            }
+            for &(_, weight, reps, position) in &logged {
+                for key in [0, position] {
+                    // Adding zero folds -0 into 0, one rep count.
+                    let entry = best
+                        .entry(key)
+                        .or_default()
+                        .entry((reps + 0.0).to_bits())
+                        .or_insert((weight, day_date));
+                    if crate::units::weight_key(Some(weight))
+                        > crate::units::weight_key(Some(entry.0))
+                    {
+                        *entry = (weight, day_date);
+                    }
+                }
+            }
+        }
+        let mut top = Value::Array(vec![]);
+        let mut positions = vec![];
+        for (position, records) in best {
+            let mut records: Vec<_> = records
+                .into_iter()
+                .map(|(reps, (weight, date))| (f64::from_bits(reps), weight, date))
+                .collect();
+            records.sort_by(|a, b| {
+                crate::units::weight_key(Some(b.1))
+                    .total_cmp(&crate::units::weight_key(Some(a.1)))
+                    .then(b.0.total_cmp(&a.0))
+            });
+            let records: Vec<Value> = records
+                .into_iter()
+                .take(LAST_TIME_ROWS)
+                .map(|(reps, weight, date)| json!({"reps":reps,"weightKg":weight,"date":date}))
+                .collect();
+            if position == 0 {
+                top = Value::Array(records);
+            } else {
+                positions.push(json!({"position":position,"records":records}));
+            }
+        }
+        json!({"last":last,"top":top,"positions":positions,"prefill":prefill})
+    }
     /// Select day keys before materializing set DTOs. Paging a long history
     /// must not allocate every historical set merely to return its first page.
     pub fn history_page(
@@ -542,6 +642,13 @@ pub enum Query {
         offset: usize,
         limit: usize,
     },
+    /// What the set logger's "Last time" card shows on `date`, without reading
+    /// the whole history out.
+    LastTime {
+        #[cfg_attr(feature = "typescript", ts(type = "number"))]
+        exercise_id: u64,
+        date: String,
+    },
     Calendar {
         month: String,
     },
@@ -586,6 +693,9 @@ pub enum Query {
     },
     Gyms,
 }
+/// Record rows the "Last time" card shows, per list.
+const LAST_TIME_ROWS: usize = 3;
+
 pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
     match q {
         Query::Workout { id } => ix
@@ -606,6 +716,7 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
             let (total, items) = ix.history_page(s, exercise_id, offset, limit.min(100));
             json!({"total":total,"items":items})
         }
+        Query::LastTime { exercise_id, date } => ix.last_time(s, exercise_id, &date),
         Query::AiHistory {
             from,
             to,
