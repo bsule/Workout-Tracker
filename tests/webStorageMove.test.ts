@@ -176,3 +176,29 @@ describe("OPFS store move", () => {
     expect(await new OpfsStorage(NEW).readPending()).toEqual([])
   })
 })
+
+// ---- is the current snapshot still there -------------------------------------
+
+describe("hasSnapshot", () => {
+  it("answers for the OPFS file, and creates nothing when it is gone", async () => {
+    installFakeOpfs()
+    const storage = new OpfsStorage(NEW)
+    expect(await storage.hasSnapshot()).toBe(false)
+    expect(root.dirs.size).toBe(0)
+    await storage.writeSnapshot(bytes(1))
+    expect(await storage.hasSnapshot()).toBe(true)
+    root.dirs.clear()
+    expect(await storage.hasSnapshot()).toBe(false)
+    expect(root.dirs.size).toBe(0)
+  })
+
+  it("answers for the IndexedDB record, also after the database is deleted", async () => {
+    globalThis.indexedDB = new IDBFactory()
+    const storage = new IdbStorage(NEW)
+    expect(await storage.hasSnapshot()).toBe(false)
+    await storage.writeSnapshot(bytes(1))
+    expect(await storage.hasSnapshot()).toBe(true)
+    globalThis.indexedDB = new IDBFactory()
+    expect(await storage.hasSnapshot()).toBe(false)
+  })
+})

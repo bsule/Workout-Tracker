@@ -65,6 +65,11 @@ export class OpfsStorage implements BlobStorage {
     }
   }
 
+  async hasSnapshot(): Promise<boolean> {
+    const dir = await findDir(await navigator.storage.getDirectory(), this.subPath)
+    return dir != null && (await readFileOrNull(dir, SNAPSHOT_NAME)) != null
+  }
+
   async writeSnapshot(bytes: Uint8Array): Promise<void> {
     return this.enqueue(async () => {
       const dir = await this.dir()

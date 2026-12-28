@@ -216,6 +216,36 @@ describe("saves with nothing new", () => {
     expect(await base.readPending()).toEqual([])
   })
 
+  it("writes the data back after site storage is cleared", async () => {
+    const { base, write } = await load()
+    add("Kept")
+    await hide()
+    vi.spyOn(base, "hasSnapshot").mockResolvedValueOnce(false)
+    await hide()
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(names(await onDisk(base))).toEqual(["Kept"])
+  })
+
+  it("saves when the existence check fails", async () => {
+    const { base, write } = await load()
+    vi.spyOn(base, "hasSnapshot").mockRejectedValueOnce(new Error("unreadable"))
+    await hide()
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it("saves an edit made during the existence check", async () => {
+    const { base, write } = await load()
+    let answer!: (there: boolean) => void
+    vi.spyOn(base, "hasSnapshot").mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const saving = flushNow()
+    await Promise.resolve()
+    add("Meanwhile")
+    answer(true)
+    await saving
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(names(await onDisk(base))).toEqual(["Meanwhile"])
+  })
+
   it("decides per account after a switch", async () => {
     const a = disk()
     const b = disk()

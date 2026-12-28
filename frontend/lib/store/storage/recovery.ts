@@ -73,6 +73,9 @@ export class RecoveryStorage implements BlobStorage {
   }
 
   readSnapshot() { return this.base.readSnapshot() }
+  hasSnapshot() {
+    return this.enqueue(async () => (await this.base.hasSnapshot?.()) ?? false)
+  }
   appendPending(line: string) { return this.enqueue(() => this.base.appendPending(line)) }
   readPending() { return this.enqueue(() => this.base.readPending()) }
   clearPending() { return this.enqueue(() => this.base.clearPending()) }

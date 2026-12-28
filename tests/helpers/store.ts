@@ -53,6 +53,9 @@ export function memoryStorage(): MemoryStorage {
     async readSnapshot() {
       return snapshotBytes
     },
+    async hasSnapshot() {
+      return snapshotBytes != null
+    },
     async writeSnapshot(bytes: Uint8Array, stats?: SnapshotStats) {
       snapshotBytes = bytes
       store.lastWritten = bytes

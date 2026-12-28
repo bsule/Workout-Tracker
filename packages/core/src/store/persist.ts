@@ -292,7 +292,28 @@ export function flushNow(): Promise<void> {
   return flushInFlight
 }
 
+/** Memory, crash log and marker all say `s` already holds the loaded store. */
+function nothingNew(s: BlobStorage): boolean {
+  const { snapshot, hydrated, local_dirty_since } = getState()
+  return (
+    hydrated && !detached && replaceInFlight === 0 && s === storage &&
+    local_dirty_since == null &&
+    onDisk?.storage === s &&
+    onDisk.snapshot === snapshot &&
+    onDisk.appends === pendingAppends
+  )
+}
+
 async function performFlush(): Promise<void> {
+  // Writing the same data again would cost a full encode and make the
+  // "previous" restore point a copy of the current one. The file must still be
+  // there: site data can be cleared under an open tab. Without an answer, save.
+  const current = storage
+  if (current && nothingNew(current)) {
+    const there = await current.hasSnapshot?.().catch(() => false)
+    // Asked again: edits or a replace may have landed during the check.
+    if (there && nothingNew(current)) return
+  }
   if (replaceInFlight > 0) return
   if (detached) {
     // Edits made after unload (a bulk import still running) are saved nowhere.
@@ -302,17 +323,9 @@ async function performFlush(): Promise<void> {
     }
     return
   }
-  const { snapshot, hydrated, local_dirty_since } = getState()
+  const { snapshot, hydrated } = getState()
   if (!hydrated) return
   const s = ensureStorage()
-  // Writing the same data again would cost a full encode and make the
-  // "previous" restore point a copy of the current one.
-  if (
-    local_dirty_since == null &&
-    onDisk?.storage === s &&
-    onDisk.snapshot === snapshot &&
-    onDisk.appends === pendingAppends
-  ) return
   const generation = replaceGeneration
   try {
     // Keep draining while edits arrive during I/O. Awaiters (especially bulk

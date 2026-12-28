@@ -25,6 +25,9 @@ export interface BlobStorage {
    * keeps a damaged file out of the restore slots the write rotates.
    */
   discardSnapshotCopies?(indexes: number[]): Promise<void>
+  /** Whether the current snapshot is still stored, without reading it. A save
+   *  with nothing new is skipped only when this answers true. */
+  hasSnapshot?(): Promise<boolean>
   writeSnapshot(bytes: Uint8Array, stats?: SnapshotStats): Promise<void>
   appendPending(line: string): Promise<void>
   readPending(): Promise<string[]>
