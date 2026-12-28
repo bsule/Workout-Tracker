@@ -148,6 +148,23 @@ export async function importFitnotesCsv(
     }
   }
 
+  // Exercise rows per workout (the device's plus those added here), for the
+  // order of the next one. Counted on the first row that needs it.
+  let siblingCounts: Map<number, number> | null = null
+  function takeSiblingOrder(workoutId: number): number {
+    if (!siblingCounts) {
+      siblingCounts = new Map()
+      if (mode === "merge") {
+        for (const x of snap.workout_exercises) {
+          siblingCounts.set(x.workout_id, (siblingCounts.get(x.workout_id) ?? 0) + 1)
+        }
+      }
+    }
+    const order = siblingCounts.get(workoutId) ?? 0
+    siblingCounts.set(workoutId, order + 1)
+    return order
+  }
+
   const nowIso = new Date().toISOString()
   let imported = 0
 
@@ -266,22 +283,13 @@ export async function importFitnotesCsv(
       const pairKey = `${workout.id}:${exRow.id}`
       let we = wesByPair.get(pairKey)
       if (!we) {
-        const siblingsForWorkout = (() => {
-          let n = 0
-          if (mode === "merge") {
-            for (const x of snap.workout_exercises)
-              if (x.workout_id === workout!.id) n++
-          }
-          for (const x of newWes) if (x.workout_id === workout!.id) n++
-          return n
-        })()
         we = {
           id: nextId(),
           workout_id: workout.id,
           exercise_id: exRow.id,
           // FitNotes has no per-exercise-per-day note field to map from.
           note: "",
-          order: siblingsForWorkout,
+          order: takeSiblingOrder(workout.id),
         }
         wesByPair.set(pairKey, we)
         newWes.push(we)

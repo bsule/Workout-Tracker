@@ -8,7 +8,7 @@
  * or the is_pr / is_position_pr flags stored on the rows go stale.
  */
 
-import type { SetRow, Snapshot } from "./schema"
+import type { SetRow, Snapshot, WorkoutExerciseRow } from "./schema"
 import type { Indexes } from "./indexes"
 import { weightKey } from "../units"
 
@@ -87,53 +87,81 @@ export function recomputePrsForWe(snap: Snapshot, weId: number): Snapshot {
 }
 
 /**
- * Same pass over several exercises — for mutations that touch a whole day
- * (deleting a workout, copying one forward) and so can disturb the records of
- * more than one exercise at a time. Duplicate ids are collapsed.
+ * Same pass over several exercises, for mutations that touch a whole day
+ * (deleting a workout, copying one forward) and imports, which touch all of
+ * them. Duplicate ids are collapsed. The rows are split per exercise in one
+ * walk of the snapshot, so the cost does not grow with exercises times rows.
  */
 export function recomputePrsForExercises(
   snap: Snapshot,
   exerciseIds: Iterable<number>
 ): Snapshot {
-  let next = snap
-  for (const exerciseId of new Set(exerciseIds)) {
-    next = recomputePrsForExercise(next, exerciseId)
+  const ids = new Set(exerciseIds)
+  if (ids.size === 0) return snap
+  // PR logic only applies to weight×reps exercises. Cardio / time-only sets
+  // are skipped, so their is_pr stays false. The first row per id decides,
+  // and an exercise with no row (a built-in) counts as weight×reps.
+  const decided = new Set<number>()
+  for (const e of snap.exercises) {
+    if (!ids.has(e.id) || decided.has(e.id)) continue
+    decided.add(e.id)
+    if (e.kind !== "weight_reps") ids.delete(e.id)
   }
-  return next
+  if (ids.size === 0) return snap
+
+  // Where each exercise's sets sit in snap.sets, in array order.
+  const groups = new Map<number, number[]>()
+  const groupByWe = new Map<number, number[]>()
+  const exercisesById = new Map<number, WorkoutExerciseRow>()
+  for (const we of snap.workout_exercises) {
+    if (!ids.has(we.exercise_id)) continue
+    let group = groups.get(we.exercise_id)
+    if (!group) groups.set(we.exercise_id, (group = []))
+    groupByWe.set(we.id, group)
+    exercisesById.set(we.id, we)
+  }
+  const workoutsById = new Map(snap.workouts.map((w) => [w.id, w]))
+  const weToDate = new Map<number, string>()
+  for (const we of exercisesById.values()) {
+    const w = workoutsById.get(we.workout_id)
+    if (w) weToDate.set(we.id, w.date)
+  }
+  snap.sets.forEach((s, i) => {
+    groupByWe.get(s.workout_exercise_id)?.push(i)
+  })
+
+  const sets = snap.sets.slice()
+  for (const group of groups.values()) {
+    flagExercise(sets, group, exercisesById, weToDate)
+  }
+  return { ...snap, sets }
 }
 
 export function recomputePrsForExercise(snap: Snapshot, exerciseId: number): Snapshot {
-  // PR logic only applies to weight×reps exercises. Cardio / time-only sets
-  // are skipped — their is_pr stays false.
-  const ex = snap.exercises.find((e) => e.id === exerciseId)
-  if (ex && ex.kind !== "weight_reps") return snap
+  return recomputePrsForExercises(snap, [exerciseId])
+}
 
-  const weIds = new Set(
-    snap.workout_exercises
-      .filter((we) => we.exercise_id === exerciseId)
-      .map((we) => we.id)
-  )
+/** Sets the four PR flags on one exercise's rows, `sets[i]` for i in `at`.
+ *  A row whose flags do not change keeps its object. */
+function flagExercise(
+  sets: SetRow[],
+  at: number[],
+  exercisesById: Map<number, WorkoutExerciseRow>,
+  weToDate: Map<number, string>
+): void {
   // A set is PR iff no *other* set dominates it — past or future. Once a
   // later set beats it the gold star moves, and the dethroned set renders as
   // the muted "historical PR" star: was_pr, which holds when no *earlier* set
   // matched or beat it. Both are derived from the rows on every pass, never
   // carried over, so an edit, a delete or a set logged on a past day moves
   // them the same way an import would.
-  const workoutsById = new Map(snap.workouts.map((w) => [w.id, w]))
-  const exercisesById = new Map(snap.workout_exercises.map((we) => [we.id, we]))
-  const weToDate = new Map<number, string>()
-  for (const we of snap.workout_exercises) {
-    if (!weIds.has(we.id)) continue
-    const w = workoutsById.get(we.workout_id)
-    if (w) weToDate.set(we.id, w.date)
+  const candidates: Array<SetRow & { weight: number; reps: number }> = []
+  for (const i of at) {
+    const s = sets[i]
+    if (!s.is_planned && s.weight != null && s.reps != null) {
+      candidates.push(s as SetRow & { weight: number; reps: number })
+    }
   }
-  const candidates = snap.sets.filter(
-    (s) =>
-      weIds.has(s.workout_exercise_id) &&
-      !s.is_planned &&
-      s.weight != null &&
-      s.reps != null
-  ) as Array<SetRow & { weight: number; reps: number }>
   const dateOf = (s: SetRow) => weToDate.get(s.workout_exercise_id) ?? ""
   const weOrderOf = (s: SetRow) =>
     exercisesById.get(s.workout_exercise_id)?.order ?? 0
@@ -223,19 +251,20 @@ export function recomputePrsForExercise(snap: Snapshot, exerciseId: number): Sna
     r.historical.forEach((id) => posHistorical.add(id))
   }
 
-  const sets = snap.sets.map((s) => {
-    if (!weIds.has(s.workout_exercise_id)) return s
+  for (const i of at) {
+    const s = sets[i]
     if (s.is_planned || s.weight == null || s.reps == null) {
       if (!s.is_pr && !s.is_position_pr && !s.was_pr && !s.was_position_pr) {
-        return s
+        continue
       }
-      return {
+      sets[i] = {
         ...s,
         is_pr: false,
         was_pr: false,
         is_position_pr: false,
         was_position_pr: false,
       }
+      continue
     }
     const isPr = overall.current.has(s.id)
     const wasPr = overall.historical.has(s.id)
@@ -247,15 +276,14 @@ export function recomputePrsForExercise(snap: Snapshot, exerciseId: number): Sna
       s.is_position_pr === isPosPr &&
       s.was_position_pr === wasPosPr
     ) {
-      return s
+      continue
     }
-    return {
+    sets[i] = {
       ...s,
       is_pr: isPr,
       was_pr: wasPr,
       is_position_pr: isPosPr,
       was_position_pr: wasPosPr,
     }
-  })
-  return { ...snap, sets }
+  }
 }

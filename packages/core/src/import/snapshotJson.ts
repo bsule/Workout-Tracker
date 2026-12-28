@@ -371,6 +371,39 @@ export async function importSnapshotJson(
     newExercises.push(ex)
   }
 
+  // The device's sets per exercise row, grouped on first use. `snap` is not
+  // changed while the file is walked (new rows go to newSets), so the groups
+  // stay complete.
+  let setsByWe: Map<number, SetRow[]> | null = null
+  function deviceSets(weId: number): SetRow[] {
+    if (!setsByWe) {
+      setsByWe = new Map()
+      for (const s of snap.sets) {
+        const group = setsByWe.get(s.workout_exercise_id)
+        if (group) group.push(s)
+        else setsByWe.set(s.workout_exercise_id, [s])
+      }
+    }
+    return setsByWe.get(weId) ?? []
+  }
+
+  // Exercise rows per workout (the device's plus those added here), for the
+  // order of the next one. Counted on the first row that needs it.
+  let siblingCounts: Map<number, number> | null = null
+  function takeSiblingOrder(workoutId: number): number {
+    if (!siblingCounts) {
+      siblingCounts = new Map()
+      if (mode === "merge") {
+        for (const x of snap.workout_exercises) {
+          siblingCounts.set(x.workout_id, (siblingCounts.get(x.workout_id) ?? 0) + 1)
+        }
+      }
+    }
+    const order = siblingCounts.get(workoutId) ?? 0
+    siblingCounts.set(workoutId, order + 1)
+    return order
+  }
+
   // Planned sets share the order space with logged ones. Per exercise row:
   // the device's orders and the highest order of any set (planned or
   // logged, device or file), and the device's planned sets by value.
@@ -380,8 +413,7 @@ export async function importSnapshotJson(
     if (!o) {
       o = { device: new Set(), added: new Set(), max: -1 }
       if (mode === "merge") {
-        for (const s of snap.sets) {
-          if (s.workout_exercise_id !== weId) continue
+        for (const s of deviceSets(weId)) {
           o.device.add(s.order)
           o.max = Math.max(o.max, s.order)
         }
@@ -402,8 +434,8 @@ export async function importSnapshotJson(
     if (!m) {
       m = new Map()
       if (mode === "merge") {
-        for (const s of snap.sets) {
-          if (s.workout_exercise_id !== weId || !!s.is_planned !== planned) continue
+        for (const s of deviceSets(weId)) {
+          if (!!s.is_planned !== planned) continue
           const k = setValueKey({
             weight_kg: s.weight,
             reps: s.reps,
@@ -506,12 +538,9 @@ export async function importSnapshotJson(
       const pairKey = `${workout.id}:${exRow.id}`
       let weRow = wesByPair.get(pairKey)
       if (!weRow) {
-        let siblings = 0
-        if (mode === "merge") {
-          for (const x of snap.workout_exercises)
-            if (x.workout_id === workout.id) siblings++
-        }
-        for (const x of newWes) if (x.workout_id === workout.id) siblings++
+        // Taken even when the file states an order: the row is a sibling
+        // for the next one either way.
+        const siblings = takeSiblingOrder(workout.id)
         weRow = {
           id: nextId(),
           workout_id: workout.id,
