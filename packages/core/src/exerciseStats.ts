@@ -392,22 +392,41 @@ export function chartTileWidth(pixelRatio: number): number {
 }
 
 /** The tiles to mount at `scrollX`: those within two tiles of the visible
- *  window, so a fling has drawn content to move into. */
+ *  window, and three more on the side the chart is moving to (`direction`, the
+ *  sign of the last scroll step), so a fling has drawn content to move into. */
 export function chartTileRange(
   scrollX: number,
   visibleW: number,
   contentW: number,
-  tileW: number
+  tileW: number,
+  direction = 0
 ): { first: number; last: number } {
   const x = Math.min(Math.max(0, scrollX), Math.max(0, contentW - visibleW))
-  const overscan = 2 * tileW
+  const before = (direction < 0 ? 5 : 2) * tileW
+  const after = (direction > 0 ? 5 : 2) * tileW
   return {
-    first: Math.max(0, Math.floor((x - overscan) / tileW)),
+    first: Math.max(0, Math.floor((x - before) / tileW)),
     last: Math.min(
       Math.ceil(contentW / tileW) - 1,
-      Math.floor((x + visibleW + overscan) / tileW)
+      Math.floor((x + visibleW + after) / tileW)
     ),
   }
+}
+
+/** The indices of the tiles to mount: `range`, and with `keepStart` also those
+ *  under the first window of the strip. Android can draw a horizontal
+ *  ScrollView at offset 0 for a frame before its `contentOffset` applies. */
+export function chartTileIndices(
+  range: { first: number; last: number },
+  visibleW: number,
+  tileW: number,
+  keepStart: boolean
+): number[] {
+  const indices: number[] = []
+  const head = keepStart ? Math.min(range.first - 1, Math.floor(visibleW / tileW)) : -1
+  for (let i = 0; i <= head; i++) indices.push(i)
+  for (let i = range.first; i <= range.last; i++) indices.push(i)
+  return indices
 }
 
 /** What the strip from `x0` to `x0 + width` draws: the points `from`..`to`

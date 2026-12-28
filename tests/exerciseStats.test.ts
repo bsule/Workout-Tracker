@@ -5,6 +5,7 @@ import {
   chartGeometry,
   chartPoints,
   chartSlice,
+  chartTileIndices,
   chartTileRange,
   chartTileWidth,
   dayValueKg,
@@ -269,6 +270,25 @@ describe("chart tiles", () => {
     }
   })
 
+  it("has tiles under offset 0 too while the chart has not moved on Android", () => {
+    for (const visibleW of [296, 384, 900]) {
+      for (const n of [8, 20, 600]) {
+        const c = chart(n, visibleW)
+        const tileW = 384
+        const range = chartTileRange(c.contentW - visibleW, visibleW, c.contentW, tileW)
+        const mounted = chartTileIndices(range, visibleW, tileW, true)
+        expect(new Set(mounted).size).toBe(mounted.length)
+        // Both the window a native view may open on and the one asked for.
+        for (const x of [0, c.contentW - visibleW]) {
+          for (let px = x; px < x + visibleW; px += 8) expect(mounted).toContain(Math.floor(px / tileW))
+        }
+        expect(mounted.length).toBeLessThanOrEqual(range.last - range.first + 1 + Math.floor(visibleW / tileW) + 1)
+        expect(mounted.every((t) => t * tileW < c.contentW)).toBe(true)
+        expect(chartTileIndices(range, visibleW, tileW, false)[0]).toBe(range.first)
+      }
+    }
+  })
+
   it("mounts tiles that hold everything a visible pixel shows, at any offset", () => {
     for (let run = 0; run < 400; run++) {
       const n = 1 + Math.floor(rnd() ** 2 * (run % 50 === 0 ? 3000 : 300))
@@ -279,14 +299,19 @@ describe("chart tiles", () => {
       // Past both ends too: iOS rubber-bands.
       const scrollX = run % 5 === 0 ? end : -100 + rnd() * (end + 200)
       const x = Math.min(Math.max(0, scrollX), end)
-      const { first, last } = chartTileRange(scrollX, visibleW, c.contentW, tileW)
+      const direction = (run % 3) - 1
+      const { first, last } = chartTileRange(scrollX, visibleW, c.contentW, tileW, direction)
 
       // No gap in the window, nor two tiles' width to either side of it.
-      expect(first * tileW).toBeLessThanOrEqual(Math.max(0, x - 2 * tileW))
-      expect((last + 1) * tileW).toBeGreaterThanOrEqual(Math.min(c.contentW, x + visibleW + 2 * tileW))
+      // Five tiles' width on the side the chart is moving to.
+      const before = (direction < 0 ? 5 : 2) * tileW
+      const after = (direction > 0 ? 5 : 2) * tileW
+      expect(first * tileW).toBeLessThanOrEqual(Math.max(0, x - before))
+      expect((last + 1) * tileW).toBeGreaterThanOrEqual(Math.min(c.contentW, x + visibleW + after))
       expect(last * tileW).toBeLessThan(c.contentW)
       // The ceiling on what is mounted, however long the history.
-      expect(last - first + 1).toBeLessThanOrEqual(Math.ceil((visibleW + 4 * tileW) / tileW) + 1)
+      const span = direction ? 7 : 4
+      expect(last - first + 1).toBeLessThanOrEqual(Math.ceil((visibleW + span * tileW) / tileW) + 1)
 
       const labelled = xLabelIndices(n)
       for (let t = first; t <= last; t++) {

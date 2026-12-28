@@ -33,6 +33,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   PixelRatio,
+  Platform,
 } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import Svg, { Circle, G, Line as SvgLine, Path as SvgPath, Text as SvgText } from "react-native-svg"
@@ -156,6 +157,7 @@ import {
   yAxisScale,
   chartGeometry,
   chartSlice,
+  chartTileIndices,
   chartTileRange,
   chartTileWidth,
   CHART_H,
@@ -3181,16 +3183,20 @@ function SvgLineChart({
   const activeShown = graphValueParts(active?.value, metric, unit)
   const activeDetail = active ? graphPointDetail(active, metric) : null
   const initialScrollX = Math.max(0, contentW - visibleW)
-  // A chart wider than a tile mounts only the tiles near the scroll position.
-  // `windowX` moves only when that set of tiles changes, not on every event.
+  // A chart wider than a tile mounts only the tiles near the scroll position,
+  // more of them ahead of a moving one. `tileWindow` changes only when that set
+  // of tiles does, not on every event.
   const tiled = contentW > tileW
-  const [windowX, setWindowX] = useState(initialScrollX)
-  const tiles = chartTileRange(windowX, visibleW, contentW, tileW)
+  const [tileWindow, setTileWindow] = useState({ x: initialScrollX, direction: 0 })
+  const tiles = chartTileRange(tileWindow.x, visibleW, contentW, tileW, tileWindow.direction)
+  const lastScrollXRef = useRef(initialScrollX)
   const followScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!tiled) return
     const x = e.nativeEvent.contentOffset.x
-    const next = chartTileRange(x, visibleW, contentW, tileW)
-    if (next.first !== tiles.first || next.last !== tiles.last) setWindowX(x)
+    const direction = Math.sign(x - lastScrollXRef.current) || tileWindow.direction
+    lastScrollXRef.current = x
+    const next = chartTileRange(x, visibleW, contentW, tileW, direction)
+    if (next.first !== tiles.first || next.last !== tiles.last) setTileWindow({ x, direction })
   }
   const scrollRef = useRef<ScrollViewInstance>(null)
   const userDraggingRef = useRef(false)
@@ -3241,18 +3247,21 @@ function SvgLineChart({
           style={{ width: contentW, height: CHART_H }}
         >
           {tiled ? (
-            Array.from({ length: tiles.last - tiles.first + 1 }, (_, k) => {
-              const x0 = (tiles.first + k) * tileW
-              return (
-                <ChartSlice
-                  key={tiles.first + k}
-                  drawing={drawing}
-                  x0={x0}
-                  width={Math.min(tileW, contentW - x0)}
-                  tile
-                />
-              )
-            })
+            // Until the chart first moves, Android also keeps the start drawn.
+            chartTileIndices(
+              tiles,
+              visibleW,
+              tileW,
+              Platform.OS === "android" && tileWindow.direction === 0
+            ).map((t) => (
+              <ChartSlice
+                key={t}
+                drawing={drawing}
+                x0={t * tileW}
+                width={Math.min(tileW, contentW - t * tileW)}
+                tile
+              />
+            ))
           ) : (
             <ChartSlice drawing={drawing} x0={0} width={contentW} />
           )}
