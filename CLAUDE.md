@@ -55,7 +55,7 @@ npm run dev                # concurrently runs web + mobile
 A **Vitest** suite at the repo root covers `@lift/core` — the shared brain — directly through its public `exports` subpaths (no build step; Vitest transpiles the raw `.ts` on the fly). Run from the root:
 
 ```bash
-npm test            # vitest run, one-shot; CI runs it on every push and PR (.github/workflows/test.yml)
+npm test            # vitest run, one-shot; CI runs it on every PR and on pushes to main and dev (.github/workflows/test.yml)
 npm run test:watch  # re-run on change
 ```
 
