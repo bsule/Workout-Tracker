@@ -176,6 +176,8 @@ it("matches the 100ms interval over 31 minutes of stalls, clock changes and new 
     let last = line.text
     let unsettled = 0
     let checked = 0
+    // Collected, not asserted one by one: 300,000 expect() calls time out on CI.
+    const mismatches: object[] = []
     for (let step = 0; step < (31 * 60_000) / 50; step++) {
       const event = random(1500)
       // A stall or a suspended app: overdue timers fire as soon as it ends.
@@ -207,14 +209,16 @@ it("matches the 100ms interval over 31 minutes of stalls, clock changes and new 
       // shut even if the clock then goes back. Otherwise each shows the count
       // of now or of 100ms ago.
       if (line.text !== null || old !== null) {
-        expect(allowed).toContain(line.text)
-        expect(allowed).toContain(old)
+        if (!allowed.includes(line.text) || !allowed.includes(old)) {
+          mismatches.push({ step, allowed, line: line.text, old })
+        }
       }
       checked++
     }
     clearInterval(interval)
     react.cleanup?.()
     react.cleanup = undefined
+    expect(mismatches).toEqual([])
     expect(checked).toBeGreaterThan(30_000)
     expect(line.redraws).toBeLessThanOrEqual(changes)
     expect(oldRedraws).toBeGreaterThan(line.redraws * 8)
