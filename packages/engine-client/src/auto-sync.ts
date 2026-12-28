@@ -2,9 +2,10 @@
  * Cloud sync on the engine: the same rules as @lift/core's autoSync, with the
  * ETag kept by the engine instead of a JS transport.
  *
- * - "Sync now" pushes. A 412 records the cloud version that won (the host's
- *   sync clock) and returns { kind: "stale" } so the UI asks: pull or
- *   overwrite. A 429 throws SyncQuotaError.
+ * - "Sync now" uploads nothing when nothing changed since the last upload and
+ *   the cloud still holds it (EngineSync.unchanged). Otherwise it
+ *   pushes. A 412 records the cloud version that won (the host's sync clock)
+ *   and returns { kind: "stale" } so the UI asks: pull or overwrite. A 429 throws SyncQuotaError.
  * - Previewing the cloud copy never adopts its ETag; applying it does.
  * - maybeAutoSync() pushes when this device never synced or the last sync is
  *   at least 20 hours old, retries no sooner than 15 minutes after a failed
@@ -16,7 +17,7 @@
  */
 import type { AutoSyncResult, AutoSyncSkip } from '@lift/core/sync/autoSync'
 import { SyncConflict, type RemoteSnapshot, type SyncQuota } from './snapshot-http'
-import type { EngineSync } from './sync-client'
+import type { EngineSync, UploadMarker } from './sync-client'
 
 export const AUTO_SYNC_PERIOD_MS = 20 * 60 * 60 * 1000
 export const AUTO_SYNC_RETRY_MS = 15 * 60 * 1000
@@ -36,7 +37,9 @@ export interface SyncClockPort {
   load(): Promise<unknown>
   lastSyncedAt(): number | null
   hasConflict(): boolean
-  markSynced(at?: number): void
+  markSynced(at?: number, uploaded?: UploadMarker | null): void
+  /** The last upload, once loaded. */
+  uploaded?(): UploadMarker | null
   markCloudNewer(etag: string | null): void
 }
 
@@ -75,8 +78,14 @@ export class EngineSyncService {
   async syncNow(): Promise<SyncOutcome> {
     const { sync } = this.require()
     try {
-      const { quota } = await sync.push()
-      this.options.clock.markSynced()
+      await this.options.clock.load()
+      const last = this.options.clock.uploaded?.()
+      if (last && (await sync.unchanged(last))) {
+        this.options.clock.markSynced(undefined, last)
+        return { kind: 'pushed', quota: null }
+      }
+      const { quota, uploaded } = await sync.push()
+      this.options.clock.markSynced(undefined, uploaded)
       return { kind: 'pushed', quota }
     } catch (error) {
       if (error instanceof SyncConflict) {
@@ -94,17 +103,18 @@ export class EngineSyncService {
   async forcePush(): Promise<{ quota: SyncQuota | null }> {
     const { sync } = this.require()
     // Read the cloud's current version so the server accepts the push.
-    const remote = await sync.preview()
+    const etag = await sync.remoteEtag()
     let quota: SyncQuota | null
+    let uploaded: UploadMarker | undefined
     try {
-      ;({ quota } = await sync.push(remote?.etag ?? null))
+      ;({ quota, uploaded } = await sync.push(etag))
     } catch (error) {
       // The cloud moved between the preview and the push. The refusal says
       // which version it holds now, so overwrite that one (once).
       if (!(error instanceof SyncConflict)) throw error
-      ;({ quota } = await sync.push(error.remoteEtag))
+      ;({ quota, uploaded } = await sync.push(error.remoteEtag))
     }
-    this.options.clock.markSynced()
+    this.options.clock.markSynced(undefined, uploaded)
     return { quota }
   }
 

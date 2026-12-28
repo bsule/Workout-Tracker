@@ -18,7 +18,7 @@ export function installFakeCloud() {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!String(input).endsWith("/sync/snapshot")) return new Response(null, { status: 404 })
     const current = cloud.current
-    if (!init?.method || init.method === "GET") {
+    if (!init?.method || init.method === "GET" || init.method === "HEAD") {
       if (!current) return new Response(null, { status: 204 })
       return new Response(current.bytes, { status: 200, headers: { etag: `"${current.etag}"` } })
     }

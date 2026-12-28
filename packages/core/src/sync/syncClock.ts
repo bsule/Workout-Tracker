@@ -23,6 +23,18 @@ export interface SyncClockStore {
   clear(): Promise<void>
 }
 
+/**
+ * What this device last uploaded: the cloud version it became, the
+ * `exported_at` it was encoded with, and a fingerprint of the bytes. A sync
+ * skips the upload only if re-encoding with that stamp gives the same
+ * fingerprint and the cloud still holds that version.
+ */
+export interface UploadMarker {
+  etag: string
+  stamp: string
+  digest: string
+}
+
 export interface SyncClockSnapshot {
   /** When local and cloud last agreed. Null means never synced here. */
   lastSyncedAt: number | null
@@ -36,6 +48,8 @@ export interface SyncClockSnapshot {
    * distinct cloud version and never nags about the same one twice.
    */
   promptedForEtag: string | null
+  /** Null when unknown: the next sync then uploads. */
+  uploaded: UploadMarker | null
 }
 
 /**
@@ -51,6 +65,7 @@ const EMPTY: SyncClockSnapshot = {
   cloudNewerAt: null,
   cloudNewerEtag: null,
   promptedForEtag: null,
+  uploaded: null,
 }
 
 let store: SyncClockStore | null = null
@@ -127,7 +142,18 @@ function parseStored(raw: string | null): SyncClockSnapshot {
     cloudNewerEtag: typeof o.cloudNewerEtag === "string" ? o.cloudNewerEtag : null,
     promptedForEtag:
       typeof o.promptedForEtag === "string" ? o.promptedForEtag : null,
+    uploaded: markerOrNull(o.uploaded),
   }
+}
+
+function markerOrNull(v: unknown): UploadMarker | null {
+  const m = v as Partial<UploadMarker> | null | undefined
+  return m &&
+    typeof m.etag === "string" &&
+    typeof m.stamp === "string" &&
+    typeof m.digest === "string"
+    ? { etag: m.etag, stamp: m.stamp, digest: m.digest }
+    : null
 }
 
 function positiveOrNull(n: unknown): number | null {
@@ -165,10 +191,16 @@ export function getSyncClock(): SyncClockSnapshot {
  * Record a successful sync. Clears any recorded conflict: local and cloud
  * agree again. Synchronous by design — the disk write is fire-and-forget so a
  * failed write can never turn a good sync into a failed one.
+ *
+ * `uploaded` is passed only when the cloud holds bytes this device encoded.
+ * Every other path (a pull, a restore) forgets the last upload.
  */
-export function markSynced(at: number = Date.now()): void {
+export function markSynced(
+  at: number = Date.now(),
+  uploaded: UploadMarker | null = null
+): void {
   forcePrompt = false
-  commit({ ...EMPTY, lastSyncedAt: at })
+  commit({ ...EMPTY, lastSyncedAt: at, uploaded })
 }
 
 /**

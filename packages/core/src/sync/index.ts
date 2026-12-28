@@ -36,13 +36,16 @@ export function isSyncConfigured(): boolean {
   return transport !== null
 }
 
-export async function pushNow(snapshot: Snapshot): Promise<{ etag: string }> {
+export async function pushNow(
+  snapshot: Snapshot
+): Promise<{ etag: string; stamp: string; bytes: Uint8Array }> {
   const operation = captureSyncSession()
-  const bytes = await serialize(snapshot)
+  const stamp = new Date().toISOString()
+  const bytes = await serialize(snapshot, stamp)
   operation.check()
   const result = await operation.transport.pushSnapshot(bytes)
   operation.check()
-  return result
+  return { etag: result.etag, stamp, bytes }
 }
 
 /**

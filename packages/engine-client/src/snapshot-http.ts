@@ -25,6 +25,17 @@ export class SnapshotHttp {
     if(!etag)throw new Error('Snapshot response has no ETag.')
     return {bytes:new Uint8Array(await response.arrayBuffer()),etag}
   }
+  /** The cloud's version without downloading it: null when it is empty,
+   * undefined when HEAD does not answer. */
+  async head(signal?:AbortSignal):Promise<string|null|undefined>{
+    try{
+      const response=await this.request(this.url('/sync/snapshot'),{method:'HEAD',headers:this.headers(),signal})
+      if(response.status===204)return null
+      const etag=response.ok?response.headers.get('etag'):null
+      // A weak tag cannot be used in If-Match.
+      return etag&&!etag.startsWith('W/')?unquote(etag):undefined
+    }catch{return undefined}
+  }
   async push(bytes:Uint8Array,etag:string|null,deviceId:string,signal?:AbortSignal):Promise<{etag:string;quota:SyncQuota|null}>{
     const headers=this.headers();headers.set('Content-Type','application/octet-stream')
     if(etag)headers.set('If-Match',`"${etag}"`);else headers.set('If-None-Match','*')

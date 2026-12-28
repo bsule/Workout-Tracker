@@ -3,6 +3,7 @@
  *
  * Wire format:
  *   GET  /api/sync/snapshot          → 200 raw bytes + ETag header, or 204
+ *   HEAD /api/sync/snapshot          → the same status and ETag, no body
  *   PUT  /api/sync/snapshot?device=  → 200 { etag, quota }, 412 stale { etag, quota }, 428 missing precondition, 429 over limit
  *   GET  /api/sync/quota             → 200 { used, limit, remaining, resets_at }
  *
@@ -121,6 +122,30 @@ export class CloudflareTransport implements SyncTransport {
     this.check()
     const bytes = new Uint8Array(buffer)
     return { bytes, etag }
+  }
+
+  /**
+   * The cloud's current version without downloading it: its etag, null when
+   * the cloud is empty, undefined when HEAD does not answer (the caller then
+   * does what it did without it). Never adopts the etag.
+   */
+  async headSnapshot(): Promise<string | null | undefined> {
+    const headers = await this.authHeaders()
+    try {
+      const res = await fetch(`${this.apiBase}/sync/snapshot`, {
+        method: "HEAD",
+        headers,
+        signal: this.abort.signal,
+      })
+      this.check()
+      if (res.status === 204) return null
+      const etag = res.ok ? res.headers.get("etag") : null
+      // A weak tag cannot be used in If-Match.
+      return etag && !etag.startsWith("W/") ? stripQuotes(etag) : undefined
+    } catch {
+      this.check()
+      return undefined
+    }
   }
 
   async pushSnapshot(bytes: Uint8Array): Promise<{ etag: string }> {

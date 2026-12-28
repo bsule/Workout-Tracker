@@ -30,11 +30,16 @@ export async function encodeSnapshot(stamped: Snapshot): Promise<Uint8Array> {
   return gzip(bytes)
 }
 
-export async function serialize(snap: Snapshot): Promise<Uint8Array> {
+/** `exportedAt` re-encodes with an earlier stamp: sync compares the result
+ * with what it uploaded then, to tell whether anything changed. */
+export async function serialize(
+  snap: Snapshot,
+  exportedAt: string = new Date().toISOString()
+): Promise<Uint8Array> {
   const stamped: Snapshot = {
     ...snap,
     schema_version: SCHEMA_VERSION,
-    exported_at: new Date().toISOString(),
+    exported_at: exportedAt,
   }
   if (snapshotEncoder) return snapshotEncoder(stamped)
   return encodeSnapshot(stamped)

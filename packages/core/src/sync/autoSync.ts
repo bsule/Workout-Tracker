@@ -4,6 +4,8 @@
  * push budget (5/day at the time of writing).
  *
  * Flow on click:
+ *   0. Nothing changed since the last upload and the cloud still holds it
+ *      (HEAD): done, no upload and no budget spent. See unchangedSince().
  *   1. Push the in-memory snapshot. ETag/If-Match from the transport.
  *   2. On 200 → done.
  *   3. On 412 (stale) → return { kind: "stale" } so the UI can ask the
@@ -21,7 +23,8 @@
  * resets the auto-sync timer with no extra wiring.
  */
 
-import { parse } from "../store/blob"
+import { parse, serialize } from "../store/blob"
+import type { Snapshot } from "../store/schema"
 import { captureStoreSession, replaceSnapshotFromBytes } from "../store/persist"
 import { getState } from "../store/store"
 import {
@@ -30,6 +33,7 @@ import {
   loadSyncClock,
   markCloudNewer,
   markSynced,
+  type UploadMarker,
 } from "./syncClock"
 import {
   _internalPullBytes,
@@ -49,6 +53,57 @@ function operation() {
   const sync = captureSyncSession()
   const account = captureStoreSession()
   return { transport: sync.transport, check() { sync.check(); account() } }
+}
+
+/** Row counts first, so a changed account is usually told apart without
+ * encoding it. */
+function sizeOf(s: Snapshot): string {
+  return `${s.sets.length}.${s.workouts.length}.`
+}
+
+/** Null where Web Crypto is missing (an insecure origin): always upload then. */
+async function digestOf(s: Snapshot, bytes: Uint8Array): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null
+  // From byte 10: the gzip header carries the time of encoding.
+  const hash = await crypto.subtle.digest("SHA-256", bytes.slice(10))
+  return sizeOf(s) + Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+/** The snapshot objects known to encode to a marker, this session. Only ever
+ * used to say "changed" early, which spares encoding twice. */
+const encodedAs = new WeakMap<Snapshot, string>()
+let lastStamp: string | null = null
+
+function remember(s: Snapshot, stamp: string) {
+  encodedAs.set(s, stamp)
+  lastStamp = stamp
+}
+
+async function markPushed(s: Snapshot, pushed: { etag: string; stamp: string; bytes: Uint8Array }, check: () => void) {
+  // A failed fingerprint costs only the next skip, never this sync.
+  const digest = await digestOf(s, pushed.bytes).catch(() => null)
+  check()
+  if (digest) remember(s, pushed.stamp)
+  markSynced(Date.now(), digest ? { etag: pushed.etag, stamp: pushed.stamp, digest } : null)
+}
+
+/**
+ * True only when the data encodes to the bytes last uploaded and the cloud
+ * still holds them. Anything unknown is false, which uploads as before.
+ */
+async function unchangedSince(marker: UploadMarker, session: ReturnType<typeof operation>): Promise<boolean> {
+  const t = session.transport
+  const { snapshot, hydrated } = getState()
+  if (!(t instanceof CloudflareTransport) || !hydrated) return false
+  if (t.getEtag() !== marker.etag || !marker.digest.startsWith(sizeOf(snapshot))) return false
+  if (marker.stamp === lastStamp && encodedAs.get(snapshot) !== marker.stamp) return false
+  if ((await digestOf(snapshot, await serialize(snapshot, marker.stamp))) !== marker.digest) return false
+  session.check()
+  remember(snapshot, marker.stamp)
+  if ((await t.headSnapshot()) !== marker.etag) return false
+  session.check()
+  // An edit made meanwhile is not in the cloud.
+  return getState().snapshot === snapshot && t.getEtag() === marker.etag
 }
 
 export type SyncOutcome =
@@ -76,10 +131,17 @@ export async function syncNow(): Promise<SyncOutcome> {
   }
   const session = operation()
   try {
+    const { uploaded } = await loadSyncClock()
     session.check()
-    await pushNow(getState().snapshot)
+    if (uploaded && (await unchangedSince(uploaded, session))) {
+      markSynced(Date.now(), uploaded)
+      return { kind: "pushed", quota: null }
+    }
     session.check()
-    markSynced()
+    const snapshot = getState().snapshot
+    const pushed = await pushNow(snapshot)
+    session.check()
+    await markPushed(snapshot, pushed, session.check)
     return { kind: "pushed", quota: null }
   } catch (e) {
     session.check()
@@ -96,8 +158,9 @@ export async function syncNow(): Promise<SyncOutcome> {
 }
 
 /**
- * Push local snapshot, overwriting whatever is in the cloud. Pulls first
- * to refresh the etag so the server accepts the push, then pushes. Use
+ * Push local snapshot, overwriting whatever is in the cloud. Reads the
+ * cloud's etag first (HEAD, or a pull when HEAD does not answer) so the
+ * server accepts the push, then pushes. Use
  * after syncNow() returns { kind: "stale" } and the user chooses to
  * overwrite cloud.
  */
@@ -108,11 +171,16 @@ export async function forcePush(): Promise<void> {
   const session = operation()
   // Adopting the cloud etag before the push is the point here: the user chose
   // to overwrite the cloud copy, and the push needs its etag to be accepted.
-  await _internalPullBytes()
+  const t = session.transport
+  const remote = t instanceof CloudflareTransport ? await t.headSnapshot() : undefined
   session.check()
-  await pushNow(getState().snapshot)
+  if (remote !== undefined && t instanceof CloudflareTransport) t.setEtag(remote)
+  else await _internalPullBytes()
   session.check()
-  markSynced()
+  const snapshot = getState().snapshot
+  const pushed = await pushNow(snapshot)
+  session.check()
+  await markPushed(snapshot, pushed, session.check)
 }
 
 /**
@@ -279,8 +347,9 @@ function skipped(reason: AutoSyncSkip): AutoSyncResult {
   return { kind: "skipped", reason }
 }
 
-/** Test seam: forget the in-process attempt cooldown. */
+/** Test seam: forget what a page load forgets. */
 export function _resetAutoSyncState(): void {
   autoInFlight = false
   lastAutoAttemptAt = 0
+  lastStamp = null
 }
