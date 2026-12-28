@@ -11,5 +11,5 @@ export function ignorePageShortcut(e: KeyboardEvent): boolean {
     const tag = t.tagName
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true
   }
-  return !!document.querySelector('[aria-modal="true"], [role="menu"]')
+  return !!document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')
 }

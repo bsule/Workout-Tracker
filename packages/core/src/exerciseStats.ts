@@ -256,7 +256,7 @@ export function graphPointDetail(point: ChartPoint, metric: GraphMetric): string
   if (point.reps <= 0) return null
   if (metric === "longest") return `× Lvl ${point.reps}`
   if (isCardioMetric(metric)) return null
-  return `× ${point.reps} reps`
+  return `× ${point.reps} ${point.reps === 1 ? "rep" : "reps"}`
 }
 
 /** The chart card's eyebrow: "Heaviest set", "1st set", "1RM", ... */

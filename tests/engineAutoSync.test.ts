@@ -42,13 +42,20 @@ function harness(responses: Array<() => Response>) {
   }
   let workouts = 3
   let connected = true
-  const connection: SyncConnection = {
-    sync,
+  let channel = sync
+  // A new object per call, like mobile/src/sync/engineSync.ts. Returning one
+  // shared object here hid that automatic sync never ran on the phone.
+  const connection = (): SyncConnection => ({
+    sync: channel,
     version: async () => ({ generation: 1, revision: 5 }),
-    workoutCount: async () => workouts,
-  }
+    workoutCount: async () => {
+      onCount()
+      return workouts
+    },
+  })
+  let onCount = () => {}
   const service = new EngineSyncService({
-    connection: () => (connected ? connection : null),
+    connection: () => (connected ? connection() : null),
     clock,
     describe: async () => ({ exportedAt: "2026-09-20T00:00:00Z", workoutCount: 9, setCount: 90, customExerciseCount: 1, gymCount: 1 }),
   })
@@ -56,6 +63,10 @@ function harness(responses: Array<() => Response>) {
     service, engine, clock, calls,
     setWorkouts: (n: number) => { workouts = n },
     disconnect: () => { connected = false },
+    /** Another account's channel takes over while the workouts are counted. */
+    switchAccountDuringCount: () => {
+      onCount = () => { channel = new EngineSync(engine, new SnapshotHttp("https://x.test/api", "other", request as unknown as typeof fetch), () => "now") }
+    },
   }
 }
 
@@ -236,5 +247,14 @@ describe("maybeAutoSync", () => {
     const first = h.service.maybeAutoSync(T0)
     expect(await h.service.maybeAutoSync(T0)).toEqual({ kind: "skipped", reason: "in-flight" })
     await first
+  })
+})
+
+describe("automatic sync across an account switch", () => {
+  it("does not push when another account's channel took over", async () => {
+    const h = harness([ok])
+    h.switchAccountDuringCount()
+    expect(await h.service.maybeAutoSync()).toEqual({ kind: "skipped", reason: "not-hydrated" })
+    expect(h.calls).toHaveLength(0)
   })
 })

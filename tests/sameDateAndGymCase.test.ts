@@ -79,6 +79,34 @@ describe("JSON import: one workout per date", () => {
     expect(M.createWorkout("2026-05-01").row.id).toBe(local.id)
   })
 
+  it("puts another session's sets after the planned sets too", async () => {
+    const local = M.createWorkout("2026-05-01").row
+    M.patchWorkout(local.id, { gym: "Home" })
+    const ex = M.createExercise({ name: "Deadlift", category: "back" })
+    const row = M.addExerciseToWorkout(local.id, ex.id)
+    M.addSet(row.id, { weight: 140, reps: 3 })
+    M.addSet(row.id, { weight: 150, reps: 3, is_planned: true })
+
+    await importSnapshotJson(
+      file([
+        {
+          date: "2026-05-01",
+          gym: "Golds",
+          exercises: [
+            { exercise: { name: "Deadlift", category: "back", kind: "weight_reps" }, sets: [{ weight_kg: 100, reps: 5, order: 0 }] },
+          ],
+        },
+      ]),
+      { mode: "merge" }
+    )
+
+    expect(setsOfWorkout(local.id).map((s) => [s.weight, s.order])).toEqual([
+      [140, 0],
+      [150, 1],
+      [100, 2],
+    ])
+  })
+
   it("folds two same-date workouts from one file into one, keeping every set", async () => {
     await importSnapshotJson(
       file([

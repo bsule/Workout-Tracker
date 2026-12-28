@@ -320,6 +320,50 @@ fn damaged_database_falls_back_to_newest_restore_point() {
 }
 
 #[test]
+fn damaged_restore_points_do_not_lock_out_a_healthy_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("engine.sqlite");
+    let backups = dir.path().join("engine.sqlite.backups");
+    {
+        let mut s = Store::open(target.to_str().unwrap(), "d".into(), "now".into()).unwrap();
+        s.execute(
+            "a".into(),
+            1,
+            lift_domain::commands::Command::SetDayNote {
+                date: "2026-01-01".into(),
+                text: "saved".into(),
+            },
+            "now".into(),
+            "today".into(),
+        )
+        .unwrap();
+        s.checkpoint().unwrap();
+    }
+    fs::write(
+        &backups,
+        b"this is not a database at all, just garbage bytes......",
+    )
+    .unwrap();
+    let mut store = open(&target);
+    assert_eq!(store.engine.snapshot().day_notes[0].text, "saved");
+    assert!(dir.path().join("engine.sqlite.backups.corrupt").exists());
+    assert!(!dir.path().join("engine.sqlite.corrupt").exists());
+    // The fresh file takes restore points again.
+    store.save_restore_point("2026-01-02T00:00:00Z").unwrap();
+}
+
+#[test]
+fn recovery_that_cannot_finish_leaves_the_damaged_database_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("engine.sqlite");
+    let staged = stage(&target, legacy("copy"), "d", "now", None, None).unwrap();
+    fs::write(&target, b"damaged").unwrap();
+    // The database under the name is only ever replaced by a complete one.
+    assert!(place(staged, &target).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"damaged");
+}
+
+#[test]
 fn damaged_database_without_restore_point_is_reported_and_kept() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("engine.sqlite");

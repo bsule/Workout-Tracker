@@ -20,7 +20,9 @@ import type { EngineSync } from './sync-client'
 export const AUTO_SYNC_PERIOD_MS = 20 * 60 * 60 * 1000
 export const AUTO_SYNC_RETRY_MS = 15 * 60 * 1000
 
-/** The live account: its sync channel and the reads auto sync needs. */
+/** The live account: its sync channel and the reads auto sync needs. A host
+ * may build this object per call; `sync` is what stays the same for as long as
+ * the account does. */
 export interface SyncConnection {
   sync: EngineSync
   /** Committed version once queued writes landed (for a replacement). */
@@ -185,7 +187,8 @@ export class EngineSyncService {
         // The engine is closing or not open: same as unhydrated.
         return skipped('not-hydrated')
       }
-      if (this.options.connection() !== connection) return skipped('not-hydrated')
+      // Compare the channel, not the wrapper object around it.
+      if (this.options.connection()?.sync !== connection.sync) return skipped('not-hydrated')
       if (workouts === 0) return skipped('empty')
       await this.options.clock.load()
       if (this.options.clock.hasConflict()) return skipped('cloud-newer')

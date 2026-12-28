@@ -72,7 +72,7 @@ interface AuthState {
   }) => Promise<void>
   login: (input: { username: string; password: string }) => Promise<void>
   logout: () => Promise<void>
-  refreshUser: () => Promise<void>
+  updateProfile: (patch: Partial<Pick<User, "username" | "email">>) => Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -192,18 +192,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     syncModule.configureSync(null)
   }, [])
 
-  const refreshUser = useCallback(async () => {
+  // The reply is the saved user, so a dropped connection after the save cannot
+  // make it look failed.
+  const updateProfile = useCallback(async (patch: Partial<Pick<User, "username" | "email">>) => {
     const token = getToken()
-    if (!token) return
     const request = ++authRequest.current
-    const u = await api.me()
+    const u = await api.updateProfile(patch)
     if (request !== authRequest.current || getToken() !== token) return
     setUser(u)
     setCachedUser(u)
   }, [])
 
   return (
-    <AuthContext value={{ user, loading, signup, login, logout, refreshUser }}>
+    <AuthContext value={{ user, loading, signup, login, logout, updateProfile }}>
       {children}
     </AuthContext>
   )

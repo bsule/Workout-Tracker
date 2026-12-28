@@ -158,8 +158,10 @@ export function DayView({ date }: Props) {
       destructive: true,
       confirmLabel: "Delete",
     })
-    if (ok) deleteWorkout(wid)
-  }, [confirm, date])
+    if (!ok) return
+    deleteWorkout(wid)
+    clearSelection()
+  }, [confirm, date, clearSelection])
 
   // The date label's menu. The delete item only appears once some exercise
   // on the day has a set or a note, as on mobile.

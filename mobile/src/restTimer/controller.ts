@@ -284,6 +284,8 @@ export function reconcile() {
         date: dayOf(current.startedAt),
         workout: null,
       })
+      // That day may be loaded already, and then no change announces the set.
+      onWorkoutChange()
     }
   })
 }

@@ -55,7 +55,8 @@ function csvCell(v: unknown): string {
   if (typeof v === "boolean") return v ? "1" : "0"
   if (typeof v === "number") {
     if (!Number.isFinite(v)) return ""
-    return String(Number(v.toFixed(6))).replace(/\.?0+$/, "")
+    // Number() already drops trailing zeros after the decimal point.
+    return String(Number(v.toFixed(6)))
   }
   return escapeCsv(String(v).replace(/[\r\n]/g, " "))
 }
@@ -246,7 +247,7 @@ export function buildJson(snap: Snapshot, username = ""): string {
 export function timestampedExportName(format: "csv" | "json"): string {
   const t = new Date()
     .toISOString()
-    .replace(/[:.]/g, "")
+    .replace(/[-:.]/g, "")
     .replace("T", "-")
     .slice(0, 15)
   return `lift-export-${t}.${format}`

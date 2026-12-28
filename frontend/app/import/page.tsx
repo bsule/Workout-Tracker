@@ -260,7 +260,7 @@ function ImportExport({ username }: { username: string }) {
           <div className="flex flex-col gap-2">
             <ModeRow
               title="Add to my existing data"
-              description="Merge: workouts on the same date+gym and exercises with the same name are reused."
+              description="Merge: workouts on the same date and exercises with the same name are reused."
               checked={mode === "merge"}
               onSelect={() => setMode("merge")}
               disabled={busy === "import"}

@@ -17,6 +17,9 @@ export function StoreOwner({ children }: { children: ReactNode }) {
   const mounted = useIsClient()
   const key = user ? String(user.id) : null
   const [ownedKey, setOwnedKey] = useState<string | null>(null)
+  // Another tab holds the lock. A free lock is granted within a frame or two,
+  // and that wait must not claim a second tab exists.
+  const [blocked, setBlocked] = useState(false)
   const [sessionChanged, setSessionChanged] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -26,7 +29,9 @@ export function StoreOwner({ children }: { children: ReactNode }) {
     let release: (() => void) | undefined
     const token = getToken()
     if (!navigator.locks) return
+    const blockedTimer = setTimeout(() => setBlocked(true), 800)
     void navigator.locks.request("lift:store-editor", { signal: controller.signal }, async () => {
+      clearTimeout(blockedTimer)
       if (controller.signal.aborted) return
       // Auth/sync were initialized before waiting; read them afresh on takeover.
       if (getToken() !== token) {
@@ -42,6 +47,8 @@ export function StoreOwner({ children }: { children: ReactNode }) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Could not open browser storage.")
     })
     return () => {
+      clearTimeout(blockedTimer)
+      setBlocked(false)
       controller.abort()
       setOwnedKey(null)
       release?.()
@@ -63,6 +70,7 @@ export function StoreOwner({ children }: { children: ReactNode }) {
   if (!mounted) return <FullPageLoader />
 
   if (!sessionChanged && (loading || !key || ownedKey === key)) return children
+  if (!sessionChanged && !blocked && !error && navigator.locks) return <FullPageLoader />
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-6">

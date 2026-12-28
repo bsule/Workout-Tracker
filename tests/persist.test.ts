@@ -8,6 +8,7 @@ import {
   runBatched,
   unload,
 } from "@lift/core/store/persist"
+import { gzipSync, strToU8 } from "fflate"
 import { serialize, parse } from "@lift/core/store/blob"
 import { emptySnapshot } from "@lift/core/store/schema"
 import * as M from "@lift/core/store/mutations"
@@ -90,6 +91,20 @@ describe("flushNow", () => {
 })
 
 describe("replaceSnapshotFromBytes", () => {
+  it("recomputes PR flags when the copy comes from an older schema", async () => {
+    configure(freshKey())
+    const old = blankSnapshot()
+    old.exercises = [exercise(5001, "Zercher Squat", "legs")]
+    old.workouts = [workout(1, "2026-09-19")]
+    old.workout_exercises = [we(1, 1, 5001)]
+    old.sets = [set(1, 1, { weight: 140, reps: 3, is_pr: false })]
+    const bytes = gzipSync(strToU8(JSON.stringify({ ...old, schema_version: 8 })))
+
+    await replaceSnapshotFromBytes(bytes)
+
+    expect(getState().snapshot.sets[0].is_pr).toBe(true)
+  })
+
   it("clears the crash log before writing, so a kill between them cannot replay old edits onto the new data", async () => {
     const key = freshKey()
     const calls: string[] = []

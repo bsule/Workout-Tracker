@@ -193,7 +193,7 @@ export function ImportExportScreen() {
       const ok = await confirmOnce(
         confirmGate,
         "Replace everything?",
-        "This permanently deletes every workout, exercise, and set currently in the app, then loads the file. Settings are kept. This cannot be undone.",
+        "This removes every workout, exercise, and set currently in the app, then loads the file. Settings are kept. Your current data is saved in Backup & Restore as \"Before last restore\".",
         "Replace"
       )
       if (!ok) return
@@ -302,14 +302,14 @@ export function ImportExportScreen() {
             <View style={{ gap: theme.spacing[2] }}>
               <ModeRow
                 title="Add to my existing data"
-                description="Merge: workouts on the same date+gym and exercises with the same name are reused."
+                description="Merge: workouts on the same date and exercises with the same name are reused."
                 checked={mode === "merge"}
                 onSelect={() => setMode("merge")}
                 disabled={busy === "import"}
               />
               <ModeRow
                 title="Replace everything"
-                description="Wipes all current workouts, exercises, sets, and PRs. Settings are kept. Cannot be undone."
+                description="Wipes all current workouts, exercises, sets, and PRs. Settings are kept. A recovery copy is saved in Backup & Restore."
                 checked={mode === "replace"}
                 onSelect={() => setMode("replace")}
                 disabled={busy === "import"}

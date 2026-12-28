@@ -23,6 +23,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/ui/ConfirmDialog"
 
+const CONFLICT_STATUS = "Cloud has newer data. Choose which copy to keep."
+
 type CloudAction = null | "sync" | "preview" | "apply" | "pull-stale" | "force-push"
 
 export default function BackupRestorePage() {
@@ -50,12 +52,13 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
 }) {
   const confirm = useConfirm()
   const [quota, setQuota] = useState<Quota | null>(null)
+  const [quotaFailed, setQuotaFailed] = useState(false)
   const [preview, setPreview] = useState<RemotePreview | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [clock, setClock] = useState<SyncClockSnapshot>(() => getSyncClock())
 
   useEffect(() => {
-    autoSync.fetchQuota().then(setQuota).catch(() => {})
+    autoSync.fetchQuota().then(setQuota).catch(() => setQuotaFailed(true))
   }, [])
 
   // One clock for every sync path: the button below, and the daily check that
@@ -83,7 +86,7 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
         // syncNow() recorded the conflict and CloudConflictPrompt owns the
         // dialog. The "ask once" rule covers background checks, not a button
         // press, so ask it to open even if this cloud version was seen.
-        setStatus("Cloud has newer data. Pick one below.")
+        setStatus(CONFLICT_STATUS)
         requestCloudNewerPrompt()
         return
       }
@@ -178,6 +181,7 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
     })
     if (!ok) return
     setBusy("apply")
+    onError(null)
     try {
       await autoSync.applyRemoteBytes(preview.bytes)
       setPreview(null)
@@ -202,7 +206,9 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
         </p>
         <p>
           {quota == null
-            ? "Loading quota…"
+            ? quotaFailed
+              ? "Couldn't check how many syncs are left today."
+              : "Loading quota…"
             : `${quota.remaining} of ${quota.limit} syncs left today${
                 resetsAt ? ` · resets ${resetsAt}` : ""
               }`}
@@ -263,7 +269,8 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
         </Button>
       </div>
 
-      {status && <p className="text-xs text-muted-foreground">{status}</p>}
+      {/* The conflict line goes once either copy is chosen, here or in the prompt. */}
+      {status && (status !== CONFLICT_STATUS || clock.cloudNewerAt !== null) && <p className="text-xs text-muted-foreground">{status}</p>}
 
       {preview && (
         <div className="flex flex-col gap-2 rounded-md border border-border p-3">

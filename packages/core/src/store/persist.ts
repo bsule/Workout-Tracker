@@ -386,7 +386,8 @@ export async function replaceSnapshotFromBytes(bytes: Uint8Array): Promise<void>
     flushTimer = null
   }
   try {
-    const { snapshot } = await parse(bytes)
+    const { snapshot, migrated } = await parse(bytes)
+    const { recomputeAllPrs } = await import("./mutations")
     checkAccount()
     if (s.beforeReplace && getState().hydrated) {
       const outgoing = getState().snapshot
@@ -403,6 +404,9 @@ export async function replaceSnapshotFromBytes(bytes: Uint8Array): Promise<void>
     markHydrated(dedupeGyms(snapshot))
     clearDirty()
     consecutiveFlushFailures = 0
+    // Same as hydrate(): an older build's PR flags follow older rules, and the
+    // next save stamps the current schema, so this is the only chance.
+    if (migrated) recomputeAllPrs()
   } finally {
     replaceInFlight--
   }

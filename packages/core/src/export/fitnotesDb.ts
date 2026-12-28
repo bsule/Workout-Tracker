@@ -17,6 +17,7 @@
 
 import { unzipSync, zipSync } from "fflate"
 import type { Snapshot } from "../store/schema"
+import { isCardioCategory } from "../setLogger"
 import { combinedNoteFor, exerciseLookup as exercisesById } from "./snapshot"
 
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1)
@@ -354,7 +355,12 @@ function populate(db: SqlJsDatabase, snap: Snapshot): void {
       const sets = (setsByWe.get(we.id) ?? [])
         .slice()
         .sort((a, b) => a.order - b.order || a.id - b.id)
+      const isCardio = isCardioCategory(ex.category)
       for (const s of sets) {
+        // The app keeps cardio minutes in `weight`; FitNotes wants seconds.
+        const minutesInWeight = isCardio && s.time_seconds == null && s.weight != null
+        const timeSeconds = minutesInWeight ? s.weight! * 60 : s.time_seconds ?? 0
+        const weight = minutesInWeight ? null : s.weight
         const setPk = nextPk("WorkoutSet")
         const setIndex = indexer.nextSet(weIndex)
         const [sHi, sLo] = uuidHalves()
@@ -383,11 +389,11 @@ function populate(db: SqlJsDatabase, snap: Snapshot): void {
             1,
             s.reps ?? 0,
             -1,
-            s.time_seconds ?? 0,
+            timeSeconds,
             sHi,
             sLo,
-            kgInt(s.weight),
-            lbInt(s.weight),
+            kgInt(weight),
+            lbInt(weight),
             weIndex,
             exPk,
             woPk,
@@ -412,7 +418,7 @@ function populate(db: SqlJsDatabase, snap: Snapshot): void {
 export function timestampedFitnotesDbName(): string {
   const ts = new Date()
     .toISOString()
-    .replace(/[:.]/g, "")
+    .replace(/[-:.]/g, "")
     .replace("T", "-")
     .slice(0, 15)
   return `FitNotes-${ts}.fitnotesdb`

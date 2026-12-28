@@ -35,6 +35,7 @@ export function LocalRestorePoints({ disabled = false, onBusyChange }: { disable
     try {
       if (!await confirm({ title: `Restore ${labels[slot].toLowerCase()}?`, message: "This replaces the workouts on this browser. An undo copy is kept in local restore points.", confirmLabel: "Restore" })) return
       setError(null)
+      setStatus(null)
       await restoreFromSlot(slot)
       setStatus("Restored local copy.")
       await refresh()

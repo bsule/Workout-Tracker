@@ -53,7 +53,9 @@ async function main() {
   console.log(`run id: ${runId}`);
 
   console.log("waiting for completion (this can take 10-20 min)...");
-  spawnSync("gh", ["run", "watch", String(runId), "--exit-status"], { cwd: repoRoot, stdio: "inherit", shell: process.platform === "win32" });
+  const watch = spawnSync("gh", ["run", "watch", String(runId), "--exit-status"], { cwd: repoRoot, stdio: "inherit", shell: process.platform === "win32" });
+  // Stop here, so a failed build never clears the last good .apk.
+  if (watch.status !== 0) { console.error(`build failed or could not be watched: gh run view ${runId} --log-failed`); process.exit(1); }
 
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
   for (const f of readdirSync(outDir)) {

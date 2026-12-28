@@ -423,18 +423,8 @@ export async function importSnapshotJson(
     return m
   }
 
-  // Per exercise row: the highest set order so far, whether a file entry
-  // already went into it, and (lazily) the device's own sets on it by value.
-  const maxOrder = new Map<number, number>()
-  if (mode === "merge") {
-    for (const s of snap.sets) {
-      if (s.is_planned) continue
-      maxOrder.set(
-        s.workout_exercise_id,
-        Math.max(maxOrder.get(s.workout_exercise_id) ?? -1, s.order)
-      )
-    }
-  }
+  // Per exercise row: whether a file entry already went into it, and
+  // (lazily) the device's own sets on it by value.
   const entriesSeen = new Set<number>()
   const localValues = new Map<number, Map<string, number>>()
   function localSetValues(weId: number): Map<string, number> {
@@ -590,10 +580,10 @@ export async function importSnapshotJson(
             values.set(key, left - 1)
             continue
           }
-          order = (maxOrder.get(weRow.id) ?? -1) + 1
+          // After every set on the row, planned ones included.
+          order = ordersOf(weRow.id).max + 1
           existingSetKeys.add(`${weRow.id}:${order}`)
         }
-        maxOrder.set(weRow.id, Math.max(maxOrder.get(weRow.id) ?? -1, order))
         const orders = ordersOf(weRow.id)
         orders.added.add(order)
         orders.max = Math.max(orders.max, order)

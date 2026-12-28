@@ -100,6 +100,9 @@ auth.patch("/me/", requireAuth, async (c) => {
 
   if (nextUsername !== null) {
     if (!nextUsername) return c.json({ username: ["This field is required."] }, 400)
+    if (nextUsername.length < 3 && nextUsername !== me.username) {
+      return c.json({ username: ["Username must be at least 3 characters"] }, 400)
+    }
     const conflict = await c.env.DB
       .prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE AND id != ?")
       .bind(nextUsername, me.id)

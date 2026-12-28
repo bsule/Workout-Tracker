@@ -16,7 +16,8 @@ function formatDays(d: number): string {
   if (d < 7) return `${d} days ago`
   if (d < 30) return `${Math.floor(d / 7)} week${Math.floor(d / 7) === 1 ? "" : "s"} ago`
   if (d < 365) return `${Math.floor(d / 30)} month${Math.floor(d / 30) === 1 ? "" : "s"} ago`
-  return "last year"
+  const y = Math.floor(d / 365)
+  return y === 1 ? "last year" : `${y} years ago`
 }
 
 /** The name a new exercise starts with when its form opens from a search:
@@ -153,9 +154,11 @@ export function formatRest(prevIso: string | null | undefined, curIso: string): 
   // between sets (e.g. set 1 anchored to another exercise logged hours
   // earlier in the day), so suppress the label instead of showing "1951m".
   if (!Number.isFinite(diff) || diff <= 30 || diff > 1800) return null
-  if (diff < 60) return `${Math.round(diff)}s`
-  const m = Math.floor(diff / 60)
-  const s = Math.round(diff % 60)
+  // Round before splitting, so 119.7s is "2m" and never "1m 60s".
+  const total = Math.round(diff)
+  if (total < 60) return `${total}s`
+  const m = Math.floor(total / 60)
+  const s = total % 60
   return s === 0 ? `${m}m` : `${m}m ${s}s`
 }
 

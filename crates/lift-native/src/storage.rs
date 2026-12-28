@@ -39,7 +39,18 @@ fn configure(db: &Connection) -> Result<()> {
     db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
     Ok(())
 }
+/// Opens the restore points. A damaged file is moved aside and replaced with
+/// an empty one: losing restore points must not lock out healthy workouts.
 pub fn open_backups(path: &str) -> Result<Connection> {
+    match try_open_backups(path) {
+        Err(f) if f.kind == crate::error::Kind::Corrupt && std::path::Path::new(path).exists() => {
+            crate::migration::move_aside(std::path::Path::new(path), ".corrupt")?;
+            try_open_backups(path)
+        }
+        other => other,
+    }
+}
+fn try_open_backups(path: &str) -> Result<Connection> {
     let db = Connection::open(path)?;
     configure(&db)?;
     db.execute_batch(

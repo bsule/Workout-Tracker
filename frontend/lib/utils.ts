@@ -67,5 +67,6 @@ export function formatDayLabel(iso: string): string {
 export { formatDuration } from "@lift/core/format"
 
 export function categoryVar(category: Category): string {
-  return `var(--cat-${category})`
+  // A category this browser has no style for (deleted, or synced from another).
+  return `var(--cat-${category}, var(--muted-foreground))`
 }

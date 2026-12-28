@@ -71,12 +71,13 @@ export function BackupRestoreScreen() {
 function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
   const { user } = useAuth()
   const [quota, setQuota] = useState<Quota | null>(null)
+  const [quotaFailed, setQuotaFailed] = useState(false)
   const [busy, setBusy] = useState<
     null | "sync" | "preview" | "apply" | "pull-stale" | "force-push"
   >(null)
   const [preview, setPreview] = useState<RemotePreview | null>(null)
   const [status, setStatus] = useState<
-    | { kind: "ok" | "info"; msg: string }
+    | { kind: "ok" | "info" | "conflict"; msg: string }
     | null
   >(null)
   const [clock, setClock] = useState<SyncClockSnapshot>(() => getSyncClock())
@@ -88,7 +89,7 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
   const userId = user?.id ?? null
   useEffect(() => {
     if (userId == null) return
-    mobileSync.fetchQuota().then(setQuota).catch(() => {})
+    mobileSync.fetchQuota().then(setQuota).catch(() => setQuotaFailed(true))
   }, [userId])
 
   // One clock for every sync path: the button below, and the daily check that
@@ -121,7 +122,7 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
         // "ask once" rule covers background checks, not a button press, so ask
         // it to open even if the user already saw it for this cloud version.
         setBusy(null)
-        setStatus({ kind: "info", msg: "Cloud has newer data. Pick one below." })
+        setStatus({ kind: "conflict", msg: "Cloud has newer data. Choose which copy to keep." })
         requestCloudNewerPrompt()
         return
       }
@@ -219,11 +220,12 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
     const ok = await confirmOnce(
       confirmGate,
       "Replace local data with cloud?",
-      "This wipes every workout, exercise, and set on this device, then loads the cloud copy. Cannot be undone.",
+      "This wipes every workout, exercise, and set on this device, then loads the cloud copy. Your current data is kept under Restore points as \"Before last restore\".",
       "Replace"
     )
     if (!ok) return
     setBusy("apply")
+    onError(null)
     try {
       await mobileSync.applyRemote(preview)
       setPreview(null)
@@ -247,7 +249,9 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
         </Text>
         <Text style={styles.help}>
           {quota == null
-            ? "Loading quota…"
+            ? quotaFailed
+              ? "Couldn't check how many syncs are left today."
+              : "Loading quota…"
             : `${quota.remaining} of ${quota.limit} syncs left today`}
         </Text>
         <Text style={styles.help}>{formatLastSynced(clock.lastSyncedAt)}</Text>
@@ -299,7 +303,8 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
         />
       </View>
 
-      {status && (
+      {/* The conflict line goes once either copy is chosen, here or in the prompt. */}
+      {status && (status.kind !== "conflict" || clock.cloudNewerAt !== null) && (
         <Text style={styles.help}>{status.msg}</Text>
       )}
 

@@ -28,9 +28,20 @@ describe("buildCsv", () => {
   })
 
   it("renders booleans as 1/0", () => {
-    const row = buildCsv(sample()).trim().split("\n")[1]
-    // is_pr column is "1"
-    expect(row).toContain(",1,")
+    const [header, row] = buildCsv(sample()).replace('"Bench, Press"', "Bench").trim().split("\n")
+    expect(row.split(",")[header.split(",").indexOf("is_pr")]).toBe("1")
+  })
+
+  it("writes whole numbers in full", () => {
+    const snap = sample()
+    snap.exercises[0].name = "Bench"
+    snap.sets = [100, 60, 0, 62.5, 1000].map((weight, i) =>
+      set(1000 + i, 10, { weight, reps: 10, order: i })
+    )
+    const [header, ...rows] = buildCsv(snap).trim().split("\n").map((l) => l.split(","))
+    const column = (name: string) => rows.map((r) => r[header.indexOf(name)])
+    expect(column("weight_kg")).toEqual(["100", "60", "0", "62.5", "1000"])
+    expect(column("reps")).toEqual(["10", "10", "10", "10", "10"])
   })
 
   it("writes the day's note into the workout_notes column", () => {
@@ -103,7 +114,8 @@ describe("buildJson", () => {
 
 describe("timestampedExportName", () => {
   it("builds a dated filename with the right extension", () => {
-    expect(timestampedExportName("csv")).toMatch(/^lift-export-.*\.csv$/)
-    expect(timestampedExportName("json")).toMatch(/^lift-export-.*\.json$/)
+    // Down to the second, so two exports in a minute get two names.
+    expect(timestampedExportName("csv")).toMatch(/^lift-export-\d{8}-\d{6}\.csv$/)
+    expect(timestampedExportName("json")).toMatch(/^lift-export-\d{8}-\d{6}\.json$/)
   })
 })

@@ -107,18 +107,24 @@ export function DayScreen({ navigation, route }: any) {
   // horizontal list - every swipe just shifts the FlatList's content
   // offset by one page, no mid-flight recenter. That removes the
   // entire class of spam-swipe bugs the 3-page version had.
-  const anchorRef = useRef(todayString())
+  //
+  // A date outside the window (an old import opened from the Calendar) moves
+  // the anchor to that date, and the list remounts on it (its key below).
+  const [anchor, setAnchor] = useState(todayString)
 
   const indexForDate = useCallback((d: string) => {
-    const a = new Date(anchorRef.current + "T00:00:00")
+    const a = new Date(anchor + "T00:00:00")
     const t = new Date(d + "T00:00:00")
     const diff = Math.round((t.getTime() - a.getTime()) / 86400000)
     return INITIAL_INDEX + diff
-  }, [])
+  }, [anchor])
+
+  const dateIndex = indexForDate(date)
+  if (dateIndex < 0 || dateIndex >= TOTAL_DAYS) setAnchor(date)
 
   const dateForIndex = useCallback(
-    (idx: number) => addDays(anchorRef.current, idx - INITIAL_INDEX),
-    []
+    (idx: number) => addDays(anchor, idx - INITIAL_INDEX),
+    [anchor]
   )
 
   // Long-press a whole exercise card to enter multi-select; tap other cards
@@ -335,6 +341,7 @@ export function DayScreen({ navigation, route }: any) {
 
       <View style={styles.body}>
         <FlatList
+          key={anchor}
           ref={flatListRef}
           data={data}
           extraData={today}
@@ -347,7 +354,7 @@ export function DayScreen({ navigation, route }: any) {
           decelerationRate={0.9}
           disableIntervalMomentum={true}
           scrollEnabled={!selectionMode && isFocused}
-          initialScrollIndex={indexForDate(date)}
+          initialScrollIndex={dateIndex}
           onMomentumScrollEnd={handleMomentumEnd}
           keyboardShouldPersistTaps="handled"
           style={styles.pager}

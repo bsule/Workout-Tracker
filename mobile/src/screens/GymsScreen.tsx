@@ -41,6 +41,9 @@ export function GymsScreen() {
   // collapsed, so the rows under it slide up in step with the fade.
   const [removingIds, setRemovingIds] = useState<ReadonlySet<number>>(new Set())
 
+  // Bumped when a gym's delete fails: its row remounts, visible again.
+  const [restored, setRestored] = useState<Readonly<Record<number, number>>>({})
+
   // Keys of rows already on screen. A row whose key is not in here yet is a
   // gym that was just added, and it plays the enter animation. Seeded with
   // the first loaded gyms so opening the page animates nothing.
@@ -140,7 +143,10 @@ export function GymsScreen() {
   function finishRemove(id: number) {
     // The last gym leaving swaps the list card for the "No gyms yet" line.
     if (gyms.length === 1) animateGyms()
-    api.deleteGym(id).catch((e: unknown) => reportWriteError(e, "Couldn't remove gym"))
+    api.deleteGym(id).catch((e: unknown) => {
+      setRestored((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
+      reportWriteError(e, "Couldn't remove gym")
+    })
     setRemovingIds((prev) => {
       const next = new Set(prev)
       next.delete(id)
@@ -189,7 +195,7 @@ export function GymsScreen() {
               const id = g.id
               return (
                 <GymRowTransition
-                  key={key}
+                  key={id != null && restored[id] ? `${key}#${restored[id]}` : key}
                   entering={!knownKeys.current!.has(key)}
                   removing={id != null && removingIds.has(id)}
                   onRemoved={() => id != null && finishRemove(id)}

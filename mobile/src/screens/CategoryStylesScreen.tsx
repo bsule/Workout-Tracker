@@ -54,11 +54,16 @@ export function CategoryStylesScreen() {
     setEditorOpen(false)
   }
 
+  function shownColor(c: Category) {
+    return colors[c] ?? theme.colors.cat[c] ?? theme.colors.muted
+  }
+
   function commitEdit(c: Category, label: string, color: string) {
     closeEditor()
     deferPastAnimation(() => {
       setLabel(c, label)
-      setColor(c, color)
+      // An untouched color stays the theme's, which differs in light and dark.
+      if (color !== shownColor(c)) setColor(c, color)
     }, DUR.fade)
   }
   function commitCreate(label: string, color: string) {
@@ -117,8 +122,7 @@ export function CategoryStylesScreen() {
                 style={[
                   styles.swatch,
                   {
-                    backgroundColor:
-                      colors[c] ?? theme.colors.cat[c] ?? theme.colors.muted,
+                    backgroundColor: shownColor(c),
                   },
                 ]}
               />
@@ -150,9 +154,7 @@ export function CategoryStylesScreen() {
         }
         currentColor={
           editor?.mode === "edit"
-            ? colors[editor.category] ??
-              theme.colors.cat[editor.category] ??
-              theme.colors.muted
+            ? shownColor(editor.category)
             : COLOR_PALETTE[0]
         }
         canDelete={editor?.mode === "edit" && !isDefault(editor.category)}

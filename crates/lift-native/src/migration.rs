@@ -72,7 +72,7 @@ fn clean_staging(dir: &Path) {
     }
 }
 /// Moves a database and its journal files aside, never deleting them.
-fn move_aside(target: &Path, suffix: &str) -> Result<()> {
+pub(crate) fn move_aside(target: &Path, suffix: &str) -> Result<()> {
     let mut aside = sibling(target, suffix);
     if aside.exists() {
         let stamp = SystemTime::now()
@@ -273,6 +273,20 @@ pub(crate) fn install(
     etag: Option<String>,
     last_synced_at: Option<String>,
 ) -> Result<()> {
+    place(
+        stage(target, snapshot, device, now, etag, last_synced_at)?,
+        target,
+    )
+}
+/// Builds and verifies a complete database next to `target`.
+fn stage(
+    target: &Path,
+    snapshot: Snapshot,
+    device: &str,
+    now: &str,
+    etag: Option<String>,
+    last_synced_at: Option<String>,
+) -> Result<tempfile::NamedTempFile> {
     let directory = target.parent().ok_or("Database needs a parent directory")?;
     let staging = tempfile::Builder::new()
         .prefix(STAGING_PREFIX)
@@ -290,6 +304,11 @@ pub(crate) fn install(
     verified.checkpoint()?;
     drop(verified);
     staging.as_file().sync_all().map_err(|e| e.to_string())?;
+    Ok(staging)
+}
+/// Renames a staged database into place. `target` must be free.
+fn place(staging: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+    let directory = target.parent().ok_or("Database needs a parent directory")?;
     staging
         .persist_noclobber(target)
         .map_err(|e| e.error.to_string())?;
@@ -400,8 +419,12 @@ pub fn recover_from_backups(target: &Path, device: &str, now: &str) -> Result<()
             continue;
         }
         drop(backups);
+        // Built in full before the damaged file moves: a kill or a full disk
+        // while building must not leave the account with no database, which
+        // the next open would take for a new one.
+        let staging = stage(target, snapshot, device, now, None, None)?;
         move_aside(target, ".corrupt")?;
-        install(target, snapshot, device, now, None, None)?;
+        place(staging, target)?;
         return Ok(());
     }
     Err(Fail::corrupt(

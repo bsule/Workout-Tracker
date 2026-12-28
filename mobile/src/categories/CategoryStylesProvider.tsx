@@ -51,12 +51,17 @@ interface CategoryStylesValue {
 
 const Ctx = createContext<CategoryStylesValue | null>(null)
 
-async function loadEntries(): Promise<Entries> {
-  try {
-    return parseCategoryEntriesJson(await AsyncStorage.getItem(STORAGE_KEY))
-  } catch {
-    return {}
+/** Null when storage could not be read: not the same as nothing saved. */
+async function loadEntries(): Promise<Entries | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 500))
+    try {
+      return parseCategoryEntriesJson(await AsyncStorage.getItem(STORAGE_KEY))
+    } catch (e) {
+      console.warn("Couldn't read category styles", e)
+    }
   }
+  return null
 }
 
 export function CategoryStylesProvider({ children }: { children: ReactNode }) {
@@ -68,7 +73,9 @@ export function CategoryStylesProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     ;(async () => {
       const loaded = await loadEntries()
-      if (cancelled) return
+      // Stay unhydrated after a failed read, so the save effect below cannot
+      // write an empty object over what is stored.
+      if (cancelled || !loaded) return
       setEntries(loaded)
       setCustomOrder(customOrderFrom(loaded))
       setHydrated(true)

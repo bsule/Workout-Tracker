@@ -10,7 +10,6 @@
         "--workspace",
         "lift-mobile",
         "--",
-        "--go",
         "--clear"
       ],
       "port": 8081

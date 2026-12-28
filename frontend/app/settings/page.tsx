@@ -35,13 +35,13 @@ import {
 } from "@/components/settings/SettingsProvider"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/ui/ConfirmDialog"
-import { api as netApi, ApiError } from "@/lib/api"
+import { ApiError } from "@/lib/api"
 import { localApi } from "@/lib/store"
 
 type ProfileField = "username" | "email"
 
 export default function SettingsHubPage() {
-  const { user, refreshUser } = useAuth()
+  const { user, updateProfile } = useAuth()
   const { settings } = useSettings()
   const confirmLogout = useConfirmLogout()
 
@@ -78,10 +78,9 @@ export default function SettingsHubPage() {
     setBusy(true)
     setError(null)
     try {
-      await netApi.updateProfile(
+      await updateProfile(
         editingField === "username" ? { username: trimmed } : { email: trimmed }
       )
-      await refreshUser()
       closeEditor()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Failed to save.")

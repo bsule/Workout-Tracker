@@ -9,7 +9,8 @@ it('drops late query data after closing the account', async () => {
   client.subscribe('day',{kind:'day_note',date:'2026-01-01'},()=>notified++)
   await client.close()
   resolve({generation:1,revision:0,data:'old account'})
-  await Promise.resolve()
+  // The reply passes through several awaits before it could notify anyone.
+  for(let i=0;i<10;i++)await Promise.resolve()
   expect(notified).toBe(0);expect(closed).toBe(1)
 })
 

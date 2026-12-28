@@ -10,6 +10,7 @@ import { CategoryPill } from "./CategoryPill"
 import { NotePreview } from "./NotePreview"
 import { SetList } from "./SetList"
 import { isCardioCategory } from "@lift/core/setLogger"
+import { isEmptyExercise, isEmptyWorkoutShell } from "@lift/core/workouts"
 import { pressedStyle } from "../theme/pressable"
 import { line, theme, tint } from "../theme/theme"
 import { todayString } from "../dates"
@@ -35,7 +36,10 @@ export function DayWorkoutContent({ date, onPressExercise }: Props) {
   // Still reading: nothing, not a claim that the day is empty.
   if (workoutQuery.status === "loading") return null
 
-  if (!workout) {
+  // Same rule as DayScreen: rows with no sets and no note are leftovers of the
+  // picker flow, and a shell holding only those is not a workout yet.
+  const exercises = workout?.exercises.filter((we) => !isEmptyExercise(we)) ?? []
+  if (!workout || (exercises.length === 0 && isEmptyWorkoutShell(workout))) {
     return (
       <View style={styles.empty}>
         <Text style={styles.emptyText}>No workout on this day.</Text>
@@ -73,13 +77,13 @@ export function DayWorkoutContent({ date, onPressExercise }: Props) {
         </View>
       )}
 
-      {workout.exercises.length === 0 ? (
+      {exercises.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>No exercises logged.</Text>
         </View>
       ) : (
         <View style={{ gap: theme.spacing[3] }}>
-          {workout.exercises.map((we) => (
+          {exercises.map((we) => (
             <ExerciseRow
               key={we.id}
               we={we}

@@ -154,6 +154,8 @@ describe("labels", () => {
     expect(formatRest(t, at(30))).toBeNull()
     expect(formatRest(t, at(45))).toBe("45s")
     expect(formatRest(t, at(120))).toBe("2m")
+    expect(formatRest(t, at(59.7))).toBe("1m")
+    expect(formatRest(t, at(119.7))).toBe("2m")
     expect(formatRest(t, at(125))).toBe("2m 5s")
     expect(formatRest(t, at(1801))).toBeNull()
   })

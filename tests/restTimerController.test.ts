@@ -277,6 +277,29 @@ describe("rest timer controller", () => {
   })
 
   describe("reconcile", () => {
+    it("follows the set of a timer it picks up when that day is already loaded", async () => {
+      const c = await load()
+      const M = await import("@lift/core/store/mutations")
+      const w = M.createWorkout("2026-09-21").row
+      const we = M.addExerciseToWorkout(w.id, 1)
+      const s = M.addSet(we.id, { weight: 60, reps: 5, created_at: new Date(T0).toISOString() })
+      // A failed update forgets the timer while the activity stays up and the
+      // day's query stays loaded.
+      c.setLogged("Bench Press", T0)
+      await settle()
+      commitData(() => {})
+      await settle()
+      native.failNext = true
+      c.setLogged("Bench Press", T0)
+      await settle()
+      c.reconcile()
+      await settle()
+      native.calls = []
+      commitData(() => M.deleteSet(s.id))
+      await settle()
+      expect(native.calls).toEqual(["end"])
+    })
+
     it("keeps a timer from an earlier process that is inside its cutoff", async () => {
       native.shown = { exerciseName: "Deadlift", startedAt: T0, endsAt: T0 + 360_000 }
       const c = await load()

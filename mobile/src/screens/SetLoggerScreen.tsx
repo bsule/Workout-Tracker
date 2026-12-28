@@ -643,6 +643,20 @@ function SetRowFade({
     })
     return () => animation.stop()
   }, [leaving, parentHandlesExit, measuredHeight, opacity, collapse, finishExit])
+  // A delete that failed hands the row back: show it again, and let the next
+  // delete run.
+  const wasLeaving = useRef(false)
+  useEffect(() => {
+    if (leaving) {
+      wasLeaving.current = true
+      return
+    }
+    if (!wasLeaving.current) return
+    wasLeaving.current = false
+    exitFinished.current = false
+    collapse.setValue(1)
+    opacity.setValue(1)
+  }, [leaving, collapse, opacity])
   // A tab change or navigation can unmount an exiting row. Still commit
   // its requested deletion even when the animation is no longer visible.
   useEffect(() => () => {
@@ -2041,7 +2055,11 @@ export function SetLoggerScreen({ route, navigation }: any) {
           setActivePlannedSet(null)
           const w = s.weight
           const r = s.reps
-          if (w == null || r == null) return
+          if (w == null || r == null) {
+            // Nothing to log as it stands, so ask for the numbers.
+            requestAnimationFrame(() => startEdit(s))
+            return
+          }
           // Reopened before the refresh, or already taken by Save.
           if (!plannedClaims.claim(s.id)) return
           holdHistory()
@@ -4301,6 +4319,9 @@ function ChangedText({
       <Animated.Text
         style={[style, styles.changedTint, { opacity: tint }]}
         pointerEvents="none"
+        // A copy of the text above: a screen reader must not read it twice.
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
       >
         {content}
       </Animated.Text>

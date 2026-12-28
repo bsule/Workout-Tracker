@@ -69,7 +69,8 @@ const EDIT_EXIT_GUARD_MS = 320
 const PR_TEXT = "text-[#e0c050] [.light_&]:text-[#a16207]"
 
 interface Props {
-  /** The exercise id, used to predict PR records for the current inputs. */
+  /** The exercise id, used to predict PR records for the current inputs.
+   *  Left out for kinds that take no PR stars. */
   exerciseId?: number
   /** The workout_exercise row, or null on the pending route before the
    *  first save has created it. */
@@ -507,7 +508,11 @@ export function SetLogger({
         onClose={() => setActivePlanned(null)}
         onHit={(s) => {
           setActivePlanned(null)
-          if (s.weight == null || s.reps == null) return
+          if (s.weight == null || s.reps == null) {
+            // Nothing to log as it stands, so ask for the numbers.
+            startEdit(s)
+            return
+          }
           logPlannedSet(s.id, {
             weight: s.weight,
             reps: s.reps,

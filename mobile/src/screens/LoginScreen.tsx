@@ -14,7 +14,8 @@ import {
 } from "../components/auth/AuthForm"
 
 const schema = z.object({
-  username: z.string().min(3, "Username must be at least 3 characters"),
+  // No length rule: Settings once allowed shorter names.
+  username: z.string().trim().min(1, "Enter your username"),
   password: z.string().min(8, "Password must be at least 8 characters"),
 })
 type FormValues = z.infer<typeof schema>

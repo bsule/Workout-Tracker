@@ -110,7 +110,7 @@ function isFullDocument(html) {
 }
 
 function wrapInFrame(content) {
-  return frameTemplate.replace('<!-- CONTENT -->', content);
+  return frameTemplate.replace('<!-- CONTENT -->', () => content);
 }
 
 function getNewestScreen() {
@@ -308,6 +308,8 @@ function startServer() {
     );
     watcher.close();
     clearInterval(lifecycleCheck);
+    // An open browser tab holds its socket, and close() waits for it.
+    for (const socket of clients) socket.destroy();
     server.close(() => process.exit(0));
   }
 

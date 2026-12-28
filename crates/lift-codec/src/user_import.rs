@@ -153,7 +153,6 @@ pub fn import(
         *siblings.entry(we.workout_id).or_default() += 1;
     }
     let mut counts: HashMap<u64, i64> = HashMap::new();
-    let mut max_order: HashMap<u64, i64> = HashMap::new();
     let mut local: HashMap<u64, HashMap<String, usize>> = HashMap::new();
     let mut orders: HashMap<u64, Orders> = HashMap::new();
     let mut planned_local: HashMap<u64, HashMap<String, usize>> = HashMap::new();
@@ -172,10 +171,6 @@ pub fn import(
             continue;
         }
         *counts.entry(s.workout_exercise_id).or_default() += 1;
-        max_order
-            .entry(s.workout_exercise_id)
-            .and_modify(|m| *m = (*m).max(s.order))
-            .or_insert(s.order);
         *local
             .entry(s.workout_exercise_id)
             .or_default()
@@ -401,14 +396,11 @@ pub fn import(
                             continue;
                         }
                     }
-                    let order = max_order.get(&weid).copied().unwrap_or(-1) + 1;
+                    // After every set on the row, planned ones included.
+                    let order = orders.entry(weid).or_insert_with(Orders::new).max + 1;
                     existing.insert((weid, order));
                     order
                 };
-                max_order
-                    .entry(weid)
-                    .and_modify(|m| *m = (*m).max(order))
-                    .or_insert(order);
                 orders.entry(weid).or_insert_with(Orders::new).add(order);
                 *counts.entry(weid).or_default() += 1;
                 result.sets.push(SetRow {

@@ -235,7 +235,13 @@ fn populate(db: &Connection, s: &Snapshot, now: &str) -> Result<(), String> {
             let mut sets = by_we.get(&we.id).cloned().unwrap_or_default();
             sets.sort_by_key(|s| (s.order, s.id));
             let mut set_index = index + 1;
+            let cardio = ex.category == "cardio";
             for set in sets {
+                // The app keeps cardio minutes in `weight`; FitNotes wants seconds.
+                let (weight, seconds) = match (set.weight, set.time_seconds) {
+                    (Some(minutes), None) if cardio => (None, minutes * 60.0),
+                    (weight, seconds) => (weight, seconds.unwrap_or(0.0)),
+                };
                 let pk = next(&mut counters, "WorkoutSet");
                 let (hi, lo) = uuid();
                 let (amount, unit) = if let Some(d) = set.distance_m.filter(|d| *d > 0.0) {
@@ -249,7 +255,7 @@ fn populate(db: &Connection, s: &Snapshot, now: &str) -> Result<(), String> {
                 } else {
                     (0, 0)
                 };
-                insert(db,"ZWORKOUTSET","Z_PK,Z_ENT,Z_OPT,ZDISTANCEAMOUNT,ZDISTANCEUNITINT,ZINDEX,ZISALLTIMERECORD,ZISCOMPLETED,ZISWORKSET,ZREPS,ZRESTTIME,ZTIME,ZUUID1,ZUUID2,ZWEIGHTKG,ZWEIGHTLBS,ZWORKOUTEXERCISEINDEX,ZEXERCISE,ZWORKOUT,ZWORKOUTEXERCISE,ZCOMPLETEDAT,ZDATE,ZRIR,ZRPE,ZNOTES",vec![int(pk),int(26),int(1),int(amount),int(unit),int(set_index),int(i64::from(set.is_pr)),int(1),int(1),float(set.reps.unwrap_or(0.0)),int(-1),float(set.time_seconds.unwrap_or(0.0)),int(hi),int(lo),int(weight_key(set.weight) as i64),int(weight_key(set.weight.map(|w|w*2.20462262)) as i64),int(index),int(ex_pk),int(wo),int(we_pk),optional(apple(&set.created_at).or(date)),optional(date),float(-999999.0),float(-1.0),note(&set.note)])?;
+                insert(db,"ZWORKOUTSET","Z_PK,Z_ENT,Z_OPT,ZDISTANCEAMOUNT,ZDISTANCEUNITINT,ZINDEX,ZISALLTIMERECORD,ZISCOMPLETED,ZISWORKSET,ZREPS,ZRESTTIME,ZTIME,ZUUID1,ZUUID2,ZWEIGHTKG,ZWEIGHTLBS,ZWORKOUTEXERCISEINDEX,ZEXERCISE,ZWORKOUT,ZWORKOUTEXERCISE,ZCOMPLETEDAT,ZDATE,ZRIR,ZRPE,ZNOTES",vec![int(pk),int(26),int(1),int(amount),int(unit),int(set_index),int(i64::from(set.is_pr)),int(1),int(1),float(set.reps.unwrap_or(0.0)),int(-1),float(seconds),int(hi),int(lo),int(weight_key(weight) as i64),int(weight_key(weight.map(|w|w*2.20462262)) as i64),int(index),int(ex_pk),int(wo),int(we_pk),optional(apple(&set.created_at).or(date)),optional(date),float(-999999.0),float(-1.0),note(&set.note)])?;
                 set_index = set_index
                     .checked_add(step)
                     .ok_or("Export set index overflow")?;

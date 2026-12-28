@@ -102,7 +102,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const message =
       typeof body === "object" && body
         ? extractErrorMessage(body)
-        : String(body)
+        : // Not from our API (a gateway's HTML page), so not for the user.
+          `The server had a problem (${res.status}). Try again.`
     throw new ApiError(res.status, message, body)
   }
   return body as T

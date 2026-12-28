@@ -20,7 +20,7 @@
     "engine:encoding-bench": "node scripts/engine/web-encoding-bench.mjs",
     "engine:operations": "cargo bench -p lift-engine --bench operations_bench && vitest run --config scripts/engine/operations.config.mts",
     "engine:oracle": "node scripts/engine/units-oracle.ts",
-    "engine:fixtures": "vitest run --config scripts/engine/parity.config.mts",
+    "engine:fixtures": "vitest run --config scripts/engine/parity.config.mts command-fixtures && vitest run --config scripts/engine/parity.config.mts --exclude \"**/command-fixtures.test.ts\"",
     "engine:wasm": "node scripts/engine/wasm-build.mjs",
     "engine:integration": "vitest run --config scripts/engine/integration.config.mts"
   },

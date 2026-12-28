@@ -19,7 +19,14 @@ echo "Test pattern: $TEST_PATTERN"
 echo ""
 
 # Get list of test files
-TEST_FILES=$(find . -path "$TEST_PATTERN" | sort)
+# find prints ./ paths, and its * already crosses folders, so "**/" is "*".
+FIND_PATTERN="./${TEST_PATTERN#./}"
+FIND_PATTERN="${FIND_PATTERN//\*\*\//*}"
+TEST_FILES=$(find . -path ./node_modules -prune -o -path "$FIND_PATTERN" -print | sort)
+if [ -z "$TEST_FILES" ]; then
+  echo "No test files match: $TEST_PATTERN"
+  exit 1
+fi
 TOTAL=$(echo "$TEST_FILES" | wc -l | tr -d ' ')
 
 echo "Found $TOTAL test files"
