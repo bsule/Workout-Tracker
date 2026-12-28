@@ -6,26 +6,20 @@ import {installMemoryStorage} from '../../tests/helpers/store'
 import {configure} from '../../packages/core/src/store/persist'
 import * as Q from '../../packages/core/src/store/queries'
 import {buildHistoryContext} from '../../packages/core/src/ai/buildContext'
-import {chartPoints,repRecordRows,weightRepSets} from '../../packages/core/src/exerciseStats'
 import { buildJson } from '../../packages/core/src/export/snapshot'
 import { emptySnapshot } from '../../packages/core/src/store/schema'
-import { getState, setSnapshot } from '../../packages/core/src/store/store'
+import { getState, markHydrated } from '../../packages/core/src/store/store'
 
 test('generate command trace',()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date('2026-01-01T12:00:00.000Z'))
   try {
     const memory=installMemoryStorage();configure('default');
-    const initial=emptySnapshot('command-test');initial.gyms=[{id:1000,name:'Home'}];setSnapshot(initial)
+    const initial=emptySnapshot('command-test');initial.gyms=[{id:1000,name:'Home'}];markHydrated(initial)
     const steps:any[]=[]
     const step=<T>(command:any,run:()=>T):T=>{const result=run();const snapshot=getState().snapshot;
       const queries=[...snapshot.workouts.map(w=>({query:{kind:'workout',id:w.id},expected:Q.getWorkoutQ(w.id)})),
       ...[1,...snapshot.exercises.map(e=>e.id)].map(id=>{const days=Q.getExerciseHistoryQ(id);return {query:{kind:'history',exercise_id:id,offset:0,limit:100},expected:{total:days.length,items:days}}}),
       {query:{kind:'calendar',month:'2026-01'},expected:Q.getCalendarQ(2026,1)}];
-      for(const id of [1,...snapshot.exercises.map(e=>e.id)]) {
-        const days=Q.getExerciseHistoryQ(id)
-        for(const metric of ['one_rm','heaviest','avg_weight','per_set'] as const) for(const unit of ['kg','lb'] as const) queries.push({query:{kind:'chart',exercise_id:id,metric,set_index:1,unit} as any,expected:chartPoints(days,metric,1,unit) as any})
-        for(const sort of ['weight','oneRm','reps','recent'] as const) queries.push({query:{kind:'summary',exercise_id:id,sort,set_number:null} as any,expected:repRecordRows(weightRepSets(days),sort) as any})
-      }
       for(const we of snapshot.workout_exercises) for(const [weight,reps] of [[56.699,5],[56.7,7],[120,5],[200,1]]) for(const queued of [[],[{weight:56.7,reps:7}]]) {
         queries.push({query:{kind:'predict_pr',exercise_id:we.exercise_id,we_id:we.id,weight,reps,queued} as any,expected:predictPrFlags(getState().indexes,we.exercise_id,we.id,weight,reps,queued) as any})
       }
@@ -45,7 +39,8 @@ test('generate command trace',()=>{
     step({op:'set_exercise_note',we_id:we.id,text:' good '},()=>M.setExerciseNote(we.id,' good '))
     step({op:'set_day_note',date:w.date,text:' day '},()=>M.setDayNote(w.date,' day '))
     const older=step({op:'create_workout',date:'2025-12-31'},()=>M.createWorkout('2025-12-31')).row
-    step({op:'copy_workout',source_id:w.id,target_id:older.id,with_sets:true},()=>M.copyFromWorkout(older.id,w.id,true))
+    const olderWe=step({op:'add_exercise',workout_id:older.id,exercise_id:ex.id},()=>M.addExerciseToWorkout(older.id,ex.id))
+    for(const input of [{weight:120,reps:5,note:'edited'},{weight:56.7,reps:7},{weight:100,reps:6}]) step({op:'add_set',we_id:olderWe.id,input},()=>M.addSet(olderWe.id,input))
     step({op:'delete_sets',ids:[s.id]},()=>M.deleteSets([s.id]))
     step({op:'rename_gym',id:1000,name:'Garage'},()=>M.renameGym(1000,'Garage'))
     step({op:'delete_exercise',id:ex.id},()=>M.deleteExercise(ex.id))
@@ -54,7 +49,9 @@ test('generate command trace',()=>{
     step({op:'delete_gym',id:1000},()=>M.deleteGym(1000))
     step({op:'create_gym',name:'New gym'},()=>M.createGym('New gym'))
     step({op:'set_day_note',date:w.date,text:''},()=>M.setDayNote(w.date,''))
-    writeFileSync('tests/engine-parity/replay.json',JSON.stringify({initial,now:new Date().toISOString(),pending:memory.pending.join('\n'),expected:getState().snapshot})+'\n')
+    // Old builds logged this op without the copied rows; replay must skip it.
+    const legacyCopy=JSON.stringify({op:'copy_from',targetId:w.id,sourceId:older.id,withSets:true})
+    writeFileSync('tests/engine-parity/replay.json',JSON.stringify({initial,now:new Date().toISOString(),pending:[...memory.pending,legacyCopy].join('\n'),expected:getState().snapshot})+'\n')
     writeFileSync('tests/engine-parity/commands.json',JSON.stringify({initial,now:new Date().toISOString(),today:'2026-01-01',steps})+'\n')
   }finally{vi.useRealTimers()}
 })

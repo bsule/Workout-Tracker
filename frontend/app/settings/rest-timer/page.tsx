@@ -9,18 +9,17 @@ import {
   SwitchRow,
   ValueRow,
 } from "@/components/settings/SettingRows"
-import { PopupModal, modalInputClass } from "@/components/settings/PopupModal"
+import { PopupActions, PopupModal, modalInputClass } from "@/components/settings/PopupModal"
 import {
   useRestTimerCutoffS,
   useRestTimerEnabled,
   useSettings,
 } from "@/components/settings/SettingsProvider"
-import { Button } from "@/components/ui/button"
 import {
+  checkCutoff,
   CUTOFF_MAX_S,
   CUTOFF_MIN_S,
   formatCutoff,
-  parseCutoff,
 } from "@lift/core/restTimer"
 import { TICKER_HIDE_AFTER_S } from "@lift/core/format"
 
@@ -46,15 +45,12 @@ export default function RestTimerSettingsPage() {
   }
 
   async function save() {
-    const secs = parseCutoff(draft)
-    if (secs == null) {
-      setError("Enter minutes, like 6, or minutes and seconds, like 6:30.")
+    const typed = checkCutoff(draft)
+    if ("error" in typed) {
+      setError(typed.error)
       return
     }
-    if (secs < CUTOFF_MIN_S || secs > CUTOFF_MAX_S) {
-      setError(`Enter a time from ${formatCutoff(CUTOFF_MIN_S)} to ${formatCutoff(CUTOFF_MAX_S)}.`)
-      return
-    }
+    const { secs } = typed
     setBusy(true)
     try {
       if (secs !== restTimerCutoffS) {
@@ -119,20 +115,7 @@ export default function RestTimerSettingsPage() {
             {formatCutoff(CUTOFF_MAX_S)}. Applies from your next set.
           </p>
           {error && <p className="text-xs text-destructive">{error}</p>}
-          <div className="flex gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="flex-1"
-              onClick={() => setEditorOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="lg" className="flex-1" disabled={busy}>
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </div>
+          <PopupActions onCancel={() => setEditorOpen(false)} disabled={busy} saving={busy} />
         </form>
       </PopupModal>
     </SettingsPage>

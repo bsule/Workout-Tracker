@@ -12,14 +12,15 @@ import {
   ValueRow,
 } from "../../components/SettingRows"
 import {
+  checkCutoff,
   CUTOFF_MAX_S,
   CUTOFF_MIN_S,
   formatCutoff,
-  parseCutoff,
   restTimer,
 } from "../../restTimer"
 import { useSettings } from "../../settings/SettingsProvider"
-import { theme, tint } from "../../theme/theme"
+import { theme } from "../../theme/theme"
+import { overlayCardStyles } from "../../components/OverlayCard"
 import { settingsPageStyles } from "./GeneralSettingsScreen"
 
 export function RestTimerSettingsScreen() {
@@ -49,15 +50,12 @@ export function RestTimerSettingsScreen() {
     setEditorOpen(true)
   }
   function save() {
-    const secs = parseCutoff(draft)
-    if (secs == null) {
-      setError("Enter minutes, like 6, or minutes and seconds, like 6:30.")
+    const typed = checkCutoff(draft)
+    if ("error" in typed) {
+      setError(typed.error)
       return
     }
-    if (secs < CUTOFF_MIN_S || secs > CUTOFF_MAX_S) {
-      setError(`Enter a time from ${formatCutoff(CUTOFF_MIN_S)} to ${formatCutoff(CUTOFF_MAX_S)}.`)
-      return
-    }
+    const { secs } = typed
     setEditorOpen(false)
     // The store commit re-renders every settings consumer; let the popup
     // fade out first.
@@ -132,17 +130,8 @@ export function RestTimerSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  input: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    backgroundColor: tint(0.04),
-    borderColor: theme.colors.border,
-    borderWidth: 1,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[3],
-  },
+  input: { ...overlayCardStyles.input, fontSize: theme.fontSize.base },
   help: { color: theme.colors.muted, fontSize: theme.fontSize.xs, lineHeight: 17 },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.xs },
-  actions: { flexDirection: "row", gap: theme.spacing[3] },
+  actions: overlayCardStyles.actions,
 })

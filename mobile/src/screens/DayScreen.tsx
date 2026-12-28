@@ -1,12 +1,9 @@
 import {
-  memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react"
 import {
   Alert,
@@ -15,12 +12,9 @@ import {
   FlatList,
   Keyboard,
   LayoutAnimation,
-  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
-  type ViewStyle,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -43,11 +37,9 @@ import {
   useWorkoutByDate,
 } from "@lift/engine-client/react"
 import { useScreenQueryOptions } from "../engine/screenQuery"
-import { guardWrite, reportWriteError } from "../components/writeError"
-import { createClaims, runClaimed } from "../state/claims"
+import { guardWrite } from "../components/writeError"
 import { Ionicons } from "@expo/vector-icons"
 import { useIsFocused } from "@react-navigation/native"
-import { Button } from "../components/Button"
 import { CategoryPill } from "../components/CategoryPill"
 import { SetList } from "../components/SetList"
 import { isCardioCategory } from "@lift/core/setLogger"
@@ -60,6 +52,8 @@ import { NotePreview } from "../components/NotePreview"
 import { NoteReveal } from "../components/NoteReveal"
 import { NoteSheet } from "../components/NoteSheet"
 import { OverlayCard, overlayCardStyles } from "../components/OverlayCard"
+import { PlannedBanner, usePlannedStart } from "../components/PlannedBanner"
+import { SelectionBarContent } from "../components/SelectionBarContent"
 import {
   DUR,
   NOTE_SHIFT_ANIM,
@@ -68,9 +62,10 @@ import {
   usePresence,
 } from "../anim"
 import { pressedStyle } from "../theme/pressable"
-import { theme, line, tint, withAlpha } from "../theme/theme"
+import { theme, line, tint } from "../theme/theme"
 import { useActiveDateAndSetter, useHoldDay } from "../state/activeDate"
 import { addDays, todayString } from "../dates"
+import { formatTime } from "../format"
 import { formatDuration, labelForDate, noteActionLabel } from "@lift/core/format"
 import { isEmptyExercise, isEmptyWorkoutShell, matchGymName } from "@lift/core/workouts"
 import { pickerOpeningGuard } from "../navigation/workoutPickerGuard"
@@ -85,20 +80,15 @@ const INITIAL_INDEX = Math.floor(TOTAL_DAYS / 2)
 
 const noop = () => {}
 
-export function DayScreen({ navigation, route }: any) {
+export function DayScreen({ navigation }: any) {
   // Date lives in the shared ActiveDate context - that way the global "+"
-  // tab reads the same value DayScreen displays, with zero sync lag. Any
-  // initial date param wins on first mount.
+  // tab reads the same value DayScreen displays, with zero sync lag.
   const { date, setDate, today } = useActiveDateAndSetter()
   // useIsFocused returns false while a stack child (e.g. ExercisePicker) is
   // on top - including during the back-swipe gesture. Gating the horizontal
   // pager's scroll on this prevents the tail end of an edge-swipe-back from
   // being caught by the date pager once the picker dismisses.
   const isFocused = useIsFocused()
-  useEffect(() => {
-    if (route?.params?.date) setDate(route.params.date)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const { width: pageWidth } = useWindowDimensions()
 
@@ -480,21 +470,7 @@ function DayContent({
   }, [rawWorkout])
 
 
-  // `status` stays "planned" until the refresh lands, so a double tap on
-  // Start passed the check twice and sent two start commands.
-  const startClaims = useRef(createClaims<number>()).current
-  // Free the claim once the workout is no longer planned here, so a restore
-  // that puts it back to planned can start it again.
-  useEffect(() => {
-    startClaims.retain((id) => workout?.id === id && workout.status === "planned")
-  }, [workout, startClaims])
-  function handleStart() {
-    if (!workout || workout.status !== "planned") return
-    const id = workout.id
-    runClaimed(startClaims, id, () => api.startPlannedWorkout(id)).catch((e: unknown) =>
-      reportWriteError(e, "Couldn't start workout")
-    )
-  }
+  const handleStart = usePlannedStart(workout)
 
   function handlePressExercise(we: WorkoutExercise) {
     if (!workout || !interactive) return
@@ -575,7 +551,7 @@ function DayContent({
               />
             )}
             {showBanner && (
-              <PlannedBanner date={date} onStart={handleStart} />
+              <PlannedBanner date={date} onStart={handleStart} callOutToday />
             )}
           </Animated.View>
         ) : null}
@@ -909,15 +885,7 @@ function GymPickerModal({
     onClose()
     if (name === workout.gym) return
     deferMutation(() => {
-      guardWrite(api.updateWorkout(workout.id, { gym: name }), "Couldn't set gym")
-    })
-  }
-
-  function clearGym() {
-    Keyboard.dismiss()
-    onClose()
-    deferMutation(() => {
-      guardWrite(api.updateWorkout(workout.id, { gym: "" }), "Couldn't clear gym")
+      guardWrite(api.updateWorkout(workout.id, { gym: name }), name ? "Couldn't set gym" : "Couldn't clear gym")
     })
   }
 
@@ -981,7 +949,7 @@ function GymPickerModal({
             muted
             selected={!selected}
             first
-            onPress={selected ? clearGym : onClose}
+            onPress={selected ? () => selectGym("") : onClose}
           />
           {gyms.map((g) => (
             <GymRow
@@ -1091,34 +1059,6 @@ function SummaryMeta({ label, value }: { label: string; value: string }) {
   )
 }
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  })
-}
-
-function PlannedBanner({ date, onStart }: { date: string; onStart: () => void }) {
-  const today = todayString()
-  const isFuture = date > today
-  const isToday = date === today
-  return (
-    <View style={[styles.banner, isFuture ? styles.bannerFuture : styles.bannerToday]}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={styles.bannerTitle}>
-          {isToday ? "You have a planned workout today" : "Planned workout"}
-        </Text>
-        <Text style={styles.bannerSub}>
-          {isFuture
-            ? "Edit targets now; start when the day arrives."
-            : "Sets shown are targets, not logged yet."}
-        </Text>
-      </View>
-      {!isFuture && <Button label="Start" onPress={onStart} />}
-    </View>
-  )
-}
-
 function ExerciseRow({
   we,
   onPress,
@@ -1216,28 +1156,7 @@ function SelectionBar({
       active={active}
       onExited={onExited}
     >
-      <Pressable
-        onPress={onClear}
-        hitSlop={12}
-        accessibilityRole="button"
-        accessibilityLabel="Cancel selection"
-        style={styles.selectionCancelBtn}
-      >
-        <Ionicons name="close" size={22} color={theme.colors.foreground} />
-      </Pressable>
-      <Text style={styles.selectionCount}>{count} selected</Text>
-      <Pressable
-        onPress={onRemove}
-        hitSlop={8}
-        accessibilityRole="button"
-        style={({ pressed }) => [
-          styles.selectionRemoveBtn,
-          pressed && { opacity: 0.85 },
-        ]}
-      >
-        <Ionicons name="trash-outline" size={16} color={theme.colors.destructive} />
-        <Text style={styles.selectionRemoveText}>Remove</Text>
-      </Pressable>
+      <SelectionBarContent count={count} actionLabel="Remove" onClear={onClear} onAction={onRemove} />
     </SlideDownIn>
   )
 }
@@ -1380,24 +1299,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     lineHeight: 16,
   },
-  banner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[3],
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    padding: theme.spacing[4],
-  },
-  bannerToday: {
-    borderColor: theme.colors.primary,
-    backgroundColor: "rgba(0,119,188,0.10)",
-  },
-  bannerFuture: {
-    borderColor: theme.colors.border,
-    backgroundColor: tint(0.02),
-  },
-  bannerTitle: { color: theme.colors.foreground, fontWeight: "700", fontSize: theme.fontSize.sm },
-  bannerSub: { color: theme.colors.muted, fontSize: theme.fontSize.xs },
   emptyAdd: {
     borderRadius: theme.radius.lg,
     borderWidth: 2,
@@ -1506,35 +1407,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
     gap: theme.spacing[3],
-  },
-  selectionCancelBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  selectionCount: {
-    flex: 1,
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.md,
-    fontWeight: "700",
-  },
-  selectionRemoveBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: theme.colors.destructive,
-    backgroundColor: withAlpha(theme.colors.destructive, 0.10),
-  },
-  selectionRemoveText: {
-    color: theme.colors.destructive,
-    fontSize: theme.fontSize.sm,
-    fontWeight: "700",
   },
   gymHeader: {
     flexDirection: "row",

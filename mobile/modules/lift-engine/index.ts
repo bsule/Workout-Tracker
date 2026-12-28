@@ -26,21 +26,6 @@ export function engineErrorCode(e: unknown): string | null {
   return typeof code === 'string' && ENGINE_CODES.has(code) ? code : null
 }
 
-export interface ImportRequest {
-  command_id: string; generation: number; revision: number
-  format: 'json' | 'csv'; text: string; replace: boolean; now: string; today: string
-}
-export interface NativeDataApi extends DataTransport {
-  parseAiPlan(raw: string): Promise<unknown>
-  exportJson(username: string, now: string): Promise<string>
-  exportFitnotes(skeleton: Uint8Array, now: string): Promise<Uint8Array>
-  importFile(request: ImportRequest): Promise<Receipt>
-  snapshotBytes(now: string): Promise<Uint8Array>
-  backupBytes(slot: string): Promise<Uint8Array | null>
-  saveRestorePoint(now: string): Promise<void>
-  restorePoints(): Promise<Record<string, unknown>>
-  syncState(): Promise<Record<string, unknown>>
-}
 interface EngineInfo { protocolVersion: number; engineVersion: string }
 interface NativeModule {
   exportLegacyFitnotes(snapshotJson: string, skeleton: Uint8Array, now: string): Promise<Uint8Array>
@@ -75,7 +60,7 @@ function encode(value:unknown):string {
  * with. The engine adopts it only when this open migrates that store into a
  * new database; an etag the engine already holds is never replaced.
  */
-export async function openNativeTransport(session:string,path:string,deviceId:string,now:string,legacy:{etag:string|null}):Promise<{transport:EngineTransport;data:NativeDataApi;generation:number;revision:number}> {
+export async function openNativeTransport(session:string,path:string,deviceId:string,now:string,legacy:{etag:string|null}):Promise<{transport:EngineTransport;data:DataTransport;generation:number;revision:number}> {
   if(!native)throw new Error('Rust engine requires a development build with lift-engine included.')
   const info=await native.info()
   if(info.protocolVersion!==1)throw new Error('Unsupported Rust engine protocol. Rebuild the app.')
@@ -85,7 +70,7 @@ export async function openNativeTransport(session:string,path:string,deviceId:st
     execute:async(id,generation,command,now,today):Promise<Receipt>=>JSON.parse(await native.execute(session,id,generation,encode(command),now,today)),
     close:()=>native.close(session),
   }
-  const data: NativeDataApi={
+  const data: DataTransport={
     parseAiPlan:async raw=>JSON.parse(await native.parseAiPlan(session,raw)),
     exportJson:(username,now)=>native.exportJson(session,username,now),
     prepareUpload:now=>native.prepareUpload(session,now),

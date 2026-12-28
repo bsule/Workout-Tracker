@@ -76,14 +76,6 @@ fn main() {
                 "predictPrQueued",
                 json!({"kind":"predict_pr","exercise_id":exercise_id,"we_id":we_id,"weight":100.0,"reps":5.0,"queued":[{"weight":100.0,"reps":5.0},{"weight":105.0,"reps":5.0}]}),
             ),
-            (
-                "loadChart",
-                json!({"kind":"chart","exercise_id":exercise_id,"metric":"one_rm","set_index":0,"unit":"lb"}),
-            ),
-            (
-                "loadRecords",
-                json!({"kind":"summary","exercise_id":exercise_id,"sort":"weight","set_number":null}),
-            ),
         ];
         // One warm-up followed by seven samples for every operation. Every set
         // cycle adds, edits, then removes its own row; dataset size stays fixed.
@@ -140,23 +132,15 @@ fn main() {
         engine.shutdown().unwrap();
         println!("\n{count} sets (10 exercises; median of 7 samples):");
         for (operation, values) in samples {
-            let mut ordered = values.clone();
-            ordered.sort_by(f64::total_cmp);
-            let median = ordered[ordered.len() / 2];
+            let median = shared::median(&values);
             println!("  {operation:<24} {median:>9.3} ms");
             results.push(
                 json!({"sets":count,"operation":operation,"samplesMs":values,"medianMs":median}),
             );
         }
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/local");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("rust-operations-results.json"),
-        serde_json::to_string_pretty(
-            &json!({"kind":"desktop-native-operations","results":results}),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    shared::save_results(
+        "rust-operations-results.json",
+        &json!({"kind":"desktop-native-operations","results":results}),
+    );
 }

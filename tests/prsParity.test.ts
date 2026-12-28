@@ -1,14 +1,10 @@
 import { expect, it } from "vitest"
 import { recomputePrsForExercise } from "@lift/core/store/prs"
 import { weightKey } from "@lift/core/units"
-import { blankSnapshot, exercise, workout, we, set } from "./helpers/build"
+import { blankSnapshot, exercise, workout, we, set, seededRandom } from "./helpers/build"
 
 it("matches pairwise record rules across ties, positions, edits and deletions", () => {
-  let seed = 42
-  const random = (max: number) => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed % max
-  }
+  const random = seededRandom(42)
   const snap = blankSnapshot()
   snap.exercises = [exercise(1, "Bench")]
   for (let day = 0; day < 30; day++) {

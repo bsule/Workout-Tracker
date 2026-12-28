@@ -1,19 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest"
+import { addDays, todayString } from "@lift/core/dates"
 import * as M from "@lift/core/store/mutations"
 import { FIRST_CUSTOM_ID, isSeedId } from "@lift/core/store/seed"
 import { resetStore, currentSnapshot } from "./helpers/store"
 
-function today(): string {
-  const d = new Date()
-  const p = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-function offsetDate(days: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + days)
-  const p = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
+const offsetDate = (n: number) => addDays(todayString(), n)
 
 beforeEach(() => resetStore())
 
@@ -80,7 +71,7 @@ describe("exercises", () => {
 describe("workouts", () => {
   it("infers status from the date", () => {
     expect(M.createWorkout(offsetDate(-2)).row.status).toBe("done")
-    expect(M.createWorkout(today()).row.status).toBe("active")
+    expect(M.createWorkout(todayString()).row.status).toBe("active")
     expect(M.createWorkout(offsetDate(5)).row.status).toBe("planned")
   })
 
@@ -89,13 +80,6 @@ describe("workouts", () => {
     const second = M.createWorkout("2026-04-01")
     expect(second.row.id).toBe(first.id)
     expect(currentSnapshot().workouts.filter((w) => w.date === "2026-04-01")).toHaveLength(1)
-  })
-
-  it("flags merged_into_finished when reusing a finished workout", () => {
-    const w = M.createWorkout("2026-04-02").row
-    M.finishWorkout(w.id)
-    const again = M.createWorkout("2026-04-02")
-    expect(again.merged_into_finished).toBe(true)
   })
 
   it("inherits the gym from the most recent prior workout", () => {
@@ -111,15 +95,12 @@ describe("workouts", () => {
     expect(currentSnapshot().gyms.some((g) => g.name === "Garage Gym")).toBe(true)
   })
 
-  it("startPlannedWorkout / finishWorkout flip status and stamp times", () => {
+  it("startPlannedWorkout flips the status and stamps the time", () => {
     const w = M.createWorkout(offsetDate(3)).row
     expect(w.status).toBe("planned")
     const started = M.startPlannedWorkout(w.id)
     expect(started?.status).toBe("active")
     expect(started?.started_at).toBeTruthy()
-    const finished = M.finishWorkout(w.id)
-    expect(finished?.status).toBe("done")
-    expect(finished?.finished_at).toBeTruthy()
   })
 
   it("deletes a workout and cascades its exercises and sets", () => {
@@ -243,38 +224,6 @@ describe("gyms", () => {
   })
 })
 
-describe("copyFromWorkout", () => {
-  it("copies exercises only by default", () => {
-    const src = M.createWorkout("2026-07-01").row
-    const we = M.addExerciseToWorkout(src.id, 1)
-    M.addSet(we.id, { weight: 100, reps: 5 })
-    const dst = M.createWorkout("2026-07-08").row
-
-    M.copyFromWorkout(dst.id, src.id)
-    const snap = currentSnapshot()
-    const dstWes = snap.workout_exercises.filter((x) => x.workout_id === dst.id)
-    expect(dstWes).toHaveLength(1)
-    const dstSets = snap.sets.filter((s) => s.workout_exercise_id === dstWes[0].id)
-    expect(dstSets).toHaveLength(0)
-  })
-
-  it("copies sets too when withSets is true", () => {
-    const src = M.createWorkout("2026-07-02").row
-    const we = M.addExerciseToWorkout(src.id, 1)
-    M.addSet(we.id, { weight: 100, reps: 5 })
-    M.addSet(we.id, { weight: 105, reps: 5 })
-    const dst = M.createWorkout("2026-07-09").row
-
-    M.copyFromWorkout(dst.id, src.id, true)
-    const snap = currentSnapshot()
-    const dstWe = snap.workout_exercises.find((x) => x.workout_id === dst.id)!
-    const dstSets = snap.sets.filter((s) => s.workout_exercise_id === dstWe.id)
-    expect(dstSets).toHaveLength(2)
-    // copied sets are NOT carried over as PRs
-    expect(dstSets.every((s) => s.is_pr === false)).toBe(true)
-  })
-})
-
 describe("day notes", () => {
   it("upserts per date without a workout, and empty text deletes the row", () => {
     M.setDayNote("2026-08-16", "  felt tired  ")
@@ -297,7 +246,7 @@ describe("workout notes", () => {
   it("sets a per-session note that is independent of the day note", () => {
     const { row } = M.createWorkout("2026-08-16")
     M.setDayNote("2026-08-16", "slept badly")
-    M.setWorkoutNote(row.id, "  dropped to 3x5  ")
+    M.patchWorkout(row.id, { notes: "dropped to 3x5" })
 
     const snap = currentSnapshot()
     expect(snap.workouts.find((w) => w.id === row.id)?.notes).toBe(
@@ -308,17 +257,17 @@ describe("workout notes", () => {
     ])
   })
 
-  it("clears on whitespace and dies with the workout, leaving the day note", () => {
+  it("clears and dies with the workout, leaving the day note", () => {
     const { row } = M.createWorkout("2026-08-16")
     M.setDayNote("2026-08-16", "slept badly")
-    M.setWorkoutNote(row.id, "dropped to 3x5")
+    M.patchWorkout(row.id, { notes: "dropped to 3x5" })
 
-    M.setWorkoutNote(row.id, "   ")
+    M.patchWorkout(row.id, { notes: "" })
     expect(currentSnapshot().workouts.find((w) => w.id === row.id)?.notes).toBe(
       ""
     )
 
-    M.setWorkoutNote(row.id, "back again")
+    M.patchWorkout(row.id, { notes: "back again" })
     M.deleteWorkout(row.id)
     expect(currentSnapshot().workouts).toHaveLength(0)
     expect(currentSnapshot().day_notes).toEqual([
@@ -359,7 +308,7 @@ describe("exercise notes", () => {
     const we = M.addExerciseToWorkout(row.id, ex.id)
 
     M.setDayNote("2026-08-16", "slept badly")
-    M.setWorkoutNote(row.id, "short session")
+    M.patchWorkout(row.id, { notes: "short session" })
     M.setExerciseNote(we.id, "felt heavy")
 
     const snap = currentSnapshot()
@@ -378,21 +327,5 @@ describe("exercise notes", () => {
     expect(
       currentSnapshot().workout_exercises.find((x) => x.id === we.id)?.note
     ).toBe("")
-  })
-
-  it("is not carried over by copyFromWorkout", () => {
-    const we = weFor("2026-08-16")
-    M.setExerciseNote(we.id, "felt heavy")
-    const source = currentSnapshot().workout_exercises.find(
-      (x) => x.id === we.id
-    )!
-    const { row: target } = M.createWorkout("2026-08-17")
-    M.copyFromWorkout(target.id, source.workout_id)
-
-    const copied = currentSnapshot().workout_exercises.filter(
-      (x) => x.workout_id === target.id
-    )
-    expect(copied).toHaveLength(1)
-    expect(copied[0].note).toBe("")
   })
 })

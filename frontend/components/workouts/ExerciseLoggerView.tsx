@@ -1,16 +1,10 @@
 "use client"
 
-import Link from "next/link"
 import { useMemo, useState } from "react"
-import {
-  Activity,
-  ChevronLeft,
-  FileText,
-  History as HistoryIcon,
-  ListPlus,
-  ScrollText,
-  Settings as SettingsIcon,
-} from "lucide-react"
+import { FileText } from "lucide-react"
+import { BackLink } from "@/components/layout/BackLink"
+import { ExerciseTabs, type ExerciseTab } from "@/components/workouts/ExerciseTabs"
+import { queryAt } from "@/lib/store/queryAt"
 import { setExerciseNote, useStore } from "@/lib/store"
 import { getExerciseHistoryQ, getWorkoutByDateQ } from "@/lib/store/queries"
 import { ActionMenu } from "@/components/ui/ActionMenu"
@@ -32,8 +26,6 @@ import { ExerciseSettingsPanel } from "@/components/workouts/ExerciseSettingsPan
 import { historyDaysThrough, isCardioCategory, latestOtherSetIso } from "@lift/core/setLogger"
 import { cn } from "@/lib/utils"
 import type { Exercise, WorkoutSet } from "@/types"
-
-type Tab = "track" | "chart" | "summary" | "history" | "settings"
 
 /**
  * The set logger screen: header, sub-tabs and their panels. Shared by the
@@ -67,20 +59,17 @@ export function ExerciseLoggerView({
   const { update: updateSettings } = useSettings()
   const { labels } = useCategoryStyles()
   const snapshot = useStore((s) => s.snapshot)
-  const [tab, setTab] = useState<Tab>("track")
+  const [tab, setTab] = useState<ExerciseTab>("track")
 
   const history = useMemo(
-    () => getExerciseHistoryQ(exercise.id),
-    // Recomputed on every committed change: the snapshot is the dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => queryAt(snapshot, () => getExerciseHistoryQ(exercise.id)),
     [exercise.id, snapshot]
   )
   // Found by date, so on the pending route the other exercises of that day's
   // workout still anchor set 1's rest and the ticker.
   const prevWorkoutLastSetIso = useMemo(() => {
-    const w = getWorkoutByDateQ(workoutDate)
+    const w = queryAt(snapshot, () => getWorkoutByDateQ(workoutDate))
     return w ? latestOtherSetIso(w.exercises, weId) : null
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workoutDate, weId, snapshot])
 
   const isCardio = isCardioCategory(exercise.category)
@@ -104,13 +93,7 @@ export function ExerciseLoggerView({
     <div className="mx-auto max-w-2xl space-y-6 px-4 py-6 sm:py-10">
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <Link
-            href={`/workouts/date/${workoutDate}`}
-            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-          >
-            <ChevronLeft className="size-4" />
-            Workout
-          </Link>
+          <BackLink href={`/workouts/date/${workoutDate}`} label="Workout" />
           <ActionMenu
             items={[
               {
@@ -150,7 +133,7 @@ export function ExerciseLoggerView({
         </div>
       </div>
 
-      <Tabs active={tab} onChange={setTab} priorCount={historyCount} />
+      <ExerciseTabs active={tab} onChange={setTab} priorCount={historyCount} logger />
 
       {/* Kept mounted on the other tabs, so the form keeps what was typed. */}
       <div className={cn(tab !== "track" && "hidden")}>
@@ -209,58 +192,11 @@ export function ExerciseLoggerView({
   )
 }
 
-function Tabs({
-  active,
-  onChange,
-  priorCount,
-}: {
-  active: Tab
-  onChange: (t: Tab) => void
-  priorCount: number
-}) {
-  const items: { id: Tab; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: "track", label: "Workout", icon: <ListPlus className="size-4" /> },
-    {
-      id: "history",
-      label: "History",
-      icon: <HistoryIcon className="size-4" />,
-      badge: priorCount > 0 ? String(priorCount) : undefined,
-    },
-    { id: "chart", label: "Graph", icon: <Activity className="size-4" /> },
-    { id: "summary", label: "Summary", icon: <ScrollText className="size-4" /> },
-    { id: "settings", label: "Settings", icon: <SettingsIcon className="size-4" /> },
-  ]
+export function ExerciseNotFound({ href }: { href: string }) {
   return (
-    <div className="grid grid-cols-5 gap-1 rounded-xl border border-foreground/10 bg-foreground/[.02] p-1">
-      {items.map((it) => {
-        const isActive = active === it.id
-        return (
-          <button
-            key={it.id}
-            type="button"
-            onClick={() => onChange(it.id)}
-            className={cn(
-              "relative inline-flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium transition-colors sm:flex-row sm:gap-1.5 sm:px-2 sm:py-2 sm:text-sm",
-              isActive
-                ? "bg-foreground/10 text-foreground shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset]"
-                : "text-muted-foreground hover:bg-foreground/[.04] hover:text-foreground"
-            )}
-          >
-            {it.icon}
-            <span className="max-w-full truncate">{it.label}</span>
-            {it.badge && (
-              <span
-                className={cn(
-                  "absolute right-1 top-1 rounded-full px-1.5 text-[10px] font-semibold tabular-nums sm:static sm:ml-1",
-                  isActive ? "bg-primary/20 text-primary" : "bg-foreground/10 text-foreground/70"
-                )}
-              >
-                {it.badge}
-              </span>
-            )}
-          </button>
-        )
-      })}
+    <div className="mx-auto max-w-2xl space-y-3 px-4 py-6 sm:py-10">
+      <BackLink href={href} label="Workout" />
+      <p className="text-sm text-muted-foreground">Exercise not found.</p>
     </div>
   )
 }

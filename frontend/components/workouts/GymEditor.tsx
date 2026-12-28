@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { Check, Plus } from "lucide-react"
 import { localApi as api, listGymsQ } from "@/lib/store"
 import { matchGymName } from "@lift/core/workouts"
@@ -19,39 +19,14 @@ export function GymEditor({
   workoutId: number
   gym: string
 }) {
-  // Mounted for the fade out as well as while open. Each open is a new
-  // session (a fresh key), so the picker always lands on the list with the
-  // current gyms, never on a half-typed name.
-  const [mounted, setMounted] = useState(false)
-  const [shown, setShown] = useState(false)
-  const [session, setSession] = useState(0)
-  const unmountTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(
-    () => () => {
-      if (unmountTimer.current) clearTimeout(unmountTimer.current)
-    },
-    []
-  )
-
-  function openPicker() {
-    if (unmountTimer.current) clearTimeout(unmountTimer.current)
-    setSession((n) => n + 1)
-    setMounted(true)
-    requestAnimationFrame(() => setShown(true))
-  }
-
-  const closePicker = useCallback(() => {
-    setShown(false)
-    if (unmountTimer.current) clearTimeout(unmountTimer.current)
-    unmountTimer.current = setTimeout(() => setMounted(false), 180)
-  }, [])
+  const [open, setOpen] = useState(false)
+  const closePicker = useCallback(() => setOpen(false), [])
 
   return (
     <>
       <button
         type="button"
-        onClick={openPicker}
+        onClick={() => setOpen(true)}
         className="flex min-w-0 shrink items-center gap-1 rounded-md px-1 py-0.5 transition-opacity hover:opacity-70"
         aria-label={gym ? `Gym: ${gym}. Change gym` : "Add gym"}
       >
@@ -65,15 +40,7 @@ export function GymEditor({
           {gym || "Add gym"}
         </span>
       </button>
-      {mounted && (
-        <GymPicker
-          key={session}
-          shown={shown}
-          workoutId={workoutId}
-          gym={gym}
-          onClose={closePicker}
-        />
-      )}
+      <GymPicker open={open} workoutId={workoutId} gym={gym} onClose={closePicker} />
     </>
   )
 }
@@ -84,23 +51,33 @@ export function GymEditor({
  * any case picks that gym instead of adding a near-duplicate.
  */
 function GymPicker({
-  shown,
+  open,
   workoutId,
   gym,
   onClose,
 }: {
-  shown: boolean
+  open: boolean
   workoutId: number
   gym: string
   onClose: () => void
 }) {
   // Rows, not names: the list is keyed by gym id, like mobile.
-  const [gyms] = useState(() => listGymsQ())
+  const [gyms, setGyms] = useState<ReturnType<typeof listGymsQ>>([])
   const gymNames = gyms.map((g) => g.name)
   const [adding, setAdding] = useState(false)
   const [newGym, setNewGym] = useState("")
   const inputRef = useRef<HTMLInputElement | null>(null)
 
+  // Each open lands on the list with the current gyms, never on a half-typed
+  // name. Nothing resets on close, so the card does not change while fading.
+  const [wasOpen, setWasOpen] = useState(false)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setGyms(listGymsQ())
+      cancelAdd()
+    }
+  }
 
   function startAdding() {
     setAdding(true)
@@ -136,7 +113,7 @@ function GymPicker({
     "flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-base transition-colors"
 
   return (
-    <Modal open={shown} onClose={adding ? cancelAdd : onClose} title="Gym" className="flex flex-col gap-3">
+    <Modal open={open} onClose={adding ? cancelAdd : onClose} title="Gym" className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold tracking-tight">Gym</h2>
         <button

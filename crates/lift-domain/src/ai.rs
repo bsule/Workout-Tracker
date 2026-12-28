@@ -1,11 +1,10 @@
 //! AI context selection and plan rules. Provider HTTP and credentials stay in
 //! the host. Each accepted day is prepared atomically in Rust.
 use crate::{
-    commands::{apply_command_indexed, next_available_id, seeds, Command, Context},
+    commands::{apply_command_indexed, library, Command, Context, EXERCISE_KINDS},
     lookup::Lookup,
     model::Snapshot,
     queries::fuzzy_match,
-    queries::Indexes,
     units::{to_kg, WeightUnit},
 };
 use serde_json::{json, Value};
@@ -30,7 +29,7 @@ fn number(v: &Value) -> Option<f64> {
     };
     n.filter(|n| n.is_finite())
 }
-fn valid_date(s: &str) -> bool {
+pub fn valid_date(s: &str) -> bool {
     s.len() == 10
         && s.bytes().enumerate().all(|(i, c)| {
             if i == 4 || i == 7 {
@@ -93,17 +92,6 @@ pub fn parse(raw: &str) -> Result<Value, String> {
     }
     Ok(json!({"days":days}))
 }
-pub fn apply(
-    snapshot: &mut Snapshot,
-    plan: &Value,
-    unit: WeightUnit,
-    ctx: &mut Context,
-) -> Result<Value, String> {
-    let ix = Indexes::build(snapshot);
-    let look = Lookup::new(&ix, snapshot);
-    ctx.next_id = ctx.next_id.max(next_available_id(snapshot));
-    apply_indexed(snapshot, plan, unit, ctx, &look)
-}
 /// `look` indexes the snapshot `snapshot` was cloned from.
 pub fn apply_indexed(
     snapshot: &mut Snapshot,
@@ -140,14 +128,7 @@ pub fn apply_indexed(
                 let Some(name) = ex["name"].as_str().filter(|s| !s.is_empty()) else {
                     continue;
                 };
-                let mut library = seeds();
-                for row in &staged.exercises {
-                    if let Some(old) = library.iter_mut().find(|e| e.id == row.id) {
-                        *old = row.clone();
-                    } else {
-                        library.push(row.clone());
-                    }
-                }
+                let mut library = library(&staged);
                 library.retain(|e| e.is_deleted != Some(true) && fuzzy_match(&e.name, name));
                 library.sort_by_key(|e| e.name.to_lowercase());
                 let found = library
@@ -176,15 +157,7 @@ pub fn apply_indexed(
                         .unwrap_or("chest");
                     let kind = ex["kind"]
                         .as_str()
-                        .filter(|k| {
-                            [
-                                "weight_reps",
-                                "distance_time",
-                                "bodyweight_reps",
-                                "time_only",
-                            ]
-                            .contains(k)
-                        })
+                        .filter(|k| EXERCISE_KINDS.contains(k))
                         .unwrap_or_else(|| crate::commands::default_kind_for_category(category));
                     apply_command_indexed(
                         &mut staged,

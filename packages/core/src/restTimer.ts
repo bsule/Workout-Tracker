@@ -48,6 +48,18 @@ export function parseCutoff(text: string): number | null {
   return Number(minsSecs[1]) * 60 + secs
 }
 
+/** A typed cutoff in seconds, or the message to show for it. */
+export function checkCutoff(text: string): { secs: number } | { error: string } {
+  const secs = parseCutoff(text)
+  if (secs == null) {
+    return { error: "Enter minutes, like 6, or minutes and seconds, like 6:30." }
+  }
+  if (secs < CUTOFF_MIN_S || secs > CUTOFF_MAX_S) {
+    return { error: `Enter a time from ${formatCutoff(CUTOFF_MIN_S)} to ${formatCutoff(CUTOFF_MAX_S)}.` }
+  }
+  return { secs }
+}
+
 /** 390 → "6:30", 360 → "6:00". */
 export function formatCutoff(s: number): string {
   const m = Math.floor(s / 60)
@@ -96,6 +108,29 @@ export interface TimerMark {
   kind: "reset" | "stop"
   atMs: number
   date: string
+}
+
+/** Holds the last mark. One per app. */
+export function createTimerMarkStore() {
+  let mark: TimerMark | null = null
+  const listeners = new Set<() => void>()
+  const set = (next: TimerMark | null) => {
+    mark = next
+    for (const l of listeners) l()
+  }
+  return {
+    get: (): TimerMark | null => mark,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    set,
+    clear() {
+      if (mark) set(null)
+    },
+  }
 }
 
 /**

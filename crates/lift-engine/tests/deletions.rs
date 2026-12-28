@@ -155,16 +155,15 @@ fn deletions_match_full_prs_and_fresh_indexes_for_tail_middle_records_and_batche
 #[test]
 fn deleting_a_planned_set_still_repairs_unverified_loaded_flags() {
     let mut s = fixture();
-    for row in s
-        .sets
-        .iter_mut()
-        .filter(|s| s.workout_exercise_id == 200 || s.workout_exercise_id == 202)
-    {
-        row.is_pr = true;
-        row.was_pr = true;
-        row.is_position_pr = true;
-        row.was_position_pr = true;
-    }
+    s.sets.update_where(
+        |s| s.workout_exercise_id == 200 || s.workout_exercise_id == 202,
+        |row| {
+            row.is_pr = true;
+            row.was_pr = true;
+            row.is_position_pr = true;
+            row.was_position_pr = true;
+        },
+    );
     let mut engine = Engine::new(s, 0, 1, 2000).unwrap();
     let p = engine
         .prepare(

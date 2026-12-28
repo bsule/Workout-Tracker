@@ -10,7 +10,6 @@ import { AuthProvider } from "./src/auth/AuthProvider"
 import { StoreProvider } from "./src/store/StoreProvider"
 import { SettingsProvider } from "./src/settings/SettingsProvider"
 import { ActiveDateProvider } from "./src/state/activeDate"
-import { ThemeProvider } from "./src/theme/ThemeProvider"
 import { getStoredMode, init as initTheme, currentMode } from "./src/theme/themeMode"
 import { CategoryStylesProvider } from "./src/categories/CategoryStylesProvider"
 import { CloudConflictPrompt } from "./src/sync/CloudConflictPrompt"
@@ -60,7 +59,6 @@ export default function App() {
       }}
     >
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-        <ThemeProvider>
           <AuthProvider>
             <StoreProvider>
               <SettingsProvider>
@@ -87,7 +85,6 @@ export default function App() {
               </SettingsProvider>
             </StoreProvider>
           </AuthProvider>
-        </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   )

@@ -9,7 +9,7 @@ test('capture FitNotes native export reference',async()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date('2026-01-01T12:00:00.000Z'))
   try{
     const trace=JSON.parse(readFileSync('tests/engine-parity/commands.json','utf8'))
-    const snapshot:Snapshot=trace.steps[14].expected
+    const snapshot:Snapshot=trace.steps[17].expected
     // Include implicit built-in rows and cardio alongside custom lifts.
     snapshot.workout_exercises.push({id:200000,workout_id:snapshot.workouts[0].id,exercise_id:1,order:4,note:''})
     snapshot.sets.push({...snapshot.sets[0],id:200001,workout_exercise_id:200000,weight:80,reps:8})

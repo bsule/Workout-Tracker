@@ -2,7 +2,7 @@ import { test } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 import { emptySnapshot } from '../../packages/core/src/store/schema'
-import { setSnapshot } from '../../packages/core/src/store/store'
+import { markHydrated } from '../../packages/core/src/store/store'
 import { addSet } from '../../packages/core/src/store/mutations'
 import { recomputePrsForExercise } from '../../packages/core/src/store/prs'
 import { getExerciseHistoryQ } from '../../packages/core/src/store/queries'
@@ -27,10 +27,10 @@ test('capture synthetic TypeScript baseline', async () => {
       const bytes = await serialize(snap)
       for (let sample = 0; sample < 6; sample++) {
         // Isolate each measurement against the same source dataset.
-        setSnapshot(structuredClone(snap))
+        markHydrated(structuredClone(snap))
         const start = performance.now()
         switch(operation) {
-          case 'cloneAndHydrateIndexes': setSnapshot(structuredClone(snap)); break
+          case 'cloneAndHydrateIndexes': markHydrated(structuredClone(snap)); break
           case 'prExercise': recomputePrsForExercise(snap, 1); break
           case 'history': getExerciseHistoryQ(1); break
           case 'addSet': addSet(100_000, {weight:100,reps:5}); break

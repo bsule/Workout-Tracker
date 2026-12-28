@@ -2,7 +2,8 @@
 
 import { Modal } from "@/components/ui/Modal"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
+import { useMenuState } from "@/components/ui/ActionMenu"
 import {
   ArrowUpDown,
   Check,
@@ -331,24 +332,7 @@ function PickerChip({
   options: PickerOption[]
   onSelect: (id: string) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    function onDown(e: MouseEvent) {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false)
-    }
-    document.addEventListener("mousedown", onDown)
-    window.addEventListener("keydown", onKey)
-    return () => {
-      document.removeEventListener("mousedown", onDown)
-      window.removeEventListener("keydown", onKey)
-    }
-  }, [open])
+  const { open, setOpen, rootRef } = useMenuState()
 
   return (
     <div ref={rootRef} className="relative min-w-0 flex-1">

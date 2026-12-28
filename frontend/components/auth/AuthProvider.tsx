@@ -8,7 +8,9 @@ import {
   useRef,
   useState,
 } from "react"
+import { useRouter } from "next/navigation"
 import {
+  API_BASE,
   api,
   ApiError,
   getCachedUser,
@@ -32,9 +34,6 @@ import {
 } from "@/lib/syncStorage"
 import { unloadWebStore } from "@/lib/store/session"
 import { clearMark } from "@/lib/restTimerMark"
-
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8787/api"
 
 let syncTransport: CloudflareTransport | null = null
 
@@ -214,4 +213,16 @@ export function useAuth(): AuthState {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error("useAuth must be used within AuthProvider")
   return ctx
+}
+
+/** useAuth for a signed-in page: anyone else is sent to log in. */
+export function useRequireUser() {
+  const router = useRouter()
+  const { user, loading } = useAuth()
+
+  useEffect(() => {
+    if (!loading && !user) router.replace("/login")
+  }, [user, loading, router])
+
+  return { user, loading }
 }

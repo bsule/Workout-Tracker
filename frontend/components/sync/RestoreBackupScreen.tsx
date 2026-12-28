@@ -14,13 +14,11 @@ import { Button } from "@/components/ui/button"
 export function RestoreBackupScreen({ onDismiss }: { onDismiss: () => void }) {
   const [busy, setBusy] = useState<null | "cloud-preview" | "cloud-apply">(null)
   const [error, setError] = useState<string | null>(null)
-  const [info, setInfo] = useState<string | null>(null)
   const [cloudPreview, setCloudPreview] = useState<RemotePreview | null>(null)
 
   async function loadCloudPreview() {
     setBusy("cloud-preview")
     setError(null)
-    setInfo(null)
     try {
       const p = await autoSync.previewRemote()
       if (!p) {
@@ -41,7 +39,6 @@ export function RestoreBackupScreen({ onDismiss }: { onDismiss: () => void }) {
     setError(null)
     try {
       await autoSync.applyRemoteBytes(cloudPreview.bytes)
-      setInfo("Restored from cloud. Continuing…")
       onDismiss()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't apply cloud backup.")
@@ -112,7 +109,6 @@ export function RestoreBackupScreen({ onDismiss }: { onDismiss: () => void }) {
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
-      {info && <p className="text-sm text-muted-foreground">{info}</p>}
 
       <Button variant="outline" size="lg" onClick={onDismiss} disabled={busy != null}>
         Start fresh

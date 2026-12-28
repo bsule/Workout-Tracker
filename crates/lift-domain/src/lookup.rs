@@ -22,6 +22,37 @@ impl Mark {
     fn valid<T>(&self, t: &Table<T>) -> bool {
         t.lineage() == self.lineage && t.removals() == self.removals && t.len() >= self.len
     }
+    /// The indexed `hit`, else a match in the appended tail. A stale index
+    /// falls back to a full scan.
+    fn find<T>(
+        &self,
+        t: &Table<T>,
+        hit: Option<&usize>,
+        pred: impl Fn(&T) -> bool,
+    ) -> Option<usize> {
+        if !self.valid(t) {
+            return t.position(pred);
+        }
+        hit.copied()
+            .or_else(|| (self.len..t.len()).find(|&i| pred(&t[i])))
+    }
+    /// As `find`, for every match, in position order.
+    fn collect<T>(
+        &self,
+        t: &Table<T>,
+        hits: Option<&Vec<usize>>,
+        pred: impl Fn(&T) -> bool,
+    ) -> Vec<usize> {
+        let mut out: Vec<usize> = if self.valid(t) {
+            let mut v = hits.cloned().unwrap_or_default();
+            v.extend((self.len..t.len()).filter(|&i| pred(&t[i])));
+            v
+        } else {
+            (0..t.len()).filter(|&i| pred(&t[i])).collect()
+        };
+        out.sort_unstable();
+        out
+    }
 }
 
 /// Exercises whose stored PR flags are known to equal a full recompute,
@@ -128,80 +159,33 @@ impl<'a> Lookup<'a> {
             && (self.sets.valid(&s.sets) || self.deletion_positions(s).is_some())
     }
     pub fn exercise_pos(&self, s: &Snapshot, id: u64) -> Option<usize> {
-        let t = &s.exercises;
-        if self.exercises.valid(t) {
-            if let Some(i) = self.ix.exercises.get(&id) {
-                return Some(*i);
-            }
-            return (self.exercises.len..t.len()).find(|i| t[*i].id == id);
-        }
-        t.position(|e| e.id == id)
+        let hit = self.ix.exercises.get(&id);
+        self.exercises.find(&s.exercises, hit, |e| e.id == id)
     }
     pub fn workout_pos(&self, s: &Snapshot, id: u64) -> Option<usize> {
-        let t = &s.workouts;
-        if self.workouts.valid(t) {
-            if let Some(i) = self.ix.workouts.get(&id) {
-                return Some(*i);
-            }
-            return (self.workouts.len..t.len()).find(|i| t[*i].id == id);
-        }
-        t.position(|w| w.id == id)
+        let hit = self.ix.workouts.get(&id);
+        self.workouts.find(&s.workouts, hit, |w| w.id == id)
     }
     /// The first workout on `date`, as `workouts.find(...)`.
     pub fn workout_by_date(&self, s: &Snapshot, date: &str) -> Option<usize> {
-        let t = &s.workouts;
-        if self.workouts.valid(t) {
-            if let Some(i) = self.ix.first_dates.get(date) {
-                return Some(*i);
-            }
-            return (self.workouts.len..t.len()).find(|i| t[*i].date == date);
-        }
-        t.position(|w| w.date == date)
+        let hit = self.ix.first_dates.get(date);
+        self.workouts.find(&s.workouts, hit, |w| w.date == date)
     }
     pub fn we_pos(&self, s: &Snapshot, id: u64) -> Option<usize> {
-        let t = &s.workout_exercises;
-        if self.wes.valid(t) {
-            if let Some(i) = self.ix.we_by_id.get(&id) {
-                return Some(*i);
-            }
-            return (self.wes.len..t.len()).find(|i| t[*i].id == id);
-        }
-        t.position(|w| w.id == id)
+        let hit = self.ix.we_by_id.get(&id);
+        self.wes.find(&s.workout_exercises, hit, |w| w.id == id)
     }
     /// A workout's exercises in position order.
     pub fn wes_of_workout(&self, s: &Snapshot, workout: u64) -> Vec<usize> {
-        let t = &s.workout_exercises;
-        let mut out: Vec<usize> = if self.wes.valid(t) {
-            let mut v = self.ix.wes.get(&workout).cloned().unwrap_or_default();
-            v.extend((self.wes.len..t.len()).filter(|i| t[*i].workout_id == workout));
-            v
-        } else {
-            (0..t.len())
-                .filter(|i| t[*i].workout_id == workout)
-                .collect()
-        };
-        out.sort_unstable();
-        out
+        let hits = self.ix.wes.get(&workout);
+        self.wes
+            .collect(&s.workout_exercises, hits, |w| w.workout_id == workout)
     }
     /// An exercise's workout_exercise rows in position order.
     pub fn wes_of_exercise(&self, s: &Snapshot, exercise: u64) -> Vec<usize> {
-        let t = &s.workout_exercises;
-        let mut out: Vec<usize> = if self.wes.valid(t) {
-            let mut v = self
-                .ix
-                .by_exercise
-                .get(&exercise)
-                .cloned()
-                .unwrap_or_default();
-            v.extend((self.wes.len..t.len()).filter(|i| t[*i].exercise_id == exercise));
-            v
-        } else {
-            (0..t.len())
-                .filter(|i| t[*i].exercise_id == exercise)
-                .collect()
-        };
-        out.sort_unstable();
-        out
+        let hits = self.ix.by_exercise.get(&exercise);
+        self.wes
+            .collect(&s.workout_exercises, hits, |w| w.exercise_id == exercise)
     }
     pub fn set_pos(&self, s: &Snapshot, id: u64) -> Option<usize> {
         let t = &s.sets;
@@ -212,34 +196,22 @@ impl<'a> Lookup<'a> {
                 .get(&id)
                 .and_then(|p| Self::translated(*p, &removed));
         }
-        if self.sets.valid(t) {
-            if let Some(i) = self.ix.set_by_id.get(&id) {
-                return Some(*i);
-            }
-            return (self.sets.len..t.len()).find(|i| t[*i].id == id);
-        }
-        t.position(|x| x.id == id)
+        let hit = self.ix.set_by_id.get(&id);
+        self.sets.find(t, hit, |x| x.id == id)
     }
     /// A workout_exercise's sets in position order.
     pub fn sets_of_we(&self, s: &Snapshot, we: u64) -> Vec<usize> {
-        let t = &s.sets;
-        let mut out: Vec<usize> = if let Some(removed) = self.deletion_positions(s) {
-            self.ix
+        let hits = self.ix.sets.get(&we);
+        let Some(removed) = self.deletion_positions(s) else {
+            return self
                 .sets
-                .get(&we)
-                .into_iter()
-                .flatten()
-                .filter_map(|p| Self::translated(*p, &removed))
-                .collect()
-        } else if self.sets.valid(t) {
-            let mut v = self.ix.sets.get(&we).cloned().unwrap_or_default();
-            v.extend((self.sets.len..t.len()).filter(|i| t[*i].workout_exercise_id == we));
-            v
-        } else {
-            (0..t.len())
-                .filter(|i| t[*i].workout_exercise_id == we)
-                .collect()
+                .collect(&s.sets, hits, |x| x.workout_exercise_id == we);
         };
+        let mut out: Vec<usize> = hits
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Self::translated(*p, &removed))
+            .collect();
         out.sort_unstable();
         out
     }

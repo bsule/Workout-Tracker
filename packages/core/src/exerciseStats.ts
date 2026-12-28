@@ -89,11 +89,7 @@ export function chartPoints(
       }
     })
     .filter((p) => p.value > 0)
-    .sort(
-      (a, b) =>
-        new Date(a.date + "T00:00:00").getTime() -
-        new Date(b.date + "T00:00:00").getTime()
-    )
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
 }
 
 function setIndexLabel(setIndex: number): string {
@@ -196,11 +192,7 @@ export function cardioChartPoints(
       return { date: d.date, value, reps: dv.reps }
     })
     .filter((p) => p.value > 0)
-    .sort(
-      (a, b) =>
-        new Date(a.date + "T00:00:00").getTime() -
-        new Date(b.date + "T00:00:00").getTime()
-    )
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
 }
 
 /** The graph's points for any metric: chartPoints for a weight metric,
@@ -295,10 +287,8 @@ export function fmtMetric(value: number | undefined): string {
  *  never below 0, and one extra step on top when every value is equal. `ticks`
  *  run top to bottom. `values` must not be empty. */
 export function yAxisScale(values: number[]): {
-  step: number
   yMin: number
   yMax: number
-  sections: number
   ticks: number[]
 } {
   const SECTIONS = 4
@@ -323,7 +313,61 @@ export function yAxisScale(values: number[]): {
   for (let s = 0; s <= ySections; s++) {
     ticks.push(yMax - s * niceStep)
   }
-  return { step: niceStep, yMin, yMax, sections: ySections, ticks }
+  return { yMin, yMax, ticks }
+}
+
+const POINT_SPACING = 58
+const INITIAL = 18
+const END = 18
+export const CHART_H = 220
+const TOP_PAD = 12
+const BOT_PAD = 24
+export const CHART_TOP = TOP_PAD
+/** The baseline of the plot, above the date labels. */
+export const CHART_BOTTOM = CHART_H - BOT_PAD
+
+/** Where the points sit: 58 apart, or spread over `visibleW` when they are
+ *  few, in a strip `contentW` wide that scrolls sideways. */
+export function chartGeometry(
+  points: readonly { value: number }[],
+  { yMin, yMax }: { yMin: number; yMax: number },
+  visibleW: number
+) {
+  const naturalW = INITIAL + Math.max(0, points.length - 1) * POINT_SPACING + END
+  const contentW = Math.max(visibleW, naturalW)
+  const xFor = (i: number) => {
+    if (points.length === 1) return contentW / 2
+    return INITIAL + (i * (contentW - INITIAL - END)) / (points.length - 1)
+  }
+  const yFor = (v: number) =>
+    TOP_PAD + (1 - (v - yMin) / (yMax - yMin)) * (CHART_BOTTOM - TOP_PAD)
+
+  let linePath = ""
+  let areaPath = ""
+  points.forEach((p, i) => {
+    const x = xFor(i)
+    const y = yFor(p.value)
+    linePath += i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`
+    if (i === 0) areaPath += `M ${x} ${CHART_BOTTOM} L ${x} ${y}`
+    else areaPath += ` L ${x} ${y}`
+    if (i === points.length - 1) areaPath += ` L ${x} ${CHART_BOTTOM} Z`
+  })
+
+  /** The point closest to `centerX`; the first of two equally close. */
+  const nearestIndex = (centerX: number) => {
+    let closest = 0
+    let minDist = Infinity
+    for (let i = 0; i < points.length; i++) {
+      const d = Math.abs(xFor(i) - centerX)
+      if (d < minDist) {
+        minDist = d
+        closest = i
+      }
+    }
+    return closest
+  }
+
+  return { contentW, xFor, yFor, linePath, areaPath, nearestIndex }
 }
 
 /** Which points get an x-axis date label: up to 5, spread evenly, always the
@@ -435,12 +479,9 @@ export type RepRecordRow = {
   isTopOneRm: boolean
 }
 
-/**
- * One row per rep count actually performed in `scoped`: the heaviest weight at
- * that rep count, the day it happened, how many times that rep count was used,
- * and the 1RM it estimates to. Sorted by `sort`.
- */
-export function repRecordRows(scoped: WrSet[], sort: RepSort): RepRecordRow[] {
+/** Per rep count: the best set by `key` (the first one wins a tie), its date
+ *  and how many sets had that count. */
+function bestByReps(scoped: WrSet[], key: (weightKg: number) => number) {
   const best = new Map<
     number,
     { weightKg: number; date: string; count: number }
@@ -452,12 +493,49 @@ export function repRecordRows(scoped: WrSet[], sort: RepSort): RepRecordRow[] {
       continue
     }
     cur.count += 1
-    if (weightKey(s.weightKg) > weightKey(cur.weightKg)) {
+    if (key(s.weightKg) > key(cur.weightKg)) {
       cur.weightKg = s.weightKg
       cur.date = s.date
     }
   }
-  const rows = [...best.entries()].map(([reps, v]) => ({
+  return [...best.entries()]
+}
+
+/** Add the bar share and the top mark to sorted record rows. */
+function finishRows<R extends Omit<RepRecordRow, "share" | "isTopOneRm">>(
+  rows: R[],
+  metric: (r: R) => number,
+  topValue: (r: R) => number
+): RepRecordRow[] {
+  const maxMetric = rows.reduce((m, r) => (metric(r) > m ? metric(r) : m), 0)
+
+  // The single strongest row, by index rather than by value: several rep
+  // counts can estimate to the same 1RM, and marking every tie made the
+  // whole table gold. Ties go to the row that did more reps for it.
+  let topIdx = -1
+  for (let i = 0; i < rows.length; i++) {
+    if (topIdx < 0) {
+      topIdx = i
+      continue
+    }
+    const d = topValue(rows[i]) - topValue(rows[topIdx])
+    if (d > 0 || (d === 0 && rows[i].reps > rows[topIdx].reps)) topIdx = i
+  }
+
+  return rows.map((r, i) => ({
+    ...r,
+    share: maxMetric > 0 ? metric(r) / maxMetric : 0,
+    isTopOneRm: i === topIdx,
+  }))
+}
+
+/**
+ * One row per rep count actually performed in `scoped`: the heaviest weight at
+ * that rep count, the day it happened, how many times that rep count was used,
+ * and the 1RM it estimates to. Sorted by `sort`.
+ */
+export function repRecordRows(scoped: WrSet[], sort: RepSort): RepRecordRow[] {
+  const rows = bestByReps(scoped, weightKey).map(([reps, v]) => ({
     reps,
     weightKg: v.weightKg,
     date: v.date,
@@ -488,29 +566,7 @@ export function repRecordRows(scoped: WrSet[], sort: RepSort): RepRecordRow[] {
     return diff !== 0 ? diff : b.reps - a.reps
   })
 
-  const maxMetric = rows.reduce((m, r) => (metric(r) > m ? metric(r) : m), 0)
-
-  // The single strongest row, by index rather than by value: several rep
-  // counts can estimate to the same 1RM, and marking every tie made the
-  // whole table gold. Ties go to the row that did more reps for it.
-  let topIdx = -1
-  for (let i = 0; i < rows.length; i++) {
-    if (topIdx < 0) {
-      topIdx = i
-      continue
-    }
-    const best = rows[topIdx]
-    if (rows[i].oneRmKg > best.oneRmKg) topIdx = i
-    else if (rows[i].oneRmKg === best.oneRmKg && rows[i].reps > best.reps) {
-      topIdx = i
-    }
-  }
-
-  return rows.map((r, i) => ({
-    ...r,
-    share: maxMetric > 0 ? metric(r) / maxMetric : 0,
-    isTopOneRm: i === topIdx,
-  }))
+  return finishRows(rows, metric, (r) => r.oneRmKg)
 }
 
 // ---- cardio records ------------------------------------------------------
@@ -560,22 +616,9 @@ export function showAllRecordsLabel(count: number, isCardio: boolean): string {
 export function cardioRecordRows(scoped: WrSet[], sort: CardioSort): RepRecordRow[] {
   // Times compare in whole seconds, so 20.5 typed and 20.50001 imported tie.
   const secs = (minutes: number) => Math.round(minutes * 60)
-  const best = new Map<number, { minutes: number; date: string; count: number }>()
-  for (const s of scoped) {
-    const cur = best.get(s.reps)
-    if (!cur) {
-      best.set(s.reps, { minutes: s.weightKg, date: s.date, count: 1 })
-      continue
-    }
-    cur.count += 1
-    if (secs(s.weightKg) > secs(cur.minutes)) {
-      cur.minutes = s.weightKg
-      cur.date = s.date
-    }
-  }
-  const rows = [...best.entries()].map(([level, v]) => ({
+  const rows = bestByReps(scoped, secs).map(([level, v]) => ({
     reps: level,
-    weightKg: v.minutes,
+    weightKg: v.weightKg,
     date: v.date,
     count: v.count,
     oneRmKg: 0,
@@ -593,24 +636,7 @@ export function cardioRecordRows(scoped: WrSet[], sort: CardioSort): RepRecordRo
     return secs(b.weightKg) - secs(a.weightKg) || b.reps - a.reps
   })
 
-  const maxMetric = rows.reduce((m, r) => (metric(r) > m ? metric(r) : m), 0)
-
-  let topIdx = -1
-  for (let i = 0; i < rows.length; i++) {
-    if (topIdx < 0) {
-      topIdx = i
-      continue
-    }
-    const t = rows[topIdx]
-    const d = secs(rows[i].weightKg) - secs(t.weightKg)
-    if (d > 0 || (d === 0 && rows[i].reps > t.reps)) topIdx = i
-  }
-
-  return rows.map((r, i) => ({
-    ...r,
-    share: maxMetric > 0 ? metric(r) / maxMetric : 0,
-    isTopOneRm: i === topIdx,
-  }))
+  return finishRows(rows, metric, (r) => secs(r.weightKg))
 }
 
 /** The record rows for the exercise: repRecordRows, or cardioRecordRows for

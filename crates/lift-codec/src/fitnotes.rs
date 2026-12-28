@@ -1,9 +1,11 @@
 use crate::{
     invalid,
     names::{normalize, ExerciseLookup},
-    set_values_key, CodecError,
+    set_values_key,
+    user_import::new_exercise,
+    CodecError,
 };
-use lift_domain::{commands::Context, model::*, prs, units::KG_PER_LB};
+use lift_domain::{ai::valid_date, commands::Context, model::*, prs, units::KG_PER_LB};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 fn number(s: &str) -> Option<f64> {
@@ -34,16 +36,6 @@ fn time(s: &str) -> Option<f64> {
         [h, m, s] => Some(h * 3600.0 + m * 60.0 + s),
         _ => None,
     }
-}
-fn date_shape(s: &str) -> bool {
-    s.len() == 10
-        && s.bytes().enumerate().all(|(i, c)| {
-            if i == 4 || i == 7 {
-                c == b'-'
-            } else {
-                c.is_ascii_digit()
-            }
-        })
 }
 pub fn import(
     snap: &mut Snapshot,
@@ -125,7 +117,7 @@ pub fn import(
         let name = normalize(get("Exercise"));
         let fail = if date.is_empty() || name.is_empty() {
             Some("Missing date or exercise.".into())
-        } else if !date_shape(date) {
+        } else if !valid_date(date) {
             Some(format!("Bad date \"{date}\"."))
         } else if date > ctx.today.as_str() {
             Some(format!("Future date \"{date}\" skipped."))
@@ -182,22 +174,14 @@ pub fn import(
         let exercise = if let Some(e) = lookup.find(&name, stated) {
             e.clone()
         } else {
-            let category = get("Category").trim().to_lowercase();
-            let default_kind = lift_domain::commands::default_kind_for_category(&category);
-            let row = ExerciseRow {
-                id: ids.exercise(),
-                name: name.clone(),
-                category: if category.is_empty() {
-                    "chest".into()
-                } else {
-                    category
-                },
-                // A FitNotes CSV has no Kind column, so this is usually the
-                // default: cardio is distance_time, like a new exercise.
-                kind: stated.unwrap_or(default_kind).into(),
-                is_custom: true,
-                is_deleted: None,
-            };
+            // A FitNotes CSV has no Kind column, so the kind is usually the
+            // default: cardio is distance_time, like a new exercise.
+            let row = new_exercise(
+                &json!({"category": get("Category"), "kind": stated}),
+                ids.exercise(),
+                name.clone(),
+                true,
+            );
             lookup.add(row.clone());
             result.exercises.push(row.clone());
             created.insert(name);

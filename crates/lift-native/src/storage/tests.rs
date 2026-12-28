@@ -64,7 +64,7 @@ fn remote_adoption_local_restore_undo_and_stale_retries() {
             "2026-01-01".into(),
         )
         .unwrap();
-    let original = store.snapshot_bytes("now").unwrap();
+    let original = store.capture().encode("now").unwrap();
     store
         .execute(
             "b".into(),
@@ -198,7 +198,7 @@ fn late_push_and_failed_replace_preserve_data_and_metadata() {
     store
         .execute("a".into(), 1, note("a"), "now".into(), "today".into())
         .unwrap();
-    let old = store.snapshot_bytes("now").unwrap();
+    let old = store.capture().encode("now").unwrap();
     store
         .execute("b".into(), 1, note("b"), "now".into(), "today".into())
         .unwrap();
@@ -329,8 +329,7 @@ fn optimized_deletions_promote_records_and_survive_reopen_and_append() {
         assert_eq!(store.engine.snapshot(), &expected);
         let actual = store
             .engine
-            .try_query(lift_domain::queries::Query::Workout { id: 1 })
-            .unwrap();
+            .query(lift_domain::queries::Query::Workout { id: 1 });
         let fresh = lift_domain::queries::Indexes::build(store.engine.snapshot());
         assert_eq!(
             actual["data"],
@@ -439,29 +438,6 @@ fn reopen_after_mid_table_delete_keeps_order_without_rewriting() {
 }
 
 #[test]
-fn backups_move_out_of_an_older_database() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
-    let path = path.to_str().unwrap();
-    {
-        let db = Connection::open(path).unwrap();
-        db.execute_batch("CREATE TABLE backups (slot TEXT PRIMARY KEY, bytes BLOB NOT NULL, metadata TEXT NOT NULL); INSERT INTO backups VALUES('bak', x'01', '{\"savedAt\":\"2026-01-01T00:00:00Z\"}'); PRAGMA user_version=2;").unwrap();
-    }
-    let store = Store::open(path, "device".into(), "now".into()).unwrap();
-    assert_eq!(store.backup_bytes("bak").unwrap(), Some(vec![1]));
-    let left: i64 = store
-        .db()
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE name='backups'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(left, 0);
-    assert!(std::path::Path::new(&backups_path(path)).exists());
-}
-
-#[test]
 fn newer_database_is_refused_without_writing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
@@ -496,116 +472,6 @@ fn receipts_are_pruned_but_recent_retries_still_resolve() {
     assert!(count <= RECEIPTS_KEPT + PRUNE_EVERY as i64 + 1, "{count}");
     let last = RECEIPTS_KEPT as u64 + PRUNE_EVERY * 2 - 1;
     assert!(store.receipt(&format!("c{last}")).unwrap().is_some());
-}
-
-/// Release timings at 100k sets: `cargo test -p lift-native --release --lib
-/// perf_100k -- --ignored --nocapture`.
-#[test]
-#[ignore]
-fn perf_100k() {
-    use lift_domain::model::*;
-    use std::time::Instant;
-    let mut s = Snapshot::empty("d".into(), "now".into());
-    let day = |i: i64| {
-        lift_domain::prs::iso_from_ms((20_000 + i) * 86_400_000).unwrap()[..10].to_string()
-    };
-    for i in 0..10_000u64 {
-        let date = day(i as i64);
-        s.workouts.push(WorkoutRow {
-            id: 100 + i,
-            date: date.clone(),
-            status: "done".into(),
-            created_at: format!("{date}T08:00:00.000Z"),
-            ..Default::default()
-        });
-        s.workout_exercises.push(WorkoutExerciseRow {
-            id: 100_000 + i,
-            workout_id: 100 + i,
-            exercise_id: 1 + i % 10,
-            ..Default::default()
-        });
-        for j in 0..10u64 {
-            s.sets.push(SetRow {
-                id: 1_000_000 + i * 10 + j,
-                workout_exercise_id: 100_000 + i,
-                weight: Some((40 + i % 80) as f64),
-                reps: Some((5 + j) as f64),
-                order: j as i64,
-                created_at: format!("{date}T08:00:00.000Z"),
-                ..Default::default()
-            });
-        }
-    }
-    lift_domain::prs::recompute(&mut s, None);
-    let t = Instant::now();
-    let fast = lift_codec::encode_snapshot(&s, "now").unwrap();
-    println!(
-        "encode level {}: {:?}, {} bytes",
-        lift_codec::GZIP_LEVEL,
-        t.elapsed(),
-        fast.len()
-    );
-    for level in [1u32, 3, 6, 9] {
-        let t = Instant::now();
-        let mut g = flate2::write::GzEncoder::new(vec![], flate2::Compression::new(level));
-        let mut w = std::io::BufWriter::with_capacity(64 * 1024, &mut g);
-        serde_json::to_writer(&mut w, &s).unwrap();
-        drop(w);
-        let out = g.finish().unwrap();
-        println!("  level {level}: {:?}, {} bytes", t.elapsed(), out.len());
-    }
-    let t = Instant::now();
-    let (decoded, _) = lift_codec::decode_snapshot(&fast, 1 << 30).unwrap();
-    println!("decode (typed fast path): {:?}", t.elapsed());
-    assert_eq!(decoded, s);
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("engine.sqlite");
-    crate::migration::install(&path, s, "d", "now", None, None).unwrap();
-    let t = Instant::now();
-    let mut store = Store::open(path.to_str().unwrap(), "d".into(), "now".into()).unwrap();
-    println!("native open: {:?}", t.elapsed());
-    let mut samples = vec![];
-    for k in 0..20 {
-        let t = Instant::now();
-        store
-            .execute(
-                format!("add{k}"),
-                store.engine.generation,
-                Command::AddSet {
-                    we_id: 100_000 + 9_999,
-                    input: json!({"weight":200.0,"reps":5.0}),
-                },
-                "now".into(),
-                "today".into(),
-            )
-            .unwrap();
-        samples.push(t.elapsed());
-    }
-    samples.sort();
-    println!(
-        "addSet commit (median of 20, incl. fsync): {:?}",
-        samples[10]
-    );
-    let mut samples = vec![];
-    for k in 0..20 {
-        let t = Instant::now();
-        let p = store
-            .engine
-            .prepare(
-                format!("p{k}"),
-                Command::AddSet {
-                    we_id: 100_000 + 9_999,
-                    input: json!({"weight":200.0,"reps":5.0}),
-                },
-                "now".into(),
-                "today".into(),
-            )
-            .unwrap();
-        let _ = lift_engine::row_changes(&p).len();
-        samples.push(t.elapsed());
-    }
-    samples.sort();
-    println!("addSet prepare+diff (median): {:?}", samples[10]);
 }
 
 #[test]
@@ -648,46 +514,6 @@ fn duplicate_gym_names_are_dropped_on_open_and_stay_dropped() {
     assert_eq!(left, 1);
 }
 
-/// Rewrites a current database in the JSON-row format of version `v` (2 or
-/// 3), as those builds wrote it.
-fn downgrade_to_json(path: &str, v: i64) {
-    let db = Connection::open(path).unwrap();
-    let rows: Vec<(i64, String, Vec<u8>)> = {
-        let mut stmt = db
-            .prepare("SELECT rowid, kind, value FROM records")
-            .unwrap();
-        let r = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        r
-    };
-    for (rowid, kind, bytes) in rows {
-        use crate::rows::decode;
-        let json = match kind.as_str() {
-            "exercises" => serde_json::to_string(&decode::<ExerciseRow>(&bytes).unwrap()),
-            "workouts" => serde_json::to_string(&decode::<WorkoutRow>(&bytes).unwrap()),
-            "workout_exercises" => {
-                serde_json::to_string(&decode::<WorkoutExerciseRow>(&bytes).unwrap())
-            }
-            "sets" => serde_json::to_string(&decode::<SetRow>(&bytes).unwrap()),
-            "gyms" => serde_json::to_string(&decode::<GymRow>(&bytes).unwrap()),
-            _ => serde_json::to_string(&decode::<DayNoteRow>(&bytes).unwrap()),
-        }
-        .unwrap();
-        db.execute(
-            "UPDATE records SET value=? WHERE rowid=?",
-            rusqlite::params![json, rowid],
-        )
-        .unwrap();
-    }
-    if v == 2 {
-        db.execute_batch("CREATE TABLE backups (slot TEXT PRIMARY KEY, bytes BLOB NOT NULL, metadata TEXT NOT NULL); INSERT INTO backups VALUES('bak', x'01', '{}');").unwrap();
-    }
-    db.execute_batch(&format!("PRAGMA user_version={v};"))
-        .unwrap();
-}
 fn populated(path: &str) -> Snapshot {
     let mut store = Store::open(path, "device".into(), "now".into()).unwrap();
     let mut n = 0;
@@ -732,101 +558,6 @@ fn populated(path: &str) -> Snapshot {
     let id = store.engine.snapshot().sets[3].id;
     run(&mut store, Command::DeleteSets { ids: vec![id] });
     store.engine.snapshot().clone()
-}
-type SetBits = (u64, Option<u64>, Option<u64>, Option<u64>);
-fn bits(s: &Snapshot) -> Vec<SetBits> {
-    s.sets
-        .iter()
-        .map(|x| {
-            (
-                x.id,
-                x.weight.map(f64::to_bits),
-                x.distance_m.map(f64::to_bits),
-                x.time_seconds.map(f64::to_bits),
-            )
-        })
-        .collect()
-}
-
-#[test]
-fn json_databases_upgrade_in_place_and_reopen_identical() {
-    for v in [2, 3] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("store.sqlite");
-        let path = path.to_str().unwrap();
-        let before = populated(path);
-        let sync_before = Store::open(path, "device".into(), "now".into())
-            .unwrap()
-            .sync_state
-            .clone();
-        downgrade_to_json(path, v);
-        let store = Store::open(path, "device".into(), "now".into()).unwrap();
-        assert_eq!(store.engine.snapshot(), &before, "v{v}");
-        assert_eq!(bits(store.engine.snapshot()), bits(&before));
-        assert_eq!(store.engine.revision, 14);
-        assert_eq!(store.sync_state, sync_before);
-        assert!(store.receipt("u1").unwrap().is_some());
-        let version: i64 = store
-            .db()
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(version, DB_VERSION);
-        if v == 2 {
-            assert_eq!(store.backup_bytes("bak").unwrap(), Some(vec![1]));
-        }
-        drop(store);
-        let again = Store::open(path, "device".into(), "now".into()).unwrap();
-        assert_eq!(again.engine.snapshot(), &before);
-        assert_eq!(
-            again.engine.snapshot().exercises[0].is_deleted,
-            before.exercises[0].is_deleted
-        );
-    }
-}
-
-#[test]
-fn an_interrupted_upgrade_leaves_the_old_database_intact() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
-    let path = path.to_str().unwrap();
-    let before = populated(path);
-    downgrade_to_json(path, 2);
-    let image = |p: &str| {
-        let db = Connection::open(p).unwrap();
-        let mut stmt = db
-            .prepare("SELECT kind, key, value, ordinal FROM records ORDER BY kind, key")
-            .unwrap();
-        let rows: Vec<(String, String, String, i64)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        let v: i64 = db
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap();
-        (rows, v)
-    };
-    let old = image(path);
-    {
-        // Fail on the last row the upgrade rewrites.
-        let db = Connection::open(path).unwrap();
-        let n: i64 = db
-            .query_row("SELECT COUNT(*) FROM records", [], |r| r.get(0))
-            .unwrap();
-        db.execute_batch(&format!("CREATE TRIGGER fail_upgrade BEFORE UPDATE ON records WHEN (SELECT COUNT(*) FROM records WHERE typeof(value)='blob') >= {} BEGIN SELECT RAISE(ABORT,'interrupted'); END;", n - 1)).unwrap();
-    }
-    let err = Store::open(path, "device".into(), "now".into())
-        .err()
-        .unwrap();
-    assert_ne!(err.kind, crate::error::Kind::Corrupt);
-    assert_eq!(image(path), old);
-    assert_eq!(old.1, 2);
-    {
-        let db = Connection::open(path).unwrap();
-        db.execute_batch("DROP TRIGGER fail_upgrade;").unwrap();
-    }
-    let store = Store::open(path, "device".into(), "now".into()).unwrap();
-    assert_eq!(store.engine.snapshot(), &before);
 }
 
 #[test]

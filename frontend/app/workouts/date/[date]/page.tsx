@@ -1,9 +1,8 @@
 "use client"
 
-import { use, useEffect } from "react"
-import { useRouter } from "next/navigation"
+import { use } from "react"
 import { DayView } from "@/components/workouts/DayView"
-import { useAuth } from "@/components/auth/AuthProvider"
+import { useRequireUser } from "@/components/auth/AuthProvider"
 import { FullPageLoader } from "@/components/ui/Spinner"
 
 export default function DayPage({
@@ -12,12 +11,7 @@ export default function DayPage({
   params: Promise<{ date: string }>
 }) {
   const { date } = use(params)
-  const router = useRouter()
-  const { user, loading } = useAuth()
-
-  useEffect(() => {
-    if (!loading && !user) router.replace("/login")
-  }, [user, loading, router])
+  const { user, loading } = useRequireUser()
 
   if (loading || !user) {
     return <FullPageLoader />

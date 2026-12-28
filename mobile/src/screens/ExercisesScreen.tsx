@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState, type MutableRefObject } from "react"
+import { useRef, useState, type MutableRefObject } from "react"
 import {
   Alert,
-  Animated,
   FlatList,
   Keyboard,
   Pressable,
@@ -14,17 +13,16 @@ import { Ionicons } from "@expo/vector-icons"
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable"
-import { SwipeActionTray } from "../components/SwipeActionTray"
+import { SwipeActionButton, SwipeActionTray } from "../components/SwipeActionTray"
 import type { Exercise } from "@lift/core"
 import { useExercisesQuery, useWorkoutApi } from "@lift/engine-client/react"
 import { useLastReady } from "../hooks/useLastReady"
 import { useScreenQueryOptions } from "../engine/screenQuery"
 import { todayString } from "../dates"
 import { guardWrite } from "../components/writeError"
-import { CategoryBadge } from "../components/CategoryBadge"
 import { StaticSafeAreaView } from "../components/StaticSafeAreaView"
 import { pressedStyle } from "../theme/pressable"
-import { theme, withAlpha } from "../theme/theme"
+import { theme } from "../theme/theme"
 import { useCategoryColor } from "../categories/CategoryStylesProvider"
 import { formatExerciseSubtitle } from "../format"
 
@@ -212,32 +210,8 @@ function ExerciseRow({
           fade={{ input: [0, 0.05, 0.25, 1], output: [0, 0, 1, 1] }}
           style={styles.swipeActions}
         >
-          <Pressable
-            onPress={() => closeThen(onEdit)}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${ex.name}`}
-            style={({ pressed }) => [
-              styles.swipeAction,
-              styles.swipeActionEdit,
-              pressed && styles.swipeActionPressed,
-            ]}
-            hitSlop={4}
-          >
-            <Ionicons name="pencil" size={18} color={theme.colors.primary} />
-          </Pressable>
-          <Pressable
-            onPress={() => closeThen(onDelete)}
-            accessibilityRole="button"
-            accessibilityLabel={`Delete ${ex.name}`}
-            style={({ pressed }) => [
-              styles.swipeAction,
-              styles.swipeActionDelete,
-              pressed && styles.swipeActionPressed,
-            ]}
-            hitSlop={4}
-          >
-            <Ionicons name="trash-outline" size={18} color={theme.colors.destructive} />
-          </Pressable>
+          <SwipeActionButton kind="edit" icon="pencil" label={`Edit ${ex.name}`} onPress={() => closeThen(onEdit)} />
+          <SwipeActionButton kind="delete" icon="trash-outline" label={`Delete ${ex.name}`} onPress={() => closeThen(onDelete)} />
         </SwipeActionTray>
       )}
     >
@@ -329,26 +303,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     gap: 8,
     backgroundColor: theme.colors.background,
-  },
-  swipeAction: {
-    width: 36,
-    height: 36,
-    borderRadius: theme.radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  swipeActionEdit: {
-    backgroundColor: "rgba(0,119,188,0.14)",
-    borderColor: "rgba(0,119,188,0.32)",
-  },
-  swipeActionDelete: {
-    backgroundColor: withAlpha(theme.colors.destructive, 0.14),
-    borderColor: withAlpha(theme.colors.destructive, 0.32),
-  },
-  swipeActionPressed: {
-    opacity: 0.6,
-    transform: [{ scale: 0.92 }],
   },
   dot: { width: 12, height: 12, borderRadius: 6 },
   name: { color: theme.colors.foreground, fontSize: theme.fontSize.lg, fontWeight: "600" },

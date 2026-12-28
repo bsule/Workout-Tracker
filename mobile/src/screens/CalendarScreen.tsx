@@ -37,15 +37,9 @@ import { pressedStyle } from "../theme/pressable"
 import { useSettings } from "../settings/SettingsProvider"
 import { theme, line, tint } from "../theme/theme"
 import { useCategoryStyles } from "../categories/CategoryStylesProvider"
-import { todayString } from "../dates"
+import { MONTH_NAMES, todayString, WEEKDAY_LETTERS_MONDAY, WEEKDAY_LETTERS_SUNDAY } from "../dates"
+import { longDate } from "../format"
 import { buildMonthGrid, type MonthCell } from "@lift/core/dates"
-
-const WEEKDAY_LABELS_SUNDAY = ["S", "M", "T", "W", "T", "F", "S"]
-const WEEKDAY_LABELS_MONDAY = ["M", "T", "W", "T", "F", "S", "S"]
-const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-]
 
 /**
  * The pushed CalendarDate route has a native header, which already clears the
@@ -168,7 +162,7 @@ export function CalendarScreen({ navigation, route }: any) {
   })
   const noteQuery = useDayNote(selectedDate, queryOptions)
   const weekdayLabels =
-    firstDayOfWeek === 1 ? WEEKDAY_LABELS_MONDAY : WEEKDAY_LABELS_SUNDAY
+    firstDayOfWeek === 1 ? WEEKDAY_LETTERS_MONDAY : WEEKDAY_LETTERS_SUNDAY
   const selectedWorkout = detailReady ? queryValue(workoutQuery, null) : null
   const selectedGym = selectedWorkout?.gym?.trim() || null
   const selectedNote = queryValue(noteQuery, null) ?? ""
@@ -406,7 +400,7 @@ export function CalendarScreen({ navigation, route }: any) {
         <View style={styles.detail}>
           <View style={styles.detailHeader}>
             <View style={styles.detailTitleCol}>
-              <Text style={styles.detailTitle}>{niceLongDate(selectedDate)}</Text>
+              <Text style={styles.detailTitle}>{longDate(selectedDate)}</Text>
               {selectedGym && (
                 <Text style={styles.detailGym} numberOfLines={1}>
                   📍 {selectedGym}
@@ -541,15 +535,6 @@ const MonthPage = memo(function MonthPage({
     </View>
   )
 })
-
-function niceLongDate(d: string): string {
-  const dt = new Date(d + "T00:00:00")
-  return dt.toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  })
-}
 
 type Cell = MonthCell
 

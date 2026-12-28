@@ -5,16 +5,6 @@ import {
   type TapSet,
 } from "../mobile/src/setLogger/saveQueue"
 
-function deferred<T>() {
-  let resolve!: (v: T) => void
-  let reject!: (e: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
 const tap = (key: number, weight = 100, reps = 5): TapSet => ({
   key,
   weight,
@@ -25,7 +15,7 @@ const tap = (key: number, weight = 100, reps = 5): TapSet => ({
 function harness(resolved: { workoutId: number; weId: number } | null = null) {
   const calls: string[] = []
   const events = { resolved: [] as unknown[], predicted: [] as unknown[], failed: [] as number[] }
-  const firstSave = deferred<{ workout_id: number; we_id: number }>()
+  const firstSave = Promise.withResolvers<{ workout_id: number; we_id: number }>()
   const api: SaveQueueApi = {
     logSet: (date, exerciseId, input) => {
       calls.push(`log_set:${date}:${exerciseId}:${input.created_at}`)

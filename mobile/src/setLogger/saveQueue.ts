@@ -96,18 +96,8 @@ export class SetSaveQueue {
     return this.unwritten
   }
 
-  /** Whether any step is queued or running. */
-  get busy(): boolean {
-    return this.steps > 0
-  }
-
-  private steps = 0
-
   private run(step: () => Promise<void>): Promise<void> {
-    this.steps++
-    const next = this.chain.then(step).finally(() => {
-      this.steps--
-    })
+    const next = this.chain.then(step)
     this.chain = next.catch(() => {})
     return next
   }

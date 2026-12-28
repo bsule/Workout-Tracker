@@ -6,7 +6,8 @@
  */
 
 import { emptySnapshot, type Snapshot, type SetRow } from "@lift/core/store/schema"
-import type { Category, ExerciseKind } from "@lift/core/types"
+import { estimateOneRm } from "@lift/core/store/materialize"
+import type { Category, ExerciseHistoryDay, ExerciseKind, HistorySet } from "@lift/core/types"
 
 export function blankSnapshot(): Snapshot {
   return emptySnapshot("test-device")
@@ -65,5 +66,43 @@ export function set(
     note: fields.note ?? "",
     order: fields.order ?? 0,
     created_at: fields.created_at ?? "2026-01-01T08:00:00.000Z",
+  }
+}
+
+let nextHistoryId = 1
+export function historySet(
+  weight: number | null,
+  reps: number | null,
+  order: number,
+  extra: Partial<HistorySet> = {}
+): HistorySet {
+  return {
+    id: nextHistoryId++,
+    weight,
+    reps,
+    distance_m: null,
+    distance_unit_display: "m",
+    time_seconds: null,
+    is_pr: false,
+    was_pr: false,
+    is_position_pr: false,
+    was_position_pr: false,
+    note: "",
+    order,
+    position: weight == null ? 0 : order + 1,
+    estimated_one_rm: estimateOneRm(weight, reps),
+    ...extra,
+  }
+}
+
+export function historyDay(date: string, sets: [number | null, number | null][]): ExerciseHistoryDay {
+  return { date, note: "", sets: sets.map(([w, r], i) => historySet(w, r, i)) }
+}
+
+/** A repeatable sequence of integers below `max`. */
+export function seededRandom(seed: number) {
+  return (max: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed % max
   }
 }

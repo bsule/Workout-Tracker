@@ -53,3 +53,6 @@ test_dbs/
 
 # Local Expo module Gradle outputs
 /mobile/modules/*/android/build/
+
+# Brainstorming visual companion sessions (.claude/skills/brainstorming)
+/.superpowers/

@@ -1,6 +1,5 @@
 "use client"
 
-import { useSyncExternalStore } from "react"
 import { todayString } from "@lift/core/dates"
 
 /**
@@ -11,8 +10,7 @@ import { todayString } from "@lift/core/dates"
  * does. `/workouts` opens it, and the calendar selects it by default.
  */
 const KEY = "lift.activeDate"
-const EVENT = "lift:active-date"
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 // Stored as "<date>@<day it was set>". A tab left open overnight must not open
 // yesterday's page from the Today link, the way a mobile relaunch starts at
@@ -44,20 +42,9 @@ export function setActiveDate(date: string): void {
     // Private mode or quota: the active date is a convenience, not data.
     return
   }
-  window.dispatchEvent(new Event(EVENT))
 }
 
 /** The stored date, falling back to today. */
 export function activeDateOrToday(): string {
   return getActiveDate() ?? todayString()
-}
-
-function subscribe(cb: () => void): () => void {
-  window.addEventListener(EVENT, cb)
-  return () => window.removeEventListener(EVENT, cb)
-}
-
-/** The active date, or today when none is stored. Null during server render. */
-export function useActiveDate(): string | null {
-  return useSyncExternalStore(subscribe, activeDateOrToday, () => null)
 }

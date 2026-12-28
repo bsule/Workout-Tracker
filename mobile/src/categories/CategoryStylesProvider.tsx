@@ -11,20 +11,22 @@ import {
   type ReactNode,
 } from "react"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { DEFAULT_CATEGORIES } from "@lift/core"
 import type { Category } from "@lift/core"
 import {
   CATEGORY_STYLES_STORAGE_KEY,
   COLOR_PALETTE,
-  customOrderFrom,
+  addCategoryEntry,
   deriveCategoryStyles,
   isDefaultCategory,
   parseCategoryEntriesJson,
+  removeCategoryEntry,
   resetCategoryEntry,
   setCategoryColor,
   setCategoryLabel,
-  slugify,
+  stateFromEntries,
   type CategoryEntries,
+  type CategoryStylesState,
+  type CategoryStylesView,
 } from "@lift/core/categoryStyles"
 
 // The palette, labels, slug rules and entry edits live in
@@ -36,11 +38,7 @@ const STORAGE_KEY = CATEGORY_STYLES_STORAGE_KEY
 
 type Entries = CategoryEntries
 
-interface CategoryStylesValue {
-  categories: Category[]
-  customCategories: Category[]
-  labels: Record<Category, string>
-  colors: Partial<Record<Category, string>>
+interface CategoryStylesValue extends CategoryStylesView {
   setLabel: (category: Category, label: string) => void
   setColor: (category: Category, color: string) => void
   resetCategory: (category: Category) => void
@@ -65,8 +63,8 @@ async function loadEntries(): Promise<Entries | null> {
 }
 
 export function CategoryStylesProvider({ children }: { children: ReactNode }) {
-  const [entries, setEntries] = useState<Entries>({})
-  const [customOrder, setCustomOrder] = useState<string[]>([])
+  const [state, setState] = useState<CategoryStylesState>(() => stateFromEntries({}))
+  const { entries } = state
   const [hydrated, setHydrated] = useState(false)
 
   useEffect(() => {
@@ -76,8 +74,7 @@ export function CategoryStylesProvider({ children }: { children: ReactNode }) {
       // Stay unhydrated after a failed read, so the save effect below cannot
       // write an empty object over what is stored.
       if (cancelled || !loaded) return
-      setEntries(loaded)
-      setCustomOrder(customOrderFrom(loaded))
+      setState(stateFromEntries(loaded))
       setHydrated(true)
     })()
     return () => {
@@ -90,79 +87,53 @@ export function CategoryStylesProvider({ children }: { children: ReactNode }) {
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries)).catch(() => {})
   }, [entries, hydrated])
 
-  const setLabel = useCallback((category: Category, label: string) => {
-    setEntries((prev) => setCategoryLabel(prev, category, label))
+  // An edit that changes nothing keeps the same state, so nothing re-renders.
+  const editEntries = useCallback((edit: (prev: Entries) => Entries) => {
+    setState((prev) => {
+      const next = edit(prev.entries)
+      return next === prev.entries ? prev : { ...prev, entries: next }
+    })
   }, [])
+
+  const setLabel = useCallback((category: Category, label: string) => {
+    editEntries((prev) => setCategoryLabel(prev, category, label))
+  }, [editEntries])
 
   const setColor = useCallback((category: Category, color: string) => {
-    setEntries((prev) => setCategoryColor(prev, category, color))
-  }, [])
+    editEntries((prev) => setCategoryColor(prev, category, color))
+  }, [editEntries])
 
   const resetCategory = useCallback((category: Category) => {
-    if (!isDefaultCategory(category)) return
-    setEntries((prev) => resetCategoryEntry(prev, category))
-  }, [])
+    editEntries((prev) => resetCategoryEntry(prev, category))
+  }, [editEntries])
 
   const addCategory = useCallback(
     (label: string, color: string): Category | null => {
-      const base = slugify(label)
-      if (!base) return null
-      let slug = base
-      let n = 2
-      const taken = new Set<string>([...DEFAULT_CATEGORIES, ...customOrder])
-      while (taken.has(slug)) {
-        const suffix = `-${n}`
-        slug = (base.slice(0, 32 - suffix.length) + suffix).replace(/^-+/, "")
-        n += 1
-        if (n > 50) return null
-      }
-      setEntries((prev) => ({
-        ...prev,
-        [slug]: { custom: true, label: label.trim() || slug, color },
-      }))
-      setCustomOrder((prev) => [...prev, slug])
-      return slug
+      // The slug is returned at once, so it comes from the current state.
+      const added = addCategoryEntry(state, label, color)
+      if (!added) return null
+      setState((prev) => addCategoryEntry(prev, label, color)?.state ?? prev)
+      return added.slug
     },
-    [customOrder]
+    [state]
   )
 
   const removeCategory = useCallback((category: Category) => {
-    if (isDefaultCategory(category)) return
-    setEntries((prev) => {
-      if (!prev[category]) return prev
-      const next = { ...prev }
-      delete next[category]
-      return next
-    })
-    setCustomOrder((prev) => prev.filter((c) => c !== category))
+    setState((prev) => removeCategoryEntry(prev, category))
   }, [])
 
-  const value = useMemo<CategoryStylesValue>(() => {
-    const { categories, customCategories, labels, colors } = deriveCategoryStyles({
-      entries,
-      customOrder,
-    })
-    return {
-      categories,
-      customCategories,
-      labels,
-      colors,
+  const value = useMemo<CategoryStylesValue>(
+    () => ({
+      ...deriveCategoryStyles(state),
       setLabel,
       setColor,
       resetCategory,
       isDefault: (c: Category) => isDefaultCategory(c),
       addCategory,
       removeCategory,
-    }
-  }, [
-    entries,
-    customOrder,
-    setLabel,
-    setColor,
-    resetCategory,
-    addCategory,
-    removeCategory,
-  ])
+    }),
+    [state, setLabel, setColor, resetCategory, addCategory, removeCategory]
+  )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
@@ -178,9 +149,7 @@ export function useCategoryStyles(): CategoryStylesValue {
 }
 
 // Hook resolver for a single category's color. Falls back to the theme's
-// default category palette, then to muted. Use this in render code; the
-// static `categoryColor()` in theme.ts remains for legacy callers but
-// will not see custom-category overrides.
+// default category palette, then to muted.
 import { theme } from "../theme/theme"
 export function useCategoryColor(slug: string): string {
   const { colors } = useCategoryStyles()

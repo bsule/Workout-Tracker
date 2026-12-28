@@ -111,16 +111,10 @@ export function CloudConflictPrompt() {
     setBusy(choice)
     try {
       if (choice === "pull") {
-        if (preview) {
-          // Already downloaded for the comparison; don't fetch it twice.
-          await autoSync.applyRemoteBytes(preview.bytes)
-          setDone({
-            title: "Cloud copy loaded",
-            message: "This device now matches the cloud.",
-          })
-          return
-        }
-        const applied = await autoSync.pullAndReplace()
+        let applied = true
+        // Already downloaded for the comparison; don't fetch it twice.
+        if (preview) await autoSync.applyRemoteBytes(preview.bytes)
+        else applied = await autoSync.pullAndReplace()
         setDone(
           applied
             ? {

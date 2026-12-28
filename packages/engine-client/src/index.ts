@@ -9,7 +9,6 @@ export interface Receipt<T = unknown> {
 export interface EngineTransport {
   query(query: unknown): Promise<QueryReply<unknown>>
   execute(commandId: string, generation: number, command: unknown, now: string, today: string): Promise<Receipt>
-  replaceSnapshot?(snapshot: unknown, generation?: number, revision?: number): Promise<{generation: number; revision: number}>
   close(): Promise<void>
 }
 export type QueryState<T> =
@@ -74,7 +73,7 @@ export function isQueryAffected(query: unknown, command?: unknown, replaced?: bo
 
   switch (op) {
     case 'update_settings':
-      return kind === 'settings' || kind === 'chart' || kind === 'summary'
+      return kind === 'settings'
     case 'set_day_note':
       if (kind === 'day_note') return !q.date || !cmd.date || q.date === cmd.date
       if (kind === 'workout_by_date') return !q.date || !cmd.date || q.date === cmd.date
@@ -89,9 +88,9 @@ export function isQueryAffected(query: unknown, command?: unknown, replaced?: bo
       if (kind === 'exercise') return !q.id || !cmd.id || q.id === cmd.id
       // The calendar shows each day's categories, so an exercise's category
       // or deletion changes it. Planned dates can lose a deleted exercise.
-      return kind === 'exercises' || kind === 'workout' || kind === 'workout_by_date' || kind === 'history' || kind === 'history_all' || kind === 'history_page' || kind === 'chart' || kind === 'summary' || kind === 'counts' || kind === 'calendar' || kind === 'planned_dates' || kind === 'ai_history'
+      return kind === 'exercises' || kind === 'workout' || kind === 'workout_by_date' || kind === 'history' || kind === 'history_all' || kind === 'counts' || kind === 'calendar' || kind === 'planned_dates' || kind === 'ai_history'
     case 'set_exercise_note':
-      return kind === 'workout' || kind === 'workout_by_date' || kind === 'history' || kind === 'history_all' || kind === 'history_page'
+      return kind === 'workout' || kind === 'workout_by_date' || kind === 'history' || kind === 'history_all'
     default:
       // Patching a workout may create a previously unknown gym implicitly.
       if (kind === 'gyms') return op === 'patch_workout' && !!cmd.patch && typeof cmd.patch === 'object' && 'gym' in cmd.patch
@@ -281,20 +280,6 @@ export class EngineClient {
       this.currentGeneration = reply.generation
       this.revision = Math.max(this.revision, reply.revision)
       this.invalidate(replaced, command)
-      return reply
-    })
-    return run
-  }
-  /** Atomically replace the entire snapshot dataset with a new snapshot */
-  replaceSnapshot(snapshot: unknown): Promise<{generation: number; revision: number}> {
-    if (this.closed) return Promise.reject(new Error('Engine session closed.'))
-    if (!this.transport.replaceSnapshot) return Promise.reject(new Error('Transport does not support replaceSnapshot.'))
-    const run = this.enqueue(async () => {
-      const base = this.version
-      const reply = await this.transport.replaceSnapshot!(snapshot, base.generation + 1, 1)
-      this.currentGeneration = reply.generation
-      this.revision = reply.revision
-      this.invalidate(true)
       return reply
     })
     return run

@@ -87,41 +87,11 @@ it('refuses to start a fresh database from a snapshot that has rows', async () =
   await expect(send('s', 'open', { accountKey: account })).rejects.toThrow('verified migration')
 })
 
-it('validates a replacement before writing it and keeps the old data on failure', async () => {
-  const send = runtime()
-  await send('s', 'open', { accountKey: account, emptySnapshot: empty() })
-  await send('s', 'execute', { commandId: 'c1', generation: 1, command: { op: 'set_day_note', date: '2026-01-01', text: 'kept' }, now: 'now', today: 'today' })
-  const before = FakeEngine.created[0]
-  await expect(send('s', 'replace_snapshot', { snapshot: { ...empty(), invalid: true }, generation: 2, revision: 1 })).rejects.toThrow('Invalid snapshot')
-  expect(before.freed).toBe(false)
-  expect((await send('s', 'query', { query: {} })).data.notes).toEqual([{ date: '2026-01-01', text: 'kept' }])
-  const db = await BrowserStorage.open('lift-rust-engine:' + account)
-  expect((await db.load())?.snapshot.day_notes).toEqual([{ date: '2026-01-01', text: 'kept' }])
-  db.close()
-})
 
-it('rejects a stale replacement generation and keeps the id allocator moving forward', async () => {
+it('refuses a command made against an older generation', async () => {
   const send = runtime()
   await send('s', 'open', { accountKey: account, emptySnapshot: empty() })
-  for (let i = 0; i < 9; i++) {
-    await send('s', 'execute', { commandId: 'c' + i, generation: 1, command: { op: 'set_day_note', date: `2026-01-0${i + 1}`, text: 'n' }, now: 'now', today: 'today' })
-  }
-  await expect(send('s', 'replace_snapshot', { snapshot: empty(), generation: 3, revision: 1 })).rejects.toThrow('Stale dataset generation')
-  const small = { ...empty(), gyms: [{ id: 3, name: 'Home' }], day_notes: [{ date: '2026-02-01', text: 'b' }, { date: '2026-02-02', text: 'a' }] }
-  expect(await send('s', 'replace_snapshot', { snapshot: small, generation: 2, revision: 1 })).toEqual({ generation: 2, revision: 1 })
-  expect(FakeEngine.created.at(-1)!.nextId).toBe(10)
-  expect(FakeEngine.created[0].freed).toBe(true)
-  const db = await BrowserStorage.open('lift-rust-engine:' + account)
-  const loaded = await db.load()
-  expect(loaded?.meta).toMatchObject({ generation: 2, revision: 1, next_id: 10 })
-  expect(loaded?.snapshot.day_notes).toEqual(small.day_notes)
-  // Receipts of the replaced generation are dropped with it.
-  expect(await db.receipt(1, 'c0')).toBeUndefined()
-  db.close()
-  const big = { ...empty(), gyms: [{ id: 20, name: 'Gym' }] }
-  await send('s', 'replace_snapshot', { snapshot: big, generation: 3, revision: 1 })
-  expect(FakeEngine.created.at(-1)!.nextId).toBe(21)
-  await expect(send('s', 'execute', { commandId: 'late', generation: 1, command: {}, now: 'now', today: 'today' })).rejects.toThrow('Stale dataset generation')
+  await expect(send('s', 'execute', { commandId: 'late', generation: 0, command: {}, now: 'now', today: 'today' })).rejects.toThrow('Stale dataset generation')
 })
 
 it('computes the next id above every id table', () => {

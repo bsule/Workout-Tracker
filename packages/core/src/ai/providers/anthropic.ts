@@ -47,6 +47,3 @@ export function createAnthropicProvider(opts: AnthropicProviderOptions = {}): AI
     },
   }
 }
-
-/** The provider without the browser header (mobile's requests). */
-export const anthropicProvider: AIProvider = createAnthropicProvider()

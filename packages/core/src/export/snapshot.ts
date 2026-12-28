@@ -244,11 +244,14 @@ export function buildJson(snap: Snapshot, username = ""): string {
   return JSON.stringify(payload, null, 2)
 }
 
-export function timestampedExportName(format: "csv" | "json"): string {
-  const t = new Date()
+export function fileTimestamp(): string {
+  return new Date()
     .toISOString()
     .replace(/[-:.]/g, "")
     .replace("T", "-")
     .slice(0, 15)
-  return `lift-export-${t}.${format}`
+}
+
+export function timestampedExportName(format: "csv" | "json"): string {
+  return `lift-export-${fileTimestamp()}.${format}`
 }

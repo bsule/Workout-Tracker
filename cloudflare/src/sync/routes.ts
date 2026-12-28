@@ -30,18 +30,21 @@ function nextUtcMidnight(): string {
   return d.toISOString()
 }
 
-async function readQuota(db: D1Database, userId: number): Promise<Quota> {
-  const row = await db
-    .prepare("SELECT count FROM sync_quota WHERE user_id = ? AND date = ?")
-    .bind(userId, utcDate())
-    .first<{ count: number }>()
-  const used = row?.count ?? 0
+function toQuota(used: number): Quota {
   return {
     used,
     limit: DAILY_PUSH_LIMIT,
     remaining: Math.max(0, DAILY_PUSH_LIMIT - used),
     resets_at: nextUtcMidnight(),
   }
+}
+
+async function readQuota(db: D1Database, userId: number): Promise<Quota> {
+  const row = await db
+    .prepare("SELECT count FROM sync_quota WHERE user_id = ? AND date = ?")
+    .bind(userId, utcDate())
+    .first<{ count: number }>()
+  return toQuota(row?.count ?? 0)
 }
 
 async function incrementQuota(db: D1Database, userId: number): Promise<Quota> {
@@ -54,13 +57,7 @@ async function incrementQuota(db: D1Database, userId: number): Promise<Quota> {
     )
     .bind(userId, date)
     .first<{ count: number }>()
-  const used = row?.count ?? 1
-  return {
-    used,
-    limit: DAILY_PUSH_LIMIT,
-    remaining: Math.max(0, DAILY_PUSH_LIMIT - used),
-    resets_at: nextUtcMidnight(),
-  }
+  return toQuota(row?.count ?? 1)
 }
 
 sync.get("/quota", async (c) => {

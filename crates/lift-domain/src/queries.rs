@@ -1,5 +1,5 @@
 use crate::{
-    commands::{seed_catalog, seeds},
+    commands::{library, seed_catalog},
     model::*,
     prs::timestamp,
 };
@@ -26,16 +26,6 @@ impl Indexes {
         let mut indexes = Self::default();
         indexes.rebuild(s, true, true, true, true);
         indexes
-    }
-    pub fn update(&mut self, old: &Snapshot, new: &Snapshot) {
-        self.rebuild(
-            new,
-            !old.workouts.shares_storage_with(&new.workouts),
-            !old.exercises.shares_storage_with(&new.exercises),
-            !old.workout_exercises
-                .shares_storage_with(&new.workout_exercises),
-            !old.sets.shares_storage_with(&new.sets),
-        );
     }
     /// Maintains the indexes for a committed change. Appended rows and
     /// in-place edits are applied row by row; a table that lost rows is
@@ -210,31 +200,26 @@ impl Indexes {
             .collect()
     }
     fn exercise_view_ref<'a>(&self, s: &'a Snapshot, id: u64) -> ExerciseView<'a> {
-        if let Some(&i) = self.exercises.get(&id) {
-            let e = &s.exercises[i];
-            return ExerciseView {
+        let row = self
+            .exercises
+            .get(&id)
+            .map(|&i| &s.exercises[i])
+            .or_else(|| seed_catalog().iter().find(|e| e.id == id));
+        match row {
+            Some(e) => ExerciseView {
                 id: e.id,
                 name: std::borrow::Cow::Borrowed(&e.name),
                 category: &e.category,
                 kind: &e.kind,
                 is_custom: e.is_custom,
-            };
-        }
-        if let Some(e) = seed_catalog().iter().find(|e| e.id == id) {
-            return ExerciseView {
-                id: e.id,
-                name: std::borrow::Cow::Borrowed(&e.name),
-                category: &e.category,
-                kind: &e.kind,
-                is_custom: e.is_custom,
-            };
-        }
-        ExerciseView {
-            id,
-            name: std::borrow::Cow::Owned(format!("Unknown exercise (#{id})")),
-            category: "chest",
-            kind: "weight_reps",
-            is_custom: true,
+            },
+            None => ExerciseView {
+                id,
+                name: std::borrow::Cow::Owned(format!("Unknown exercise (#{id})")),
+                category: "chest",
+                kind: "weight_reps",
+                is_custom: true,
+            },
         }
     }
     pub fn workout(&self, s: &Snapshot, w: &WorkoutRow) -> Value {
@@ -345,9 +330,6 @@ impl Indexes {
             }
         }
         json!({"isPr":is_pr,"isPosPr":is_pos_pr,"position":position})
-    }
-    pub fn history(&self, s: &Snapshot, id: u64) -> Vec<Value> {
-        self.history_page(s, id, 0, usize::MAX).1
     }
     /// Select day keys before materializing set DTOs. Paging a long history
     /// must not allocate every historical set merely to return its first page.
@@ -560,12 +542,6 @@ pub enum Query {
         offset: usize,
         limit: usize,
     },
-    HistoryPage {
-        #[cfg_attr(feature = "typescript", ts(type = "number"))]
-        exercise_id: u64,
-        cursor: Option<String>,
-        limit: usize,
-    },
     Calendar {
         month: String,
     },
@@ -586,20 +562,6 @@ pub enum Query {
         #[cfg_attr(feature = "typescript", ts(optional))]
         limit: Option<usize>,
         today: String,
-    },
-    Chart {
-        #[cfg_attr(feature = "typescript", ts(type = "number"))]
-        exercise_id: u64,
-        metric: crate::stats::Metric,
-        set_index: usize,
-        unit: String,
-    },
-    Summary {
-        #[cfg_attr(feature = "typescript", ts(type = "number"))]
-        exercise_id: u64,
-        sort: crate::stats::RepSort,
-        #[cfg_attr(feature = "typescript", ts(type = "number | null"))]
-        set_number: Option<i64>,
     },
     AiHistory {
         from: String,
@@ -644,27 +606,6 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
             let (total, items) = ix.history_page(s, exercise_id, offset, limit.min(100));
             json!({"total":total,"items":items})
         }
-        Query::HistoryPage { .. } => Value::Null, // revision-bound; handled by Engine
-        Query::Chart {
-            exercise_id,
-            metric,
-            set_index,
-            unit,
-        } => crate::stats::chart(
-            &ix.history(s, exercise_id),
-            metric,
-            set_index,
-            if unit == "kg" {
-                crate::units::WeightUnit::Kg
-            } else {
-                crate::units::WeightUnit::Lb
-            },
-        ),
-        Query::Summary {
-            exercise_id,
-            sort,
-            set_number,
-        } => crate::stats::records(&ix.history(s, exercise_id), sort, set_number),
         Query::AiHistory {
             from,
             to,
@@ -679,11 +620,7 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
                 .collect();
             workouts.sort_by(|a, b| b.date.cmp(&a.date));
             let mut days = vec![];
-            let unit = if unit == "kg" {
-                crate::units::WeightUnit::Kg
-            } else {
-                crate::units::WeightUnit::Lb
-            };
+            let unit = crate::units::WeightUnit::from_label(&unit);
             for w in workouts {
                 let mut exercises = vec![];
                 for i in ix.wes.get(&w.id).into_iter().flatten() {
@@ -758,14 +695,7 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
             limit,
             today,
         } => {
-            let mut all = seeds();
-            for row in &s.exercises {
-                if let Some(old) = all.iter_mut().find(|e| e.id == row.id) {
-                    *old = row.clone();
-                } else {
-                    all.push(row.clone());
-                }
-            }
+            let mut all = library(s);
             all.retain(|e| {
                 e.is_deleted != Some(true)
                     && category.as_ref().is_none_or(|c| c == &e.category)

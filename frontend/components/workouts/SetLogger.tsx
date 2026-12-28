@@ -480,55 +480,95 @@ export function SetLogger({
         onSave={persistNote}
       />
 
-      <SetActionsDialog
-        set={actionsSet}
-        title={actionsSet ? plannedSetTitle(actionsSet, unit, isCardio) : ""}
-        onClose={() => setActionsSet(null)}
-        onEdit={(s) => {
-          setActionsSet(null)
-          startEdit(s)
-          // The form can be above the screen on a phone with many sets.
-          requestAnimationFrame(() =>
-            formRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
-          )
-        }}
-        onNote={(s) => {
-          setActionsSet(null)
-          openNote(s)
-        }}
-        onDelete={(s) => {
-          setActionsSet(null)
-          void deleteOne(s)
-        }}
-      />
+      {/* The hover buttons of a logged set as a popup, for touch screens. */}
+      {actionsSet && (
+        <SetDialog
+          title={plannedSetTitle(actionsSet, unit, isCardio)}
+          onClose={() => setActionsSet(null)}
+          actions={[
+            {
+              label: "Edit",
+              icon: Pencil,
+              tone: "neutral",
+              onClick: () => {
+                setActionsSet(null)
+                startEdit(actionsSet)
+                // The form can be above the screen on a phone with many sets.
+                requestAnimationFrame(() =>
+                  formRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+                )
+              },
+            },
+            {
+              label: actionsSet.note ? "Edit note" : "Add note",
+              icon: StickyNote,
+              tone: "neutral",
+              onClick: () => {
+                setActionsSet(null)
+                openNote(actionsSet)
+              },
+            },
+            {
+              label: "Delete",
+              icon: Trash2,
+              tone: "destructive",
+              onClick: () => {
+                setActionsSet(null)
+                void deleteOne(actionsSet)
+              },
+            },
+          ]}
+        />
+      )}
 
-      <PlannedSetDialog
-        set={activePlanned}
-        title={activePlanned ? plannedSetTitle(activePlanned, unit, isCardio) : ""}
-        onClose={() => setActivePlanned(null)}
-        onHit={(s) => {
-          setActivePlanned(null)
-          if (s.weight == null || s.reps == null) {
-            // Nothing to log as it stands, so ask for the numbers.
-            startEdit(s)
-            return
-          }
-          logPlannedSet(s.id, {
-            weight: s.weight,
-            reps: s.reps,
-            created_at: new Date().toISOString(),
-          })
-        }}
-        onNotHit={(s) => {
-          setActivePlanned(null)
-          startEdit(s)
-        }}
-        onDelete={(s) => {
-          setActivePlanned(null)
-          if (editingSetId === s.id) cancelEdit()
-          void api.deleteSet(s.id)
-        }}
-      />
+      {/* Tap-to-act popup for a planned set, mobile's PlannedSetActionsModal.
+          Hit logs it at the target, Not hit loads the target into the form to
+          edit, and Delete removes it without a confirm. */}
+      {activePlanned && (
+        <SetDialog
+          title={plannedSetTitle(activePlanned, unit, isCardio)}
+          onClose={() => setActivePlanned(null)}
+          actions={[
+            {
+              label: "Hit",
+              icon: Check,
+              tone: "success",
+              onClick: () => {
+                setActivePlanned(null)
+                if (activePlanned.weight == null || activePlanned.reps == null) {
+                  // Nothing to log as it stands, so ask for the numbers.
+                  startEdit(activePlanned)
+                  return
+                }
+                logPlannedSet(activePlanned.id, {
+                  weight: activePlanned.weight,
+                  reps: activePlanned.reps,
+                  created_at: new Date().toISOString(),
+                })
+              },
+            },
+            {
+              label: "Not hit",
+              icon: Pencil,
+              tone: "neutral",
+              onClick: () => {
+                setActivePlanned(null)
+                startEdit(activePlanned)
+              },
+            },
+            {
+              label: "Delete",
+              icon: Trash2,
+              tone: "destructive",
+              onClick: () => {
+                setActivePlanned(null)
+                if (editingSetId === activePlanned.id) cancelEdit()
+                void api.deleteSet(activePlanned.id)
+              },
+            },
+          ]}
+        />
+      )}
     </div>
   )
 }
@@ -848,105 +888,47 @@ function SetRow({
   )
 }
 
-/**
- * Tap-to-act popup for a planned set, mobile's PlannedSetActionsModal. Hit
- * logs it at the target, Not hit loads the target into the form to edit, and
- * Delete removes it without a confirm.
- */
-function PlannedSetDialog({
-  set,
-  title,
-  onClose,
-  onHit,
-  onNotHit,
-  onDelete,
-}: {
-  set: WorkoutSet | null
-  title: string
-  onClose: () => void
-  onHit: (s: WorkoutSet) => void
-  onNotHit: (s: WorkoutSet) => void
-  onDelete: (s: WorkoutSet) => void
-}) {
-  if (!set) return null
-  const s = set
-  return (
-    <Modal open={true} onClose={onClose} title={title} className="max-w-xs">
-      <h2 className="text-center text-base font-semibold tabular-nums tracking-tight">
-        {title}
-      </h2>
-      <div className="mt-4 flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => onHit(s)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-secondary/30 bg-secondary/10 py-3 text-sm font-semibold text-secondary transition-colors hover:bg-secondary/20"
-        >
-          <Check className="size-4" />
-          Hit
-        </button>
-        <button
-          type="button"
-          onClick={() => onNotHit(s)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[.03] py-3 text-sm font-semibold text-foreground transition-colors hover:bg-foreground/[.07]"
-        >
-          <Pencil className="size-4" />
-          Not hit
-        </button>
-        <button
-          type="button"
-          onClick={() => onDelete(s)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 py-3 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/20"
-        >
-          <Trash2 className="size-4" />
-          Delete
-        </button>
-      </div>
-    </Modal>
-  )
+const SET_ACTION_TONES = {
+  success: "border-secondary/30 bg-secondary/10 text-secondary hover:bg-secondary/20",
+  neutral: "border-foreground/15 bg-foreground/[.03] text-foreground hover:bg-foreground/[.07]",
+  destructive: "border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20",
 }
 
-/** The hover buttons of a logged set as a popup, for touch screens. */
-function SetActionsDialog({
-  set,
+/** A set's actions as a popup of stacked buttons. */
+function SetDialog({
   title,
   onClose,
-  onEdit,
-  onNote,
-  onDelete,
+  actions,
 }: {
-  set: WorkoutSet | null
   title: string
   onClose: () => void
-  onEdit: (s: WorkoutSet) => void
-  onNote: (s: WorkoutSet) => void
-  onDelete: (s: WorkoutSet) => void
+  actions: {
+    label: string
+    icon: typeof Check
+    tone: keyof typeof SET_ACTION_TONES
+    onClick: () => void
+  }[]
 }) {
-  if (!set) return null
-  const s = set
-  const neutral =
-    "inline-flex items-center justify-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[.03] py-3 text-sm font-semibold text-foreground transition-colors hover:bg-foreground/[.07]"
   return (
     <Modal open={true} onClose={onClose} title={title} className="max-w-xs">
       <h2 className="text-center text-base font-semibold tabular-nums tracking-tight">
         {title}
       </h2>
       <div className="mt-4 flex flex-col gap-2">
-        <button type="button" onClick={() => onEdit(s)} className={neutral}>
-          <Pencil className="size-4" />
-          Edit
-        </button>
-        <button type="button" onClick={() => onNote(s)} className={neutral}>
-          <StickyNote className="size-4" />
-          {s.note ? "Edit note" : "Add note"}
-        </button>
-        <button
-          type="button"
-          onClick={() => onDelete(s)}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 py-3 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/20"
-        >
-          <Trash2 className="size-4" />
-          Delete
-        </button>
+        {actions.map(({ label, icon: Icon, tone, onClick }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={onClick}
+            className={cn(
+              "inline-flex items-center justify-center gap-2 rounded-xl border py-3 text-sm font-semibold transition-colors",
+              SET_ACTION_TONES[tone]
+            )}
+          >
+            <Icon className="size-4" />
+            {label}
+          </button>
+        ))}
       </div>
     </Modal>
   )

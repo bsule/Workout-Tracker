@@ -14,42 +14,26 @@ import type {
 } from "./schema"
 import { SEED_EXERCISES } from "./seed"
 
-export function exerciseFromRow(
-  row: ExerciseRow | undefined,
-  fallbackId: number,
-  _ix: Indexes
-): Exercise {
-  if (row) {
-    return {
-      id: row.id,
-      name: row.name,
-      category: row.category,
-      kind: row.kind,
-      is_custom: row.is_custom,
-    }
-  }
-  const seed = SEED_EXERCISES.find((e) => e.id === fallbackId)
-  if (seed) {
-    return {
-      id: seed.id,
-      name: seed.name,
-      category: seed.category,
-      kind: seed.category === "cardio" ? "distance_time" : "weight_reps",
-      is_custom: false,
-    }
-  }
+export function exerciseFromRow(row: ExerciseRow): Exercise {
   return {
-    id: fallbackId,
-    name: `Unknown exercise (#${fallbackId})`,
-    category: "chest",
-    kind: "weight_reps",
-    is_custom: true,
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    kind: row.kind,
+    is_custom: row.is_custom,
   }
 }
 
 export function exerciseLookup(id: number, ix: Indexes): Exercise {
-  const row = ix.exerciseById.get(id)
-  return exerciseFromRow(row, id, ix)
+  const row = ix.exerciseById.get(id) ?? SEED_EXERCISES.find((e) => e.id === id)
+  if (row) return exerciseFromRow(row)
+  return {
+    id,
+    name: `Unknown exercise (#${id})`,
+    category: "chest",
+    kind: "weight_reps",
+    is_custom: true,
+  }
 }
 
 export function setFromRow(s: SetRow): WorkoutSet {

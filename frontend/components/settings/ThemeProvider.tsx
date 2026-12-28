@@ -9,7 +9,6 @@ const STORAGE_KEY = "lift.theme"
 interface ThemeState {
   theme: Theme
   setTheme: (t: Theme) => void
-  toggle: () => void
 }
 
 const ThemeContext = createContext<ThemeState | null>(null)
@@ -60,12 +59,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new Event(THEME_EVENT))
   }, [])
 
-  const toggle = useCallback(() => {
-    setTheme(readTheme() === "dark" ? "light" : "dark")
-  }, [setTheme])
-
   return (
-    <ThemeContext value={{ theme, setTheme, toggle }}>{children}</ThemeContext>
+    <ThemeContext value={{ theme, setTheme }}>{children}</ThemeContext>
   )
 }
 

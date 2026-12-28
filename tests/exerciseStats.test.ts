@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  CHART_BOTTOM,
+  CHART_TOP,
+  chartGeometry,
   chartPoints,
   dayValueKg,
   fmtMetric,
@@ -15,40 +18,11 @@ import {
 } from "@lift/core/exerciseStats"
 import { estimateOneRm } from "@lift/core/store/materialize"
 import type { ExerciseHistoryDay, HistorySet } from "@lift/core"
+import { historyDay, historySet } from "./helpers/build"
 
 // These derivations were lifted verbatim from mobile's SetLoggerScreen
 // (GraphPanel, SvgLineChart, SummaryPanel). The expectations pin mobile's
 // behavior, which is the reference.
-
-let nextId = 1
-function set(
-  weight: number | null,
-  reps: number | null,
-  order: number,
-  extra: Partial<HistorySet> = {}
-): HistorySet {
-  return {
-    id: nextId++,
-    weight,
-    reps,
-    distance_m: null,
-    distance_unit_display: "m",
-    time_seconds: weight == null ? 60 : null,
-    is_pr: false,
-    was_pr: false,
-    is_position_pr: false,
-    was_position_pr: false,
-    note: "",
-    order,
-    position: weight == null ? 0 : order + 1,
-    estimated_one_rm: estimateOneRm(weight, reps),
-    ...extra,
-  }
-}
-
-function day(date: string, sets: [number | null, number | null][]): ExerciseHistoryDay {
-  return { date, note: "", sets: sets.map(([w, r], i) => set(w, r, i)) }
-}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -59,7 +33,7 @@ afterEach(() => {
 })
 
 describe("dayValueKg", () => {
-  const d = day("2026-09-20", [
+  const d = historyDay("2026-09-20", [
     [100, 5],
     [110, 2],
     [90, 8],
@@ -78,7 +52,7 @@ describe("dayValueKg", () => {
 
   it("returns 0 for a missing set position or a cardio-only day", () => {
     expect(dayValueKg(d, "per_set", 4)).toEqual({ value: 0, reps: 0 })
-    expect(dayValueKg(day("2026-09-20", [[null, null]]), "heaviest", 1)).toEqual({
+    expect(dayValueKg(historyDay("2026-09-20", [[null, null]]), "heaviest", 1)).toEqual({
       value: 0,
       reps: 0,
     })
@@ -88,9 +62,9 @@ describe("dayValueKg", () => {
 describe("chartPoints", () => {
   it("sorts oldest first, drops empty days, and rounds in the display unit", () => {
     const days = [
-      day("2026-09-22", [[100, 5]]),
-      day("2026-09-20", [[null, null]]),
-      day("2026-09-18", [[60, 5]]),
+      historyDay("2026-09-22", [[100, 5]]),
+      historyDay("2026-09-20", [[null, null]]),
+      historyDay("2026-09-18", [[60, 5]]),
     ]
     const kg = chartPoints(days, "heaviest", 1, "kg")
     expect(kg.map((p) => p.date)).toEqual(["2026-09-18", "2026-09-22"])
@@ -120,16 +94,16 @@ describe("graph labels", () => {
 
 describe("yAxisScale", () => {
   it("uses a round step from a quarter of the span", () => {
-    expect(yAxisScale([60, 80])).toMatchObject({ step: 5, yMin: 60, yMax: 80, sections: 4 })
-    expect(yAxisScale([60, 100])).toMatchObject({ step: 10, yMin: 60, yMax: 100 })
-    expect(yAxisScale([100, 190])).toMatchObject({ step: 25, yMin: 100, yMax: 200 })
-    expect(yAxisScale([100, 300])).toMatchObject({ step: 50, yMin: 100, yMax: 300 })
-    expect(yAxisScale([100, 700])).toMatchObject({ step: 200, yMin: 0, yMax: 800 })
+    expect(yAxisScale([60, 80])).toMatchObject({ yMin: 60, yMax: 80, ticks: [80, 75, 70, 65, 60] })
+    expect(yAxisScale([60, 100])).toMatchObject({ yMin: 60, yMax: 100, ticks: [100, 90, 80, 70, 60] })
+    expect(yAxisScale([100, 190])).toMatchObject({ yMin: 100, yMax: 200, ticks: [200, 175, 150, 125, 100] })
+    expect(yAxisScale([100, 300])).toMatchObject({ yMin: 100, yMax: 300, ticks: [300, 250, 200, 150, 100] })
+    expect(yAxisScale([100, 700])).toMatchObject({ yMin: 0, yMax: 800, ticks: [800, 600, 400, 200, 0] })
   })
 
   it("adds a step when every value is equal, and lists ticks top down", () => {
     const s = yAxisScale([100, 100])
-    expect(s).toMatchObject({ step: 5, yMin: 100, yMax: 105, sections: 1 })
+    expect(s).toMatchObject({ yMin: 100, yMax: 105 })
     expect(s.ticks).toEqual([105, 100])
   })
 
@@ -150,7 +124,7 @@ describe("xLabelIndices", () => {
 
 describe("pastDays", () => {
   it("keeps days on or before the current date", () => {
-    const days = [day("2026-09-26", []), day("2026-09-24", []), day("2026-09-20", [])]
+    const days = [historyDay("2026-09-26", []), historyDay("2026-09-24", []), historyDay("2026-09-20", [])]
     expect(pastDays(days, "2026-09-24").map((d) => d.date)).toEqual([
       "2026-09-24",
       "2026-09-20",
@@ -160,9 +134,9 @@ describe("pastDays", () => {
 
 describe("pickLastSession", () => {
   const days = [
-    day("2026-09-26", [[100, 5]]),
-    day("2026-09-24", [[100, 5]]),
-    day("2026-09-20", [[100, 5]]),
+    historyDay("2026-09-26", [[100, 5]]),
+    historyDay("2026-09-24", [[100, 5]]),
+    historyDay("2026-09-20", [[100, 5]]),
   ]
 
   it("skips days after today", () => {
@@ -177,11 +151,11 @@ describe("pickLastSession", () => {
 
 describe("rep records", () => {
   const days = [
-    day("2026-09-22", [
+    historyDay("2026-09-22", [
       [100, 5],
       [105, 3],
     ]),
-    day("2026-09-18", [
+    historyDay("2026-09-18", [
       [102.5, 5],
       [80, 10],
       [null, null],
@@ -220,11 +194,43 @@ describe("rep records", () => {
 
   it("breaks equal-looking weights on reps", () => {
     const tie = weightRepSets([
-      day("2026-09-10", [
+      historyDay("2026-09-10", [
         [100, 3],
         [100.0001, 5],
       ]),
     ])
     expect(repRecordRows(tie, "weight").map((r) => r.reps)).toEqual([5, 3])
+  })
+})
+
+describe("chartGeometry", () => {
+  const scale = { yMin: 0, yMax: 100 }
+  const pts = (...v: number[]) => v.map((value) => ({ value }))
+
+  it("fills the visible width, and grows past it for a long history", () => {
+    expect(chartGeometry(pts(1, 2, 3), scale, 300).contentW).toBe(300)
+    expect(chartGeometry(pts(...Array(20).fill(1)), scale, 300).contentW).toBe(18 + 19 * 58 + 18)
+  })
+
+  it("runs from the left inset to the right one, and centers a single point", () => {
+    const g = chartGeometry(pts(1, 2, 3), scale, 300)
+    expect([0, 1, 2].map(g.xFor)).toEqual([18, 150, 282])
+    expect(chartGeometry(pts(1), scale, 300).xFor(0)).toBe(150)
+  })
+
+  it("maps the scale onto the drawing area and closes the area at its floor", () => {
+    const g = chartGeometry(pts(0, 100), scale, 300)
+    expect(g.yFor(100)).toBe(CHART_TOP)
+    expect(g.yFor(0)).toBe(CHART_BOTTOM)
+    expect(g.linePath).toBe("M 18 196 L 282 12")
+    expect(g.areaPath).toBe("M 18 196 L 18 196 L 282 12 L 282 196 Z")
+  })
+
+  it("picks the nearest point, the first of two equally close", () => {
+    const g = chartGeometry(pts(1, 2, 3), scale, 300)
+    expect(g.nearestIndex(-50)).toBe(0)
+    expect(g.nearestIndex(84)).toBe(0)
+    expect(g.nearestIndex(85)).toBe(1)
+    expect(g.nearestIndex(999)).toBe(2)
   })
 })

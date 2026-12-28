@@ -1,5 +1,5 @@
 import type { Exercise } from "./types"
-import { todayString } from "./dates"
+import { daysBetween, todayString } from "./dates"
 
 /** "12 workouts (3 days ago)" - the second line of an exercise list row. */
 export function formatExerciseSubtitle(ex: Exercise): string {
@@ -39,23 +39,31 @@ export function formatTimestamp(iso: string): string {
 // SetLoggerScreen, RestTicker, ExerciseDetailScreen) and moved here unchanged
 // so the web app reads the same. Dates are local "YYYY-MM-DD" strings.
 
-/** "Today" / "Yesterday" / "Tomorrow" when applicable; otherwise a long
- *  weekday + month/day, e.g. "Monday, May 6". */
-export function labelForDate(d: string): string {
-  const t = todayString()
-  if (d === t) return "Today"
-  const today = new Date(t + "T00:00:00")
-  const target = new Date(d + "T00:00:00")
-  const diffDays = Math.round(
-    (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-  )
-  if (diffDays === -1) return "Yesterday"
-  if (diffDays === 1) return "Tomorrow"
-  return target.toLocaleDateString("en-US", {
+/** "Monday, May 6". */
+export function longDate(d: string): string {
+  return new Date(d + "T00:00:00").toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
   })
+}
+
+/** Clock time of a timestamp, e.g. "5:42 PM". */
+export function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  })
+}
+
+/** "Today" / "Yesterday" / "Tomorrow" when applicable; otherwise longDate. */
+export function labelForDate(d: string): string {
+  const t = todayString()
+  if (d === t) return "Today"
+  const diffDays = daysBetween(t, d)
+  if (diffDays === -1) return "Yesterday"
+  if (diffDays === 1) return "Tomorrow"
+  return longDate(d)
 }
 
 /** The day-note menu item for `date`: "Add a note for today", "Edit
@@ -103,10 +111,7 @@ export function recordDate(d: string): string {
 // sides are floored to local midnight so the answer follows calendar days, not
 // elapsed hours: a session 20 hours ago still reads "Yesterday".
 export function agoLabel(date: string): string {
-  const then = new Date(date + "T00:00:00")
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const days = Math.round((today.getTime() - then.getTime()) / 86400000)
+  const days = daysBetween(date, todayString())
   if (days <= 0) return "Today"
   if (days === 1) return "Yesterday"
   if (days < 7) return `${days} days ago`
@@ -125,9 +130,7 @@ export function agoLabel(date: string): string {
 /** Compact "Today" / "Yesterday" / "3d ago" / "2w ago" / "4mo ago", for the
  *  exercise detail stats row. */
 export function formatRelative(d: string): string {
-  const today = new Date(todayString() + "T00:00:00")
-  const target = new Date(d + "T00:00:00")
-  const diff = Math.round((today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24))
+  const diff = daysBetween(d, todayString())
   if (diff <= 0) return "Today"
   if (diff === 1) return "Yesterday"
   if (diff < 7) return `${diff}d ago`

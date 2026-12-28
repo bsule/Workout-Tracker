@@ -10,6 +10,7 @@ import {
   type SqlJsModule,
 } from "@lift/core/export"
 import type { Snapshot } from "@/lib/store/schema"
+import { downloadBlob } from "@/lib/exports/snapshot"
 
 const SKELETON_URL = "/data/fitnotes_skeleton.fitnotesdb"
 
@@ -32,14 +33,5 @@ export async function downloadFitnotesDb(snap: Snapshot): Promise<void> {
     skeletonBytes,
     SQL: SQL as unknown as SqlJsModule,
   })
-  const blob = new Blob([new Uint8Array(bytes)], { type: "application/zip" })
-  const filename = timestampedFitnotesDbName()
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement("a")
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
+  downloadBlob(new Uint8Array(bytes), timestampedFitnotesDbName(), "application/zip")
 }

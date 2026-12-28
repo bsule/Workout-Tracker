@@ -1,14 +1,13 @@
 "use client"
 
-import Link from "next/link"
-import { use, useEffect, useMemo } from "react"
+import { use, useMemo } from "react"
 import { useRouter } from "next/navigation"
-import { ChevronLeft } from "lucide-react"
 import { useStore, useHydrated } from "@/lib/store"
 import { FullPageLoader } from "@/components/ui/Spinner"
 import { getWorkoutQ } from "@/lib/store/queries"
-import { useAuth } from "@/components/auth/AuthProvider"
-import { ExerciseLoggerView } from "@/components/workouts/ExerciseLoggerView"
+import { queryAt } from "@/lib/store/queryAt"
+import { useRequireUser } from "@/components/auth/AuthProvider"
+import { ExerciseLoggerView, ExerciseNotFound } from "@/components/workouts/ExerciseLoggerView"
 import { useDropEmptyExercise } from "@/components/workouts/useDropEmptyExercise"
 
 export default function ExerciseLoggerPage({
@@ -18,7 +17,7 @@ export default function ExerciseLoggerPage({
 }) {
   const { id, we_id } = use(params)
   const router = useRouter()
-  const { user, loading } = useAuth()
+  const { user, loading } = useRequireUser()
   const hydrated = useHydrated()
   // Subscribe to the snapshot reference so we re-render on any mutation.
   // Materialization is done via useMemo below: calling getWorkoutQ inside
@@ -26,18 +25,13 @@ export default function ExerciseLoggerPage({
   const snapshot = useStore((s) => s.snapshot)
 
   const workout = useMemo(
-    () => (hydrated ? getWorkoutQ(Number(id)) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => (hydrated ? queryAt(snapshot, () => getWorkoutQ(Number(id))) : null),
     [hydrated, id, snapshot],
   )
   const we = useMemo(
     () => workout?.exercises.find((e) => e.id === Number(we_id)) ?? null,
     [workout, we_id],
   )
-
-  useEffect(() => {
-    if (!loading && !user) router.replace("/login")
-  }, [user, loading, router])
 
   useDropEmptyExercise(Number(id), Number(we_id))
 
@@ -46,18 +40,7 @@ export default function ExerciseLoggerPage({
   }
 
   if (!workout || !we) {
-    return (
-      <div className="mx-auto max-w-2xl space-y-3 px-4 py-6 sm:py-10">
-        <Link
-          href={workout ? `/workouts/date/${workout.date}` : "/workouts"}
-          className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-        >
-          <ChevronLeft className="size-4" />
-          Workout
-        </Link>
-        <p className="text-sm text-muted-foreground">Exercise not found.</p>
-      </div>
-    )
+    return <ExerciseNotFound href={workout ? `/workouts/date/${workout.date}` : "/workouts"} />
   }
 
   return (

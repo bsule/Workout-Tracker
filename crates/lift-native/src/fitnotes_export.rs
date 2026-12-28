@@ -1,6 +1,6 @@
 //! Native SQLite/ZIP FitNotes export. Core Data model blobs are retained from
 //! the bundled skeleton. No sql.js, JavaScript ZIP, or base64 conversion.
-use lift_domain::{commands::seeds, model::Snapshot, prs::timestamp_checked, units::weight_key};
+use lift_domain::{commands::library, model::Snapshot, prs::timestamp_checked, units::weight_key};
 use rusqlite::{params_from_iter, types::Value, Connection};
 use std::{
     collections::{HashMap, HashSet},
@@ -128,10 +128,7 @@ fn populate(db: &Connection, s: &Snapshot, now: &str) -> Result<(), String> {
             counters.insert(k, v);
         }
     }
-    let mut exercises: HashMap<_, _> = seeds().into_iter().map(|e| (e.id, e)).collect();
-    for e in &s.exercises {
-        exercises.insert(e.id, e.clone());
-    }
+    let exercises: HashMap<_, _> = library(s).into_iter().map(|e| (e.id, e)).collect();
     let mut by_workout: HashMap<_, Vec<_>> = HashMap::new();
     for we in &s.workout_exercises {
         by_workout.entry(we.workout_id).or_default().push(we);
@@ -275,6 +272,15 @@ fn populate(db: &Connection, s: &Snapshot, now: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const SKELETON: &[u8] = include_bytes!("../../../mobile/assets/fitnotes_skeleton.fitnotesdb");
+    fn fixture() -> (serde_json::Value, Snapshot) {
+        let f: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/engine-parity/fitnotes-export.json"
+        ))
+        .unwrap();
+        let snapshot = serde_json::from_value(f["snapshot"].clone()).unwrap();
+        (f, snapshot)
+    }
     fn open_zip(bytes: &[u8]) -> (tempfile::NamedTempFile, Connection) {
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let mut data = vec![];
@@ -289,14 +295,9 @@ mod tests {
     }
     #[test]
     fn a_malformed_workout_date_exports_as_null_instead_of_failing() {
-        let f: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/engine-parity/fitnotes-export.json"
-        ))
-        .unwrap();
-        let mut snapshot: Snapshot = serde_json::from_value(f["snapshot"].clone()).unwrap();
+        let (f, mut snapshot) = fixture();
         snapshot.workouts[0].date = "garbage".into();
-        let skeleton = include_bytes!("../../../mobile/assets/fitnotes_skeleton.fitnotesdb");
-        let bytes = build(&snapshot, skeleton, f["now"].as_str().unwrap()).unwrap();
+        let bytes = build(&snapshot, SKELETON, f["now"].as_str().unwrap()).unwrap();
         let (_file, db) = open_zip(&bytes);
         let nulls: i64 = db
             .query_row(
@@ -311,11 +312,7 @@ mod tests {
     }
     #[test]
     fn note_only_days_keep_their_comment() {
-        let f: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/engine-parity/fitnotes-export.json"
-        ))
-        .unwrap();
-        let mut snapshot: Snapshot = serde_json::from_value(f["snapshot"].clone()).unwrap();
+        let (f, mut snapshot) = fixture();
         let mut empty = snapshot.workouts[0].clone();
         empty.id = 900_000;
         empty.date = "2020-01-03".into();
@@ -332,8 +329,7 @@ mod tests {
                 text: text.into(),
             });
         }
-        let skeleton = include_bytes!("../../../mobile/assets/fitnotes_skeleton.fitnotesdb");
-        let bytes = build(&snapshot, skeleton, f["now"].as_str().unwrap()).unwrap();
+        let bytes = build(&snapshot, SKELETON, f["now"].as_str().unwrap()).unwrap();
         let (_file, db) = open_zip(&bytes);
         let mut stmt = db
             .prepare(
@@ -364,15 +360,10 @@ mod tests {
     }
     #[test]
     fn matches_existing_export_and_preserves_core_data_blobs() {
-        let f: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/engine-parity/fitnotes-export.json"
-        ))
-        .unwrap();
-        let snapshot: Snapshot = serde_json::from_value(f["snapshot"].clone()).unwrap();
-        let skeleton = include_bytes!("../../../mobile/assets/fitnotes_skeleton.fitnotesdb");
-        let bytes = build(&snapshot, skeleton, f["now"].as_str().unwrap()).unwrap();
+        let (f, snapshot) = fixture();
+        let bytes = build(&snapshot, SKELETON, f["now"].as_str().unwrap()).unwrap();
         let (_file, db) = open_zip(&bytes);
-        let (_sfile, source) = open_zip(skeleton);
+        let (_sfile, source) = open_zip(SKELETON);
         for sql in [
             "SELECT Z_PLIST FROM Z_METADATA",
             "SELECT Z_CONTENT FROM Z_MODELCACHE",

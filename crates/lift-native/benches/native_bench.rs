@@ -12,11 +12,6 @@ mod shared;
 
 const NOW: &str = "2026-11-12T00:00:00.000Z";
 
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(|a, b| a.total_cmp(b));
-    v[v.len() / 2]
-}
-
 fn main() {
     let mut results = Vec::new();
     for count in [1_000, 10_000, 50_000, 100_000] {
@@ -69,25 +64,19 @@ fn main() {
             if sample > 0 {
                 migrate.push(first);
                 open.push(reopen);
-                add.push(median(adds[1..].to_vec()));
+                add.push(shared::median(&adds[1..]));
             }
         }
         println!(
             "{:>7} sets  first open + legacy migration {:>8.2} ms   cold open {:>7.2} ms   addSet incl. SQLite commit {:>6.2} ms",
-            count, median(migrate.clone()), median(open.clone()), median(add.clone())
+            count, shared::median(&migrate), shared::median(&open), shared::median(&add)
         );
         results.push(
             json!({"sets": count, "migrateMs": migrate, "openMs": open, "addSetCommitMs": add}),
         );
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/local");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("rust-native-results.json"),
-        serde_json::to_string_pretty(
-            &json!({"kind": "desktop-diagnostic-native", "results": results}),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    shared::save_results(
+        "rust-native-results.json",
+        &json!({"kind": "desktop-diagnostic-native", "results": results}),
+    );
 }

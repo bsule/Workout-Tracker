@@ -7,6 +7,7 @@ import {
   useHydrated,
   useStore,
 } from "@/lib/store"
+import { queryAt } from "@/lib/store/queryAt"
 import { ExerciseCard } from "@/components/day/ExerciseCard"
 import { PlannedBanner } from "@/components/day/PlannedBanner"
 
@@ -19,8 +20,7 @@ export function DayWorkoutContent({ date }: { date: string }) {
   const hydrated = useHydrated()
   const snapshot = useStore((s) => s.snapshot)
   const workout = useMemo(
-    () => (hydrated ? getWorkoutByDateQ(date) : undefined),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
+    () => (hydrated ? queryAt(snapshot, () => getWorkoutByDateQ(date)) : undefined),
     [hydrated, snapshot, date]
   )
 

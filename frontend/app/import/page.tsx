@@ -1,8 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRef, useState } from "react"
 import {
   ImportNotSavedError,
   importFitnotesCsv,
@@ -14,7 +13,7 @@ import {
   type ImportResult,
 } from "@lift/core/import"
 import { formatTimestamp } from "@lift/core/format"
-import { useAuth } from "@/components/auth/AuthProvider"
+import { useRequireUser } from "@/components/auth/AuthProvider"
 import {
   SettingsCard,
   SettingsHeading,
@@ -41,12 +40,7 @@ type PendingImport =
 
 /** Import / Export, the web copy of mobile's ImportExportScreen. */
 export default function ImportExportPage() {
-  const router = useRouter()
-  const { user, loading } = useAuth()
-
-  useEffect(() => {
-    if (!loading && !user) router.replace("/login")
-  }, [user, loading, router])
+  const { user, loading } = useRequireUser()
 
   if (loading || !user) return <FullPageLoader />
   return <ImportExport username={user.username} />

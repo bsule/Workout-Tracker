@@ -21,6 +21,7 @@ vi.mock("react", async original => ({
   },
 }))
 vi.mock("@/lib/api", () => ({
+  API_BASE: "http://test/api",
   api: { me: h.me, logout: h.logout, login: async () => ({ token: "B", user: { id: 2, username: "b" } }) },
   getToken: () => h.token, getCachedUser: () => h.cached,
   setToken: (token: string | null) => { h.token = token },

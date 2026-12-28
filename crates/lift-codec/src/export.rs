@@ -1,13 +1,10 @@
 //! User JSON export (distinct from the compressed internal sync snapshot).
-use lift_domain::{commands::seeds, model::Snapshot};
+use lift_domain::{commands::library, model::Snapshot};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
 pub fn user_json(s: &Snapshot, username: &str, now: &str) -> Value {
-    let mut exercises: HashMap<_, _> = seeds().into_iter().map(|e| (e.id, e)).collect();
-    for e in &s.exercises {
-        exercises.insert(e.id, e.clone());
-    }
+    let exercises: HashMap<_, _> = library(s).into_iter().map(|e| (e.id, e)).collect();
     let mut wes: HashMap<_, Vec<_>> = HashMap::new();
     for we in &s.workout_exercises {
         wes.entry(we.workout_id).or_default().push(we);

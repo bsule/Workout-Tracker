@@ -4,7 +4,6 @@
  * account's credentials and the device-local sync clock (last synced, and the
  * "cloud is newer" prompt state).
  */
-import Constants from "expo-constants"
 import { EngineSync } from "@lift/engine-client/sync-client"
 import { SnapshotHttp } from "@lift/engine-client/snapshot-http"
 import { EngineSyncService, type SyncConnection } from "@lift/engine-client/auto-sync"
@@ -17,14 +16,11 @@ import {
   markSynced,
 } from "@lift/core/sync/syncClock"
 import { parse } from "@lift/core/store/blob"
+import { API_BASE } from "../auth/api"
 import { mobileSessions } from "../engine/mobileEngine"
 
 export { SyncQuotaError, SyncConflict, type SyncQuota } from "@lift/engine-client/snapshot-http"
 export type { CloudPreview } from "@lift/engine-client/auto-sync"
-
-const API_BASE: string =
-  (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ??
-  "http://localhost:8787/api"
 
 let token: string | null = null
 let bound: { session: AccountEngineSession; token: string; sync: EngineSync } | null = null

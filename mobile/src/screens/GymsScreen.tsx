@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import {
   Alert,
   Animated,
@@ -220,73 +220,13 @@ export function GymsScreen() {
                     )}
                     {isEditing ? (
                       <>
-                        <Pressable
-                          onPress={cancelEdit}
-                          accessibilityRole="button"
-                          accessibilityLabel="Cancel"
-                          hitSlop={8}
-                          style={({ pressed }) => [
-                            styles.iconBtn,
-                            pressed && { opacity: 0.7 },
-                          ]}
-                        >
-                          <Ionicons
-                            name="close"
-                            size={18}
-                            color={theme.colors.muted}
-                          />
-                        </Pressable>
-                        <Pressable
-                          onPress={commitEdit}
-                          accessibilityRole="button"
-                          accessibilityLabel="Save name"
-                          hitSlop={8}
-                          style={({ pressed }) => [
-                            styles.iconBtn,
-                            pressed && { opacity: 0.7 },
-                          ]}
-                        >
-                          <Ionicons
-                            name="checkmark"
-                            size={18}
-                            color={theme.colors.foreground}
-                          />
-                        </Pressable>
+                        <IconButton icon="close" size={18} color={theme.colors.muted} label="Cancel" onPress={cancelEdit} />
+                        <IconButton icon="checkmark" size={18} color={theme.colors.foreground} label="Save name" onPress={commitEdit} />
                       </>
                     ) : (
                       <>
-                        <Pressable
-                          onPress={() => startEdit(g)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Edit ${g.name}`}
-                          hitSlop={8}
-                          style={({ pressed }) => [
-                            styles.iconBtn,
-                            pressed && { opacity: 0.7 },
-                          ]}
-                        >
-                          <Ionicons
-                            name="pencil"
-                            size={16}
-                            color={theme.colors.foreground}
-                          />
-                        </Pressable>
-                        <Pressable
-                          onPress={() => confirmDeleteGym(g)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Delete ${g.name}`}
-                          hitSlop={8}
-                          style={({ pressed }) => [
-                            styles.iconBtn,
-                            pressed && { opacity: 0.7 },
-                          ]}
-                        >
-                          <Ionicons
-                            name="trash-outline"
-                            size={16}
-                            color={theme.colors.destructive}
-                          />
-                        </Pressable>
+                        <IconButton icon="pencil" size={16} color={theme.colors.foreground} label={`Edit ${g.name}`} onPress={() => startEdit(g)} />
+                        <IconButton icon="trash-outline" size={16} color={theme.colors.destructive} label={`Delete ${g.name}`} onPress={() => confirmDeleteGym(g)} />
                       </>
                     )}
                   </View>
@@ -425,6 +365,32 @@ function GymRowTransition({
         {children}
       </Animated.View>
     </Animated.View>
+  )
+}
+
+function IconButton({
+  icon,
+  size,
+  color,
+  label,
+  onPress,
+}: {
+  icon: ComponentProps<typeof Ionicons>["name"]
+  size: number
+  color: string
+  label: string
+  onPress: () => void
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.7 }]}
+    >
+      <Ionicons name={icon} size={size} color={color} />
+    </Pressable>
   )
 }
 

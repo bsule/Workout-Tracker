@@ -38,8 +38,6 @@ const LEGACY_KEY = "category-styles-v1"
 interface CategoryStylesValue {
   /** All categories the user sees, defaults first then custom in insertion order. */
   categories: Category[]
-  /** Custom (user-added) category slugs. */
-  customCategories: Category[]
   labels: Record<Category, string>
   /** Per-category color override; undefined means use the default CSS var. */
   colors: Partial<Record<Category, string>>

@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as M from "@lift/core/store/mutations"
 import { parse, serialize } from "@lift/core/store/blob"
 import { resetStore, currentSnapshot } from "./helpers/store"
 import {
   CUTOFF_DEFAULT_S,
+  checkCutoff,
   clampCutoff,
+  createTimerMarkStore,
   decideOnForeground,
   decideOnSet,
   formatCutoff,
@@ -243,5 +245,34 @@ describe("RestTimerAttributes copies", () => {
       "utf8"
     )
     expect(inTarget).toBe(inModule)
+  })
+})
+
+describe("checkCutoff", () => {
+  it("returns the seconds, or the message for unreadable and out of range text", () => {
+    expect(checkCutoff("6:30")).toEqual({ secs: 390 })
+    expect(checkCutoff("abc")).toEqual({
+      error: "Enter minutes, like 6, or minutes and seconds, like 6:30.",
+    })
+    expect(checkCutoff("99")).toEqual({ error: expect.stringMatching(/^Enter a time from /) })
+  })
+})
+
+describe("createTimerMarkStore", () => {
+  it("tells listeners about a set and a clear, but not a clear of nothing", () => {
+    const store = createTimerMarkStore()
+    const listener = vi.fn()
+    const off = store.subscribe(listener)
+    store.clear()
+    expect(listener).not.toHaveBeenCalled()
+    const mark = { kind: "reset" as const, atMs: 1, date: "2026-09-24" }
+    store.set(mark)
+    expect(store.get()).toBe(mark)
+    store.clear()
+    expect(store.get()).toBeNull()
+    expect(listener).toHaveBeenCalledTimes(2)
+    off()
+    store.set(mark)
+    expect(listener).toHaveBeenCalledTimes(2)
   })
 })

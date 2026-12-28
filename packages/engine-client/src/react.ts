@@ -146,11 +146,6 @@ export function useExerciseQuery(id: number, options?: QueryOptions): QueryState
   return useQuery<Exercise | null>(`exercise:${id}`, query, options)
 }
 
-export function useExerciseHistoryQuery(exerciseId: number, offset = 0, limit = 30, options?: QueryOptions): QueryState<{ total: number; items: ExerciseHistoryDay[] }> {
-  const query = useMemo(() => ({ kind: 'history', exercise_id: exerciseId, offset, limit }), [exerciseId, offset, limit])
-  return useQuery<{ total: number; items: ExerciseHistoryDay[] }>(`history:${exerciseId}:${offset}:${limit}`, query, options)
-}
-
 /** Every history day for an exercise, newest first (History, Graph, Records). */
 export function useFullExerciseHistory(exerciseId: number, options?: QueryOptions): QueryState<{ total: number; items: ExerciseHistoryDay[] }> {
   const query = useMemo(() => ({ kind: 'history_all', exercise_id: exerciseId }), [exerciseId])

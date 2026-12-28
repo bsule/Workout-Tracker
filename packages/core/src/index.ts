@@ -7,13 +7,7 @@ export * from "./store"
 export type { BlobStorage } from "./store/storage/types"
 export {
   setStorageFactory,
-  configure as configureStore,
-  hydrate as hydrateStore,
-  flushNow,
   flushOnHide,
-  runBatched,
-  addFlushListener,
-  removeFlushListener,
 } from "./store/persist"
 export * as sync from "./sync"
 export * as autoSync from "./sync/autoSync"
@@ -33,7 +27,6 @@ export {
   configureSyncClock,
   loadSyncClock,
   getSyncClock,
-  getLastSyncedAt,
   markSynced,
   markCloudNewer,
   markCloudNewerPrompted,

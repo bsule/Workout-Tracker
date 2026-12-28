@@ -390,7 +390,6 @@ pub fn append_fast(snapshot: &mut Snapshot, exercise: u64, pos: usize, look: &Lo
         let mut lose_current = vec![];
         let mut bucket = None;
         let mut groups: Vec<Vec<(usize, f64, f64)>> = vec![];
-        let mut new_group = None;
         for wp in look.wes_of_exercise(snap, exercise) {
             let w = &snap.workout_exercises[wp];
             let wdate = look
@@ -436,12 +435,11 @@ pub fn append_fast(snapshot: &mut Snapshot, exercise: u64, pos: usize, look: &Lo
             }
             group.sort_by_key(|c| (c.3, c.4));
             if w.id == new.workout_exercise_id {
-                new_group = Some(groups.len());
                 bucket = Some(group.len());
             }
             groups.push(group.into_iter().map(|c| (c.0, c.1, c.2)).collect());
         }
-        let (Some(_), Some(p)) = (new_group, bucket) else {
+        let Some(p) = bucket else {
             return false;
         };
         let mut position_beats_new = false;

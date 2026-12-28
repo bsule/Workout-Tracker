@@ -24,7 +24,7 @@ import { DEFAULT_CATEGORIES } from "../types"
 import { defaultKindForCategory } from "../setLogger"
 import { exerciseNameLookup, normalizeExerciseName } from "./exerciseNames"
 import type { ImportMode, ImportResult } from "./fitnotesCsv"
-import { importSession, saveImported, setValueKey } from "./saved"
+import { clearedForReplace, importSession, saveImported, setValueKey } from "./saved"
 
 const VALID_STATUSES: WorkoutStatus[] = ["planned", "active", "done"]
 
@@ -37,7 +37,6 @@ const VALID_KINDS: ExerciseKind[] = [
 
 export interface SnapshotJsonPreview {
   format: "lift-snapshot" | "unknown"
-  version: number
   workoutCount: number
   setCount: number
   customExerciseCount: number
@@ -139,7 +138,6 @@ export function previewSnapshotJson(text: string): SnapshotJsonPreview {
   if (!data) {
     return {
       format: "unknown",
-      version: 0,
       workoutCount: 0,
       setCount: 0,
       customExerciseCount: 0,
@@ -155,7 +153,6 @@ export function previewSnapshotJson(text: string): SnapshotJsonPreview {
   if (!looksLikeSnapshot) {
     return {
       format: "unknown",
-      version: typeof data.version === "number" ? data.version : 0,
       workoutCount: 0,
       setCount: 0,
       customExerciseCount: 0,
@@ -174,7 +171,6 @@ export function previewSnapshotJson(text: string): SnapshotJsonPreview {
 
   return {
     format: "lift-snapshot",
-    version: data.version!,
     workoutCount: (data.workouts ?? []).length,
     setCount,
     customExerciseCount: (data.custom_exercises ?? []).length,
@@ -228,14 +224,7 @@ export async function importSnapshotJson(
     }
     if (mode === "replace") {
       await runBatched(async () => {
-        applyMutation((s: Snapshot) => ({
-          ...s,
-          exercises: [],
-          workouts: [],
-          workout_exercises: [],
-          sets: [],
-          day_notes: [],
-        }))
+        applyMutation(clearedForReplace)
       })
       return saveImported(result, sameStore)
     }
@@ -401,39 +390,20 @@ export async function importSnapshotJson(
     }
     return o
   }
-  const plannedValues = new Map<number, Map<string, number>>()
-  function localPlannedValues(weId: number): Map<string, number> {
-    let m = plannedValues.get(weId)
-    if (!m) {
-      m = new Map()
-      if (mode === "merge") {
-        for (const s of snap.sets) {
-          if (s.workout_exercise_id !== weId || !s.is_planned) continue
-          const k = setValueKey({
-            weight_kg: s.weight,
-            reps: s.reps,
-            distance_m: s.distance_m,
-            time_seconds: s.time_seconds,
-          })
-          m.set(k, (m.get(k) ?? 0) + 1)
-        }
-      }
-      plannedValues.set(weId, m)
-    }
-    return m
-  }
-
   // Per exercise row: whether a file entry already went into it, and
-  // (lazily) the device's own sets on it by value.
+  // (lazily) the device's own sets on it by value, logged and planned apart.
+  // Callers count matches down in the returned map.
   const entriesSeen = new Set<number>()
   const localValues = new Map<number, Map<string, number>>()
-  function localSetValues(weId: number): Map<string, number> {
-    let m = localValues.get(weId)
+  const plannedValues = new Map<number, Map<string, number>>()
+  function valuesOf(weId: number, planned: boolean): Map<string, number> {
+    const cache = planned ? plannedValues : localValues
+    let m = cache.get(weId)
     if (!m) {
       m = new Map()
       if (mode === "merge") {
         for (const s of snap.sets) {
-          if (s.workout_exercise_id !== weId || s.is_planned) continue
+          if (s.workout_exercise_id !== weId || !!s.is_planned !== planned) continue
           const k = setValueKey({
             weight_kg: s.weight,
             reps: s.reps,
@@ -443,7 +413,7 @@ export async function importSnapshotJson(
           m.set(k, (m.get(k) ?? 0) + 1)
         }
       }
-      localValues.set(weId, m)
+      cache.set(weId, m)
     }
     return m
   }
@@ -556,7 +526,7 @@ export async function importSnapshotJson(
       const sets = Array.isArray(we.sets) ? we.sets : []
       // A second session joining this exercise row (another workout that
       // day, in the file or on the device) goes after the sets already there.
-      const appendAfter = !sameSession && (entriesSeen.has(weRow.id) || localSetValues(weRow.id).size > 0)
+      const appendAfter = !sameSession && (entriesSeen.has(weRow.id) || valuesOf(weRow.id, false).size > 0)
       entriesSeen.add(weRow.id)
       for (const s of sets) {
         if (!s) continue
@@ -573,7 +543,7 @@ export async function importSnapshotJson(
           // Skip a set the device already has on this exercise that day (same
           // weight, reps, distance and time), so importing the file again
           // adds nothing; each saved set matches one file set at most.
-          const values = localSetValues(weRow.id)
+          const values = valuesOf(weRow.id, false)
           const key = setValueKey(s)
           const left = values.get(key) ?? 0
           if (left > 0) {
@@ -589,27 +559,7 @@ export async function importSnapshotJson(
         orders.max = Math.max(orders.max, order)
 
         weSetCounts.set(weRow.id, (weSetCounts.get(weRow.id) ?? 0) + 1)
-        newSets.push({
-          id: nextId(),
-          workout_exercise_id: weRow.id,
-          weight: typeof s.weight_kg === "number" ? s.weight_kg : null,
-          reps: typeof s.reps === "number" ? s.reps : null,
-          distance_m: typeof s.distance_m === "number" ? s.distance_m : null,
-          distance_unit_display: (s.distance_unit_display ?? "").toString(),
-          time_seconds:
-            typeof s.time_seconds === "number" ? s.time_seconds : null,
-          is_planned: false,
-          is_pr: !!s.is_pr,
-          was_pr: !!s.was_pr,
-          is_position_pr: false,
-          was_position_pr: false,
-          note: (s.note ?? "").toString(),
-          order,
-          created_at:
-            typeof s.created_at === "string" && s.created_at
-              ? s.created_at
-              : nowIso(),
-        })
+        newSets.push(newSetRow(s, weRow.id, order, false))
         imported++
       }
 
@@ -629,7 +579,7 @@ export async function importSnapshotJson(
           if (orders.device.has(order)) continue
           if (orders.added.has(order)) order = orders.max + 1
         } else {
-          const values = localPlannedValues(weRow.id)
+          const values = valuesOf(weRow.id, true)
           const key = setValueKey(s)
           const left = values.get(key) ?? 0
           if (left > 0) {
@@ -640,44 +590,14 @@ export async function importSnapshotJson(
         }
         orders.added.add(order)
         orders.max = Math.max(orders.max, order)
-        newSets.push({
-          id: nextId(),
-          workout_exercise_id: weRow.id,
-          weight: typeof s.weight_kg === "number" ? s.weight_kg : null,
-          reps: typeof s.reps === "number" ? s.reps : null,
-          distance_m: typeof s.distance_m === "number" ? s.distance_m : null,
-          distance_unit_display: (s.distance_unit_display ?? "").toString(),
-          time_seconds:
-            typeof s.time_seconds === "number" ? s.time_seconds : null,
-          is_planned: true,
-          is_pr: false,
-          was_pr: false,
-          is_position_pr: false,
-          was_position_pr: false,
-          note: (s.note ?? "").toString(),
-          order,
-          created_at:
-            typeof s.created_at === "string" && s.created_at
-              ? s.created_at
-              : nowIso(),
-        })
+        newSets.push(newSetRow(s, weRow.id, order, true))
       }
     }
   }
 
   await runBatched(async () => {
     applyMutation((s: Snapshot) => {
-      const base: Snapshot =
-        mode === "replace"
-          ? {
-              ...s,
-              exercises: [],
-              workouts: [],
-              workout_exercises: [],
-              sets: [],
-              day_notes: [],
-            }
-          : s
+      const base = mode === "replace" ? clearedForReplace(s) : s
       const newDayNotes: DayNoteRow[] = [...notesByDate].map(([date, text]) => ({
         date,
         text,
@@ -708,6 +628,27 @@ export async function importSnapshotJson(
     exercisesCreated: [...exercisesCreated].sort(),
     errors,
   }, sameStore)
+}
+
+/** A set row from a file set. Planned sets carry no record flags. */
+function newSetRow(s: RawJsonSet, weId: number, order: number, planned: boolean): SetRow {
+  return {
+    id: nextId(),
+    workout_exercise_id: weId,
+    weight: typeof s.weight_kg === "number" ? s.weight_kg : null,
+    reps: typeof s.reps === "number" ? s.reps : null,
+    distance_m: typeof s.distance_m === "number" ? s.distance_m : null,
+    distance_unit_display: (s.distance_unit_display ?? "").toString(),
+    time_seconds: typeof s.time_seconds === "number" ? s.time_seconds : null,
+    is_planned: planned,
+    is_pr: !planned && !!s.is_pr,
+    was_pr: !planned && !!s.was_pr,
+    is_position_pr: false,
+    was_position_pr: false,
+    note: (s.note ?? "").toString(),
+    order,
+    created_at: typeof s.created_at === "string" && s.created_at ? s.created_at : nowIso(),
+  }
 }
 
 /** A new exercise row from a file entry, its id floored above the built-in

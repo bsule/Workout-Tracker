@@ -1,4 +1,5 @@
 import { captureStoreSession, flushNow } from "../store/persist"
+import type { Snapshot } from "../store/schema"
 import { weightKey } from "../units"
 import type { ImportResult } from "./fitnotesCsv"
 
@@ -22,6 +23,11 @@ export class ImportNotSavedError extends Error {
     this.result = result
     this.saveError = saveError
   }
+}
+
+/** Replace mode's starting point. Gyms and settings stay on purpose. */
+export function clearedForReplace(s: Snapshot): Snapshot {
+  return { ...s, exercises: [], workouts: [], workout_exercises: [], sets: [], day_notes: [] }
 }
 
 /** Capture before an import applies anything; pass to saveImported. */

@@ -152,7 +152,6 @@ it('localApi delegates to engine or core store depending on active session', asy
   expect(typeof store.localApi.updateSettings).toBe('function')
   expect(typeof store.localApi.createWorkout).toBe('function')
   expect(typeof store.localApi.removeExerciseFromWorkout).toBe('function')
-  expect(typeof store.deleteWorkoutExercise).toBe('function')
   expect(typeof store.deleteSets).toBe('function')
 })
 

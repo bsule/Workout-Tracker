@@ -12,11 +12,11 @@ function dayOf(ms: number): string {
 }
 import { isRestTimerAvailable, restTimerBridge } from "./bridge"
 import {
+  createTimerMarkStore,
   decideOnForeground,
   decideOnSet,
   decideOnSetsChanged,
   restTimerSettings,
-  type TimerMark,
 } from "./plan"
 
 /** The timer this process last showed. Null until the first set or the
@@ -163,7 +163,7 @@ function onWorkoutChange() {
     anchorIso: a.iso,
     workoutSets,
     date: a.workout.date,
-    mark,
+    mark: markStore.get(),
     shownName: a.name,
     now: Date.now(),
     cutoffS,
@@ -215,29 +215,15 @@ async function showFrom(exerciseName: string, atMs: number) {
 
 // The last manual reset or stop, for the in-app ticker (plan.ts tickerAnchor).
 // Held in memory only: a relaunch falls back to the last logged set.
-let mark: TimerMark | null = null
-const markListeners = new Set<() => void>()
-
-function setMark(next: TimerMark | null) {
-  mark = next
-  for (const l of markListeners) l()
-}
+const markStore = createTimerMarkStore()
 
 /** For useSyncExternalStore. */
-export function getMark(): TimerMark | null {
-  return mark
-}
-
-export function subscribeMark(listener: () => void): () => void {
-  markListeners.add(listener)
-  return () => markListeners.delete(listener)
-}
+export const getMark = markStore.get
+export const subscribeMark = markStore.subscribe
 
 /** Forget a manual reset or stop. Call on sign-out, so the signed-out
  *  user's mark cannot hide or move the next account's ticker. */
-export function clearMark() {
-  if (mark) setMark(null)
-}
+export const clearMark = markStore.clear
 
 /** Restart the count from now, in the app and outside it, without logging
  *  a set (a warm-up the user does not want recorded). `date` is the workout
@@ -245,19 +231,15 @@ export function clearMark() {
 export function reset(exerciseName: string, date: string) {
   const now = Date.now()
   follow(null)
-  setMark({ kind: "reset", atMs: now, date })
+  markStore.set({ kind: "reset", atMs: now, date })
   enqueue(() => showFrom(exerciseName, now))
 }
 
 /** End the timer outside the app and hide the in-app ticker on `date`'s
  *  workout until the next saved set. */
 export function stop(date: string) {
-  follow(null)
-  setMark({ kind: "stop", atMs: Date.now(), date })
-  enqueue(async () => {
-    shown = null
-    await restTimerBridge.end()
-  })
+  disable()
+  markStore.set({ kind: "stop", atMs: Date.now(), date })
 }
 
 /** Call on cold start (after hydrate) and on every return to the
@@ -290,7 +272,7 @@ export function reconcile() {
   })
 }
 
-/** Call when the user turns the feature off. */
+/** Call when the user turns the feature off. Also the ending half of stop(). */
 export function disable() {
   follow(null)
   enqueue(async () => {

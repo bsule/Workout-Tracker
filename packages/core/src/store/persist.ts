@@ -42,16 +42,7 @@ let replaceInFlight = 0
 // more: after a failed final save the editor lock is released anyway, and a
 // retry from this tab would land on top of the next owner's data.
 let detached = false
-const flushListeners = new Set<() => void>()
 
-export function addFlushListener(fn: () => void): () => void {
-  flushListeners.add(fn)
-  return () => flushListeners.delete(fn)
-}
-
-export function removeFlushListener(fn: () => void) {
-  flushListeners.delete(fn)
-}
 // 30s: per-mutation appends already crash-log every write immediately, and
 // `flushOnHide` requests a save on app suspend, so the only thing the
 // debounced flush adds is consolidating the crash log into a fresh snapshot
@@ -343,13 +334,6 @@ async function writeUntilCurrent(s: BlobStorage, snapshot: Snapshot, generation:
     }
     clearDirty()
     consecutiveFlushFailures = 0
-    for (const fn of flushListeners) {
-      try {
-        fn()
-      } catch (e) {
-        console.error("flush listener threw", e)
-      }
-    }
     return
   }
 }
@@ -648,13 +632,6 @@ function applyOne(snap: Snapshot, op: OpEnvelope): Snapshot {
       if (!text) return { ...snap, day_notes: without }
       return { ...snap, day_notes: [...without, { date, text }] }
     }
-    case "copy_from":
-    case "recompute_prs":
-      // These operations are best replayed by the snapshot itself; the
-      // snapshot is already consistent because the in-memory store wrote
-      // through. If we lost the snapshot but kept the log, accept some
-      // best-effort behavior here.
-      return snap
     default:
       return snap
   }

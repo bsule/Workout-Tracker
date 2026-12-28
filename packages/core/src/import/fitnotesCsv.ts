@@ -20,11 +20,13 @@ import type {
   WorkoutRow,
 } from "../store/schema"
 import { applyMutation, getState } from "../store/store"
+import { DEFAULT_CATEGORIES } from "../types"
 import type { Category, ExerciseKind } from "../types"
+import { KG_PER_LB } from "../units"
 import { exerciseNameLookup, normalizeExerciseName } from "./exerciseNames"
 import { todayString } from "../dates"
-import { defaultKindForCategory } from "../setLogger"
-import { importSession, saveImported, setValueKey } from "./saved"
+import { defaultKindForCategory, METERS_PER } from "../setLogger"
+import { clearedForReplace, importSession, saveImported, setValueKey } from "./saved"
 
 export type ImportMode = "merge" | "replace"
 
@@ -49,32 +51,11 @@ const KIND_MAP: Record<string, ExerciseKind> = {
   t: "time_only",
 }
 
-const DIST_TO_METERS: Record<string, number> = {
-  mi: 1609.344,
-  km: 1000.0,
-  ft: 0.3048,
-  m: 1.0,
-}
-
-const KG_PER_LB = 0.45359237
 const MAX_REPS = 100
-
-const DEFAULT_CATEGORIES: Category[] = [
-  "abs",
-  "back",
-  "biceps",
-  "cardio",
-  "chest",
-  "legs",
-  "shoulders",
-  "triceps",
-]
 
 export interface FitNotesPreview {
   format: "fitnotes" | "unknown"
   rowCount: number
-  sample: Record<string, string>[]
-  headers: string[]
 }
 
 export interface ImportResult {
@@ -91,8 +72,6 @@ export function previewFitnotesCsv(text: string): FitNotesPreview {
   return {
     format: isFitNotes ? "fitnotes" : "unknown",
     rowCount: rows.length,
-    sample: rows.slice(0, 10),
-    headers,
   }
 }
 
@@ -109,14 +88,7 @@ export async function importFitnotesCsv(
     if (mode === "replace") {
       // Even an empty CSV is a valid replace target: wipe and persist.
       await runBatched(async () => {
-        applyMutation((s: Snapshot) => ({
-          ...s,
-          exercises: [],
-          workouts: [],
-          workout_exercises: [],
-          sets: [],
-          day_notes: [],
-        }))
+        applyMutation(clearedForReplace)
       })
       return saveImported({ imported: 0, exercisesCreated: [], errors: [] }, sameStore)
     }
@@ -226,7 +198,7 @@ export async function importFitnotesCsv(
       let distanceM: number | null = null
       let distanceUnitDisplay = ""
       if (distRaw != null && distRaw > 0) {
-        const mult = DIST_TO_METERS[distUnit]
+        const mult = METERS_PER[distUnit]
         if (mult == null) {
           errors.push({
             row: lineNumber,
@@ -368,17 +340,7 @@ export async function importFitnotesCsv(
   // same as the JSON importer: Replace means the file's data and nothing else.
   await runBatched(async () => {
     applyMutation((s: Snapshot) => {
-      const base: Snapshot =
-        mode === "replace"
-          ? {
-              ...s,
-              exercises: [],
-              workouts: [],
-              workout_exercises: [],
-              sets: [],
-              day_notes: [],
-            }
-          : s
+      const base = mode === "replace" ? clearedForReplace(s) : s
       return {
         ...base,
         exercises: newExercises.length

@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./types": "./src/types/index.ts",
+    "./authApi": "./src/authApi.ts",
     "./units": "./src/units.ts",
     "./oneRepMax": "./src/oneRepMax.ts",
     "./dates": "./src/dates.ts",

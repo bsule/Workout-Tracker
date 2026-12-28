@@ -7,7 +7,6 @@ import WidgetKit
 private let background = Color(red: 0x0a / 255, green: 0x0a / 255, blue: 0x0a / 255)
 private let foreground = Color(red: 0xf5 / 255, green: 0xf5 / 255, blue: 0xf5 / 255)
 private let muted = Color(red: 0x9a / 255, green: 0x9a / 255, blue: 0x9a / 255)
-private let accent = Color(red: 0x3e / 255, green: 0xe6 / 255, blue: 0xc0 / 255)
 
 /// The LIFT mark: the tally strokes from mobile/assets/icon-source.svg,
 /// without the tile. Drawn as a path so it is sharp at island size and

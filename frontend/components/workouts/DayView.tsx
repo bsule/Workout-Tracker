@@ -12,14 +12,13 @@ import {
   getState,
   getWorkoutByDateQ,
   lastSetTimeOf,
-  setDayNote,
   startPlannedWorkout,
   useHydrated,
   useStore,
   workoutDurationSeconds,
 } from "@/lib/store"
 import { addDays, todayString } from "@lift/core/dates"
-import { formatDuration, noteActionLabel } from "@lift/core/format"
+import { formatDuration, formatTime, noteActionLabel } from "@lift/core/format"
 import { isEmptyExercise, isEmptyWorkoutShell } from "@lift/core/workouts"
 import { cn } from "@/lib/utils"
 import { setActiveDate } from "@/lib/activeDate"
@@ -31,21 +30,13 @@ import { ExerciseCard } from "@/components/day/ExerciseCard"
 import { PlannedBanner } from "@/components/day/PlannedBanner"
 import { ignorePageShortcut } from "@/components/day/keyboard"
 import { useConfirm } from "@/components/ui/ConfirmDialog"
-import { NoteSheet } from "@/components/ui/NoteSheet"
+import { useDayNoteSheet } from "@/components/day/useDayNoteSheet"
+import { queryAt } from "@/lib/store/queryAt"
 import type { ActionMenuItem } from "@/components/ui/ActionMenu"
 import { LoadingBlock } from "@/components/ui/Spinner"
 
 interface Props {
   date: string
-}
-
-interface NoteState {
-  /** The date the sheet was opened on: a date change drops it, like mobile. */
-  date: string
-  open: boolean
-  mode: "view" | "edit"
-  draft: string
-  original: string
 }
 
 /**
@@ -63,8 +54,7 @@ export function DayView({ date }: Props) {
   // React's getSnapshot cache check.
   const snapshot = useStore((s) => s.snapshot)
   const rawWorkout = useMemo(
-    () => (hydrated ? getWorkoutByDateQ(date) : undefined),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
+    () => (hydrated ? queryAt(snapshot, () => getWorkoutByDateQ(date)) : undefined),
     [hydrated, date, snapshot]
   )
   // Hide WEs that have no sets and no note yet: they're transient placeholders the
@@ -79,8 +69,7 @@ export function DayView({ date }: Props) {
     return { ...rawWorkout, exercises: visibleExercises }
   }, [rawWorkout])
   const dayNote = useMemo(
-    () => (hydrated ? getDayNoteQ(date) : ""),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
+    () => (hydrated ? queryAt(snapshot, () => getDayNoteQ(date)) : ""),
     [hydrated, date, snapshot]
   )
 
@@ -122,31 +111,7 @@ export function DayView({ date }: Props) {
     [date]
   )
 
-  const [noteState, setNoteState] = useState<NoteState>({
-    date,
-    open: false,
-    mode: "view",
-    draft: "",
-    original: "",
-  })
-  const noteOpen = noteState.open && noteState.date === date
-
-  const openNoteSheet = useCallback(
-    (mode: "view" | "edit") => {
-      const n = getDayNoteQ(date)
-      setNoteState({ date, open: true, mode, draft: n, original: n })
-    },
-    [date]
-  )
-  const closeNoteSheet = useCallback(
-    () => setNoteState((s) => ({ ...s, open: false })),
-    []
-  )
-
-  function saveNote() {
-    const text = noteState.draft.trim()
-    setDayNote(date, text)
-  }
+  const { openNote, noteSheet } = useDayNoteSheet(date)
 
   const deleteThisDaysWorkout = useCallback(async () => {
     const wid = getState().indexes.workoutsByDate.get(date)?.id ?? null
@@ -171,7 +136,7 @@ export function DayView({ date }: Props) {
     const items: ActionMenuItem[] = [
       {
         label: noteActionLabel(date, !!dayNote.trim()),
-        onSelect: () => openNoteSheet("edit"),
+        onSelect: () => openNote("edit"),
       },
       {
         label: "Open calendar",
@@ -186,7 +151,7 @@ export function DayView({ date }: Props) {
       })
     }
     return items
-  }, [rawWorkout, dayNote, date, openNoteSheet, router, deleteThisDaysWorkout])
+  }, [rawWorkout, dayNote, date, openNote, router, deleteThisDaysWorkout])
 
   async function confirmRemoveSelected() {
     if (!workout || selectedIds.length === 0) return
@@ -255,7 +220,7 @@ export function DayView({ date }: Props) {
                 <SummaryCard
                   workout={workout}
                   note={dayNote}
-                  onOpenDayNote={() => openNoteSheet("view")}
+                  onOpenDayNote={() => openNote("view")}
                 />
               )}
               {showBanner && workout && (
@@ -320,18 +285,7 @@ export function DayView({ date }: Props) {
 
       <TodayPill visible={!isToday} onClick={() => changeDate(todayString())} />
 
-      <NoteSheet
-        open={noteOpen}
-        mode={noteState.mode}
-        title="Day notes"
-        placeholder="How did today go?"
-        original={noteState.original}
-        draft={noteState.draft}
-        onChangeDraft={(draft) => setNoteState((s) => ({ ...s, draft }))}
-        onEdit={() => setNoteState((s) => ({ ...s, mode: "edit" }))}
-        onClose={closeNoteSheet}
-        onSave={saveNote}
-      />
+      {noteSheet}
     </div>
   )
 }
@@ -404,13 +358,6 @@ function NoteRow({
       <NotePreview note={note} className="text-xs font-semibold leading-4" />
     </button>
   )
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  })
 }
 
 /** The multi-select toolbar that stands in for the summary card. */

@@ -8,7 +8,6 @@ pub enum Kind {
     Corrupt,
     /// The request was based on an older generation or revision.
     Stale,
-    Closed,
     Other,
 }
 #[derive(Debug, Clone)]
@@ -31,9 +30,6 @@ impl Fail {
     }
     pub fn stale(m: impl Into<String>) -> Self {
         Self::new(Kind::Stale, m)
-    }
-    pub fn closed(m: impl Into<String>) -> Self {
-        Self::new(Kind::Closed, m)
     }
 }
 impl std::fmt::Display for Fail {

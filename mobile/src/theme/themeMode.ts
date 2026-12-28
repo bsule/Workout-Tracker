@@ -51,5 +51,4 @@ export function init(mode: ThemeMode): void {
   // that has already captured it (theme.ts itself) still sees the new
   // values.
   Object.assign(theme.colors, next)
-  Object.assign(theme.colors.cat, next.cat)
 }

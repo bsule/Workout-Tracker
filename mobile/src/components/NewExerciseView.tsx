@@ -2,13 +2,11 @@ import { useRef, useState } from "react"
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native"
-import { Ionicons } from "@expo/vector-icons"
 import type { Exercise } from "@lift/core"
 import { useWorkoutApi } from "@lift/engine-client/react"
 import { exerciseNameFromSearch } from "@lift/core/format"
@@ -18,6 +16,7 @@ import { createExerciseSubmit } from "./newExerciseSubmit"
 import { CategoryChips } from "./CategoryChips"
 import { Input } from "./Input"
 import { theme } from "../theme/theme"
+import { ModalHeader } from "./ModalHeader"
 
 /** The "New Exercise" form inside the exercise picker (screen and sheet). */
 export function NewExerciseView({
@@ -70,13 +69,7 @@ export function NewExerciseView({
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back" style={styles.headerSideBtn}>
-          <Ionicons name="chevron-back" size={26} color={theme.colors.foreground} />
-        </Pressable>
-        <Text style={styles.title}>New Exercise</Text>
-        <View style={styles.headerSideBtn} />
-      </View>
+      <ModalHeader title="New Exercise" leftIcon="chevron-back" leftIconSize={26} leftLabel="Back" onLeft={onBack} />
 
       <ScrollView
         contentContainerStyle={styles.newWrap}
@@ -111,15 +104,6 @@ export function NewExerciseView({
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: theme.spacing[4],
-    paddingVertical: theme.spacing[3],
-  },
-  headerSideBtn: { width: 32, alignItems: "center" },
-  title: { color: theme.colors.foreground, fontSize: theme.fontSize.md, fontWeight: "700" },
   newWrap: {
     padding: theme.spacing[4],
     gap: theme.spacing[5],

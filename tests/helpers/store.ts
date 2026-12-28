@@ -89,10 +89,3 @@ export function installMemoryStorage(): MemoryStorage {
   instances.set("default", def)
   return def
 }
-
-/** Remove any installed storage factory so recordPending becomes a no-op. */
-export function clearStorageFactory(): void {
-  // setStorageFactory(null) isn't allowed by the type, but persist guards on a
-  // null factory internally. We can't un-set it through the public API, so the
-  // suites that need "no storage" simply never install one.
-}

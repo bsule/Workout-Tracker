@@ -72,15 +72,3 @@ export function useActiveDateAndSetter(): ActiveDateValue {
   if (!v) throw new Error("ActiveDateProvider missing")
   return v
 }
-
-/**
- * One-way mirror: keep the context in sync with a screen's local date state
- * (e.g. CalendarScreen's selectedDate). DayScreen now uses the context
- * directly via useActiveDateAndSetter, so it doesn't need this.
- */
-export function useSyncActiveDate(date: string) {
-  const v = useContext(Ctx)
-  useEffect(() => {
-    if (v && date && v.date !== date) v.setDate(date)
-  }, [v, date])
-}

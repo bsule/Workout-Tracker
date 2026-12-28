@@ -96,7 +96,6 @@ describe("pushSnapshot", () => {
     expect(headers.get("if-none-match")).toBe("*")
     expect(headers.get("if-match")).toBeNull()
     expect(calls[0].init.method).toBe("PUT")
-    expect(t.getCachedQuota()).toEqual(QUOTA)
   })
 
   it("uses If-Match with the known etag on a subsequent push", async () => {
@@ -262,7 +261,6 @@ describe("getQuota", () => {
     const { t } = transport()
     const q = await t.getQuota()
     expect(q).toEqual(QUOTA)
-    expect(t.getCachedQuota()).toEqual(QUOTA)
     expect(calls[0].url).toBe("http://localhost:8787/api/sync/quota")
   })
 })

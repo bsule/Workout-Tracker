@@ -16,9 +16,6 @@ export const DEFAULT_CATEGORIES: Category[] = [
   "triceps",
 ]
 
-/** @deprecated Prefer `useCategoryStyles().categories` so custom categories appear. */
-export const CATEGORIES = DEFAULT_CATEGORIES
-
 export type ExerciseKind =
   | "weight_reps"
   | "distance_time"
@@ -76,26 +73,11 @@ export interface Workout {
   notes: string
   exercises: WorkoutExercise[]
   created_at: string
-  /** Server-only flag set on POST /workouts/ when the response reuses an
-   *  already-finished workout for the same date (two-a-day cap). */
-  merged_into_finished?: boolean
 }
 
 export type CalendarMap = Record<string, Category[]>
 
-export interface HistorySet {
-  id: number
-  weight: number | null
-  reps: number | null
-  distance_m: number | null
-  distance_unit_display: string
-  time_seconds: number | null
-  is_pr: boolean
-  was_pr: boolean
-  is_position_pr: boolean
-  was_position_pr: boolean
-  note: string
-  order: number
+export interface HistorySet extends Omit<WorkoutSet, "is_planned" | "created_at"> {
   /** 1-based set position within its own workout_exercise, counting only
    *  non-planned weight x reps sets. This is the same definition prs.ts uses
    *  for is_position_pr, so anything keyed on position agrees with the "{n}PR"

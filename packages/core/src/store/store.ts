@@ -42,19 +42,6 @@ function emit() {
   for (const l of listeners) l()
 }
 
-export function setSnapshot(next: Snapshot, opts: { dirty?: boolean } = {}) {
-  state = {
-    snapshot: next,
-    indexes: buildIndexes(next),
-    hydrated: true,
-    local_dirty_since: opts.dirty
-      ? new Date().toISOString()
-      : state.local_dirty_since,
-  }
-  seedFromSnapshot(next)
-  emit()
-}
-
 // Inside a `batch(fn)` we defer the (relatively expensive) index rebuild
 // and subscriber emit until the batch unwinds — so a sequence of mutations
 // causes one re-render across the app instead of N. Mutations that read
@@ -66,22 +53,13 @@ let batchDepth = 0
 
 export function applyMutation(mutator: (snap: Snapshot) => Snapshot) {
   const next = mutator(state.snapshot)
-  if (batchDepth > 0) {
-    state = {
-      snapshot: next,
-      indexes: state.indexes,
-      hydrated: true,
-      local_dirty_since: new Date().toISOString(),
-    }
-    return
-  }
   state = {
     snapshot: next,
-    indexes: buildIndexes(next),
+    indexes: batchDepth > 0 ? state.indexes : buildIndexes(next),
     hydrated: true,
     local_dirty_since: new Date().toISOString(),
   }
-  emit()
+  if (batchDepth === 0) emit()
 }
 
 export function batchMutations<T>(fn: () => T): T {

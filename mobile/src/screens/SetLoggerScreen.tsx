@@ -6,10 +6,10 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type ReactNode,
 } from "react"
 import {
@@ -22,12 +22,10 @@ import {
   LayoutAnimation,
   type LayoutChangeEvent,
   type ViewStyle,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   type StyleProp,
   type TextStyle,
@@ -38,12 +36,12 @@ import Svg, { Circle, G, Line as SvgLine, Path as SvgPath, Text as SvgText } fro
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable"
-import { SwipeActionTray } from "../components/SwipeActionTray"
+import { SwipeActionButton, SwipeActionTray, swipeActionFills } from "../components/SwipeActionTray"
+import { NumericField } from "../components/NumericField"
+import { SelectionBarContent } from "../components/SelectionBarContent"
 import { SwipeHold } from "../animation/SwipeHold"
 import {
   defaultStep,
-  fromKg,
-  roundForDisplay,
   toKg,
   topRepRecords,
   topRepRecordsByPosition,
@@ -86,7 +84,6 @@ import {
   DUR,
   EASE,
   NOTE_SHIFT_ANIM,
-  SET_ANIM,
   SHIFT_ANIM,
   usePresence,
   useExpandToggle,
@@ -96,7 +93,7 @@ import { sameHistory } from "../store/sameHistory"
 import { useStableValue } from "../hooks/useStableValue"
 import { useHoldFor } from "../hooks/useHoldFor"
 import { PrIcon } from "../components/PrIcon"
-import { SetList as SharedSetList } from "../components/SetList"
+import { SetList as SharedSetList, SetNoteLine } from "../components/SetList"
 import { pressedStyle } from "../theme/pressable"
 import { theme, line, tint, withAlpha } from "../theme/theme"
 import { useSettings, useWeightUnit } from "../settings/SettingsProvider"
@@ -104,13 +101,8 @@ import { agoLabel, niceDate, recordDate, shortDate } from "@lift/core/format"
 import {
   isEmptyExercise,
   isEmptyWorkoutShell,
-  lastWorkoutTopSet as coreLastWorkoutTopSet,
 } from "@lift/core/workouts"
 import {
-  acceptClockText,
-  acceptNumericText,
-  stepNumericValue,
-  formatCardioTime,
   createdAtForRest,
   deleteSetsTitle,
   editedWeight,
@@ -132,6 +124,9 @@ import {
   topRecordsLabel,
   weightFieldValue,
   type PendingSetAdd,
+  seedSetForm,
+  setPrBadge,
+  nextSetPosition,
 } from "@lift/core/setLogger"
 import {
   REP_ROWS_COLLAPSED,
@@ -157,6 +152,10 @@ import {
   weightRepSets,
   xLabelIndices,
   yAxisScale,
+  chartGeometry,
+  CHART_H,
+  CHART_TOP,
+  CHART_BOTTOM,
   type ChartPoint,
   type GraphMetric,
   type RecordSort,
@@ -173,14 +172,6 @@ type PendingAdd = PendingSetAdd & {
   isPosPr: boolean
   position: number
   planned: boolean
-}
-
-// Animate the next layout change — used right before any mutation that adds or
-// removes a set from the list, so the new row eases in and the removed row
-// collapses instead of popping. SET_ANIM, the reason it animates scaleXY rather
-// than opacity, and the Android enable flag all live in ../anim now.
-function animateNext() {
-  LayoutAnimation.configureNext(SET_ANIM)
 }
 
 // How long the form <-> selection-bar collapse runs. See the note at the
@@ -201,9 +192,6 @@ const CARD_GAP = 16
 // (see fieldHeight). It exists so the rest row can never end up invisible if
 // that measurement has not landed yet.
 const FIELD_H_FALLBACK = 70
-
-// How long the exercise-note row takes to appear the first time.
-const EX_NOTE_REVEAL_MS = DUR.noteReveal
 
 // The "Last time" card's collapse. Height is a layout property, so it runs on
 // the JS driver — see the save path, which holds the store mutation back for
@@ -298,14 +286,6 @@ function IndexCol({
       </Animated.Text>
     </View>
   )
-}
-
-// TEMPORARY swipe-freeze diagnostics. Remove after the investigation.
-const SWIPE_DBG = __DEV__
-const dbgT0 = Date.now()
-function dbg(msg: string) {
-  if (!SWIPE_DBG) return
-  console.log(`[swipe-dbg] +${Date.now() - dbgT0}ms ${msg}`)
 }
 
 // A handler with a fixed identity that always calls the latest closure.
@@ -447,32 +427,12 @@ const LogSetPanel = memo(function LogSetPanel({
           { opacity: swapAnim, zIndex: selectionMode ? 2 : 1 },
         ]}
       >
-        <Pressable
-          onPress={onClearSelection}
-          accessibilityRole="button"
-          accessibilityLabel="Cancel selection"
-          hitSlop={12}
-          style={styles.selectionCancelBtn}
-        >
-          <Ionicons name="close" size={22} color={theme.colors.foreground} />
-        </Pressable>
-        <Text style={styles.selectionCount}>{selectedCount} selected</Text>
-        <Pressable
-          onPress={onDeleteSelected}
-          hitSlop={8}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.selectionDeleteBtn,
-            pressed && { opacity: 0.85 },
-          ]}
-        >
-          <Ionicons
-            name="trash-outline"
-            size={16}
-            color={theme.colors.destructive}
-          />
-          <Text style={styles.selectionDeleteText}>Delete</Text>
-        </Pressable>
+        <SelectionBarContent
+          count={selectedCount}
+          actionLabel="Delete"
+          onClear={onClearSelection}
+          onAction={onDeleteSelected}
+        />
       </Animated.View>
 
       <Animated.View
@@ -593,7 +553,6 @@ function SetRowFade({
   const finishExit = useCallback(() => {
     if (exitFinished.current) return
     exitFinished.current = true
-    dbg("row collapse done")
     exitCallback.current?.()
   }, [])
   const opacity = useRef(new Animated.Value(0)).current
@@ -621,7 +580,6 @@ function SetRowFade({
   }, [])
   useEffect(() => {
     if (!leaving || parentHandlesExit || measuredHeight == null) return
-    dbg("row collapse start (JS-driven height)")
     // Own the row's layout instead of relying on configureNext, which can
     // be consumed by another animated card's layout pass.
     const animation = Animated.parallel([
@@ -884,36 +842,26 @@ export function SetLoggerScreen({ route, navigation }: any) {
   const lastSet = sets.length ? sets[sets.length - 1] : null
   const seed = nextPlanned ?? lastSet
 
-  // The prior session's top set from a history this screen (or the exercise
-  // page) already holds, or undefined when none is kept.
-  function cachedTopSet(id: number | null, currentDate: string | null) {
+  // The exercise history this screen (or the exercise page) already holds, or
+  // undefined when none is kept.
+  function cachedHistory(id: number | null) {
     if (id == null) return undefined
     const cached = client.snapshot<{ total: number; items: ExerciseHistoryDay[] }>(
       `history_all:${id}`,
       { kind: "history_all", exercise_id: id }
     )
-    return cached.status === "ready"
-      ? coreLastWorkoutTopSet(cached.value.items, currentDate)
-      : undefined
+    return cached.status === "ready" ? cached.value.items : undefined
   }
-  function formFrom(
-    from: Pick<WorkoutSet, "weight" | "reps"> | null,
-    top: { weight: number; reps: number } | null | undefined
-  ) {
-    const storedWeight = from?.weight ?? top?.weight ?? (isCardio ? 20 : 0)
-    return {
-      weight: isCardio
-        ? storedWeight
-        : roundForDisplay(fromKg(storedWeight, unit), unit),
-      reps: from?.reps ?? top?.reps ?? (isCardio ? 5 : 8),
-    }
+  function formFrom(history: readonly ExerciseHistoryDay[] = []) {
+    const form = seedSetForm({ sets, isPlanned, history, workoutDate: workout?.date ?? null, isCardio })
+    return { weight: weightFieldValue(form.weight, unit, isCardio), reps: form.reps }
   }
 
   // Seed each field independently, as before, and read the prior session at
   // most once when either field needs a fallback.
   const [initialForm] = useState(() => {
     const needsTop = seed?.weight == null || seed?.reps == null
-    return formFrom(seed, needsTop ? cachedTopSet(exerciseId, workout?.date ?? null) : null)
+    return formFrom(needsTop ? cachedHistory(exerciseId) : [])
   })
   const [weight, setWeight] = useState(initialForm.weight)
   const [reps, setReps] = useState(initialForm.reps)
@@ -997,10 +945,8 @@ export function SetLoggerScreen({ route, navigation }: any) {
   useEffect(() => {
     if (prefillDoneRef.current || !formSourceReady || exerciseId == null) return
     prefillDoneRef.current = true
-    const from = seed
-    const date = workout?.date ?? null
-    const apply = (top: { weight: number; reps: number } | null | undefined) => {
-      const next = formFrom(from, top)
+    const apply = (history?: readonly ExerciseHistoryDay[]) => {
+      const next = formFrom(history)
       const current = formRef.current
       const auto = autoFormRef.current
       if (current.weight !== auto.weight || current.reps !== auto.reps) return
@@ -1009,11 +955,11 @@ export function SetLoggerScreen({ route, navigation }: any) {
       setWeight(next.weight)
       setReps(next.reps)
     }
-    if (from?.weight != null && from?.reps != null) {
-      apply(null)
+    if (seed?.weight != null && seed?.reps != null) {
+      apply()
       return
     }
-    const cached = cachedTopSet(exerciseId, date)
+    const cached = cachedHistory(exerciseId)
     if (cached !== undefined) {
       apply(cached)
       return
@@ -1021,7 +967,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
     api
       .exerciseHistoryPage(exerciseId, 0, HISTORY_PAGE_DAYS)
       .then((page) => {
-        if (mountedRef.current) apply(coreLastWorkoutTopSet(page.items, date))
+        if (mountedRef.current) apply(page.items)
       })
       .catch(() => {
         // The prefill is a convenience; the defaults stay.
@@ -1114,26 +1060,6 @@ export function SetLoggerScreen({ route, navigation }: any) {
     swipeHold.activate()
     return () => swipeHold.dispose()
   }, [swipeHold])
-  // TEMPORARY: JS thread stall monitor and per-render timer.
-  const dbgRenderStart = Date.now()
-  useLayoutEffect(() => {
-    const ms = Date.now() - dbgRenderStart
-    if (ms > 8) dbg(`screen render+commit ${ms}ms`)
-  })
-  useEffect(() => {
-    if (!SWIPE_DBG) return
-    let last = Date.now()
-    let raf = 0
-    const tick = () => {
-      const now = Date.now()
-      const gap = now - last
-      if (gap > 40) dbg(`JS stall ${gap}ms`)
-      last = now
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [])
 
   // On leave, if this exercise has no set and no note, drop the
   // empty WE so it doesn't litter the day's view as a ghost "Add first set"
@@ -1264,13 +1190,11 @@ export function SetLoggerScreen({ route, navigation }: any) {
     const ids = [...new Set(requestedIds)].filter((id) => !leavingIdsRef.current.has(id))
     if (ids.length === 0) return
     holdHistory()
-    dbg(`delete tap ids=${ids.join(",")}`)
     if (editingSetId != null && ids.includes(editingSetId)) cancelEdit()
     const remaining = new Set(ids)
     for (const id of ids) {
       deleteCompletions.current.set(id, () => {
         if (!remaining.delete(id) || remaining.size > 0) return
-        if (swipeHold.busy) dbg(`commit held, swipe in flight ids=${ids.join(",")}`)
         swipeHold.run(() => {
           // Prune the ref only. The store emit below re-renders the screen
           // once with the rows gone from `sets`; a setLeavingIds here would
@@ -1283,7 +1207,6 @@ export function SetLoggerScreen({ route, navigation }: any) {
             deleteCompletions.current.delete(deletedId)
           }
           leavingIdsRef.current = next
-          const c0 = Date.now()
           for (const deletedId of ids) sentDeletesRef.current.add(deletedId)
           api.deleteSets(ids).catch((error: unknown) => {
             // The rows come back: they were only collapsed while leaving.
@@ -1297,7 +1220,6 @@ export function SetLoggerScreen({ route, navigation }: any) {
             }
             reportWriteError(error, "Couldn't delete set")
           })
-          dbg(`store commit ${Date.now() - c0}ms ids=${ids.join(",")}`)
         })
       })
     }
@@ -1550,27 +1472,17 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // The filter matches predictPrFlags and prs.ts: planned sets and sets with no
   // weight/reps pair take no position.
   const nextPosition = useMemo(() => {
-    let logged = 0
-    for (const s of sets) {
-      if (s.is_planned || s.weight == null || s.reps == null) continue
-      // A set mid-delete is functionally gone: the row is fading and the
-      // api.deleteSet call is queued behind that fade. Counting it would hold
-      // the card on the old position until the mutation lands 180ms later, so
-      // the card would move *after* the row had vanished, and its height
-      // animation would start on the same frame as the delete's PR recompute
-      // and index rebuild. Dropping it here moves the card with the fade
-      // instead, and leaves the heavy commit a clear thread afterwards.
-      if (leavingIds.has(s.id)) continue
-      logged++
-    }
+    // A set mid-delete is dropped at once, so the card moves with the row's
+    // fade instead of animating on the frame of the delete's recompute.
+    let position = nextSetPosition(sets, leavingIds)
     // `pendingAdds` clears one render after the real rows land. Count only
     // the placeholders whose row has yet to land, so that never double-counts.
-    logged += matchPendingAdds(sets, pendingAdds).waiting.length
+    position += matchPendingAdds(sets, pendingAdds).waiting.length
     // Planned-set path: count each row until `sets` reports it logged.
     for (const id of optimisticPlannedIds) {
-      if (sets.some((s) => s.id === id && s.is_planned)) logged++
+      if (sets.some((s) => s.id === id && s.is_planned)) position++
     }
-    return logged + 1
+    return position
   }, [sets, pendingAdds, optimisticPlannedIds, leavingIds])
 
   // Editing an existing set does not change what comes next, so the card holds
@@ -1700,6 +1612,21 @@ export function SetLoggerScreen({ route, navigation }: any) {
     return Math.max(Date.now(), last + 1)
   }
 
+  /** The row shown on the tap, before the write lands. */
+  function showPlaceholder(weight: number, reps: number, key: number, planned: boolean) {
+    const add: PendingAdd = {
+      weight,
+      reps,
+      key,
+      baseIds: new Set(sets.map((s) => s.id)),
+      isPr: false,
+      isPosPr: false,
+      position: 0,
+      planned,
+    }
+    setPendingAdds((prev) => [...prev, add])
+  }
+
   function save() {
     // The second tap of a double tap on Update: the edit is already saved.
     if (editingSetId == null && Date.now() - editSavedAtRef.current < EDIT_MS + ANIM_SLACK_MS) {
@@ -1771,20 +1698,11 @@ export function SetLoggerScreen({ route, navigation }: any) {
         // fade starts on click instead of after the mutation commits.
         const w = isCardio ? weight : toKg(weight, unit)
         const r = reps
-        const add: PendingAdd = {
-          weight: w,
-          reps: r,
-          key: nextPendingKey(),
-          baseIds: new Set(sets.map((s) => s.id)),
-          isPr: false,
-          isPosPr: false,
-          position: 0,
-          planned: true,
-        }
-        setPendingAdds((prev) => [...prev, add])
+        const key = nextPendingKey()
+        showPlaceholder(w, r, key, true)
         requestAnimationFrame(() => {
           api.addPlannedSet(weId, { weight: w, reps: r }).catch((error: unknown) => {
-            if (mountedRef.current) setPendingAdds((prev) => prev.filter((a) => a.key !== add.key))
+            if (mountedRef.current) setPendingAdds((prev) => prev.filter((a) => a.key !== key))
             reportWriteError(error, "Couldn't save set")
           })
         })
@@ -1833,17 +1751,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
           // anchor), the saved row and the timer outside the app.
           const savedAt = nextPendingKey()
           startRestTimer(savedAt)
-          const add: PendingAdd = {
-            weight: w,
-            reps: r,
-            key: savedAt,
-            baseIds: new Set(sets.map((s) => s.id)),
-            isPr: false,
-            isPosPr: false,
-            position: 0,
-            planned: false,
-          }
-          setPendingAdds((prev) => [...prev, add])
+          showPlaceholder(w, r, savedAt, false)
           const tapped: TapSet = {
             key: savedAt,
             weight: w,
@@ -2117,58 +2025,52 @@ function PlannedSetActionsModal({
       title={title}
       onClose={onClose}
     >
-      <Pressable
+      <PlannedAction
+        label="Hit"
+        icon="checkmark"
+        color={theme.colors.secondary}
+        fill={styles.plannedActionHit}
         onPress={() => set && onHit(set)}
-        style={({ pressed }) => [
-          styles.plannedActionBtn,
-          styles.plannedActionHit,
-          pressed && { opacity: 0.85 },
-        ]}
-      >
-        <Ionicons
-          name="checkmark"
-          size={16}
-          color={theme.colors.secondary}
-        />
-        <Text style={[styles.plannedActionLabel, { color: theme.colors.secondary }]}>
-          Hit
-        </Text>
-      </Pressable>
-      <Pressable
+      />
+      <PlannedAction
+        label="Not hit"
+        icon="create-outline"
+        color={theme.colors.foreground}
+        fill={swipeActionFills.note}
         onPress={() => set && onNotHit(set)}
-        style={({ pressed }) => [
-          styles.plannedActionBtn,
-          styles.plannedActionNotHit,
-          pressed && { opacity: 0.85 },
-        ]}
-      >
-        <Ionicons
-          name="create-outline"
-          size={16}
-          color={theme.colors.foreground}
-        />
-        <Text style={[styles.plannedActionLabel, { color: theme.colors.foreground }]}>
-          Not hit
-        </Text>
-      </Pressable>
-      <Pressable
+      />
+      <PlannedAction
+        label="Delete"
+        icon="trash-outline"
+        color={theme.colors.destructive}
+        fill={swipeActionFills.delete}
         onPress={() => set && onDelete(set)}
-        style={({ pressed }) => [
-          styles.plannedActionBtn,
-          styles.plannedActionDelete,
-          pressed && { opacity: 0.85 },
-        ]}
-      >
-        <Ionicons
-          name="trash-outline"
-          size={16}
-          color={theme.colors.destructive}
-        />
-        <Text style={[styles.plannedActionLabel, { color: theme.colors.destructive }]}>
-          Delete
-        </Text>
-      </Pressable>
+      />
     </PopupModal>
+  )
+}
+
+function PlannedAction({
+  label,
+  icon,
+  color,
+  fill,
+  onPress,
+}: {
+  label: string
+  icon: ComponentProps<typeof Ionicons>["name"]
+  color: string
+  fill: StyleProp<ViewStyle>
+  onPress: () => void
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.plannedActionBtn, fill, pressed && { opacity: 0.85 }]}
+    >
+      <Ionicons name={icon} size={16} color={color} />
+      <Text style={[styles.plannedActionLabel, { color }]}>{label}</Text>
+    </Pressable>
   )
 }
 
@@ -2813,8 +2715,8 @@ const LastTimePanel = memo(function LastTimePanel({
               <Animated.View
                 pointerEvents="none"
                 style={[
-                  styles.posRowsLayer,
-                  { opacity: Animated.subtract(1, swap) },
+                  styles.lastTimeLayer,
+                  { opacity: swapOff },
                 ]}
               >
                 <PositionRows
@@ -2825,7 +2727,7 @@ const LastTimePanel = memo(function LastTimePanel({
                 />
               </Animated.View>
             )}
-            <Animated.View style={[styles.posRowsLayer, { opacity: swap }]}>
+            <Animated.View style={[styles.lastTimeLayer, { opacity: swap }]}>
               <PositionRows
                 records={byPosition.get(displayPos) ?? []}
                 position={displayPos}
@@ -2952,42 +2854,7 @@ const HistoryItemSeparator = () => (
 )
 
 /**
- * Used by ExerciseDetailScreen, where this component sits *inside* a parent
- * ScrollView and virtualization isn't practical. SetLoggerScreen renders
- * `PastHistoryList` directly instead so the FlatList can be the scroll host.
- */
-export function PastHistory({
-  days,
-  currentDate,
-  isCardio = false,
-  onPressDate,
-}: {
-  days: ExerciseHistoryDay[]
-  currentDate: string
-  /** Cardio stores minutes in `weight` and a level in `reps`, unconverted. */
-  isCardio?: boolean
-  onPressDate?: (date: string) => void
-}) {
-  const past = useMemo(() => pastDays(days, currentDate), [days, currentDate])
-  if (past.length === 0) {
-    return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>No past workouts for this exercise yet.</Text>
-      </View>
-    )
-  }
-  return (
-    <View style={{ gap: theme.spacing[3] }}>
-      <Text style={styles.section}>Past sessions</Text>
-      {past.map((day) => (
-        <HistoryDayCard key={day.date} day={day} isCardio={isCardio} onPressDate={onPressDate} />
-      ))}
-    </View>
-  )
-}
-
-/**
- * Virtualized variant of PastHistory. Acts as its own scroll host (FlatList)
+ * The past days, virtualized. Acts as its own scroll host (FlatList)
  * so off-screen day cards stay unmounted — keeps scrolling responsive on
  * exercises with hundreds of past sessions.
  */
@@ -3074,66 +2941,14 @@ export function GraphPanel({
   // The value and unit label for any number on the card: a weight in the
   // user's unit, a cardio clock with no unit, or a level.
   const show = (v: number | undefined) => graphValueParts(v, metric, unit)
-  const empty = show(undefined)
-
-  if (points.length === 0) {
-    const emptyMessage = graphEmptyMessage(metric, setIndex)
-    return (
-      <View style={styles.graphWrap}>
-        <View style={styles.chartCard}>
-          <View style={styles.chartHeader}>
-            <View>
-              <Text style={styles.chartEyebrow}>{headerLabel}</Text>
-              <View style={styles.chartValueRow}>
-                <Text style={styles.chartValue}>-</Text>
-                {!!empty.unit && <Text style={styles.chartUnit}>{empty.unit}</Text>}
-              </View>
-            </View>
-            <Text style={styles.chartCount}>0 workouts</Text>
-          </View>
-
-          <View style={styles.chartLegendRow}>
-            <View style={styles.chartLegendItem}>
-              <View style={[styles.statDot, { backgroundColor: theme.colors.primary }]} />
-              <Text style={styles.chartLegendText}>{metricLabel}</Text>
-            </View>
-            <Text style={styles.chartLegendText}>-</Text>
-          </View>
-
-          <View style={styles.chartEmpty}>
-            <Text style={styles.emptyText}>{emptyMessage}</Text>
-          </View>
-
-          <View style={styles.chartStats}>
-            <Stat label="Peak" value="-" unit={empty.unit} accent="green" />
-            <Stat label="Average" value="-" unit={empty.unit} accent="muted" />
-            <Stat label="Latest" value="-" unit={empty.unit} accent="primary" />
-          </View>
-        </View>
-
-        <View style={styles.metricPanel}>
-          <Text style={styles.metricPanelLabel}>Metric</Text>
-          <Segmented options={metricOptions} value={metric} onChange={setMetric} />
-          {metric === "per_set" && (
-            <Segmented
-              options={SET_INDEX_OPTIONS}
-              value={setIndex}
-              onChange={setSetIndex}
-              style={{ marginTop: 8 }}
-            />
-          )}
-        </View>
-      </View>
-    )
-  }
 
   const values = points.map((p) => p.value)
-  const latest = points[points.length - 1]
-  const first = points[0]
-  const peak = Math.max(...values)
-  const avg = values.reduce((sum, v) => sum + v, 0) / values.length
-  const delta = latest.value - first.value
-  const latestShown = show(latest.value)
+  // All undefined with no points; show() then gives "-".
+  const latest = points.at(-1)
+  const peak = latest ? Math.max(...values) : undefined
+  const avg = latest ? values.reduce((sum, v) => sum + v, 0) / values.length : undefined
+  const delta = latest ? latest.value - points[0].value : 0
+  const latestShown = show(latest?.value)
   const peakShown = show(peak)
   const avgShown = show(avg)
 
@@ -3172,18 +2987,24 @@ export function GraphPanel({
             <View style={[styles.statDot, { backgroundColor: theme.colors.primary }]} />
             <Text style={styles.chartLegendText}>{metricLabel}</Text>
           </View>
-          <Text style={styles.chartLegendText}>{niceDate(latest.date)}</Text>
+          <Text style={styles.chartLegendText}>{latest ? niceDate(latest.date) : "-"}</Text>
         </View>
 
-        <SvgLineChart
-          // The count too: a point that lands after the graph opened should be
-          // the one marked and scrolled to.
-          key={`${metric}-${setIndex}-${points.length}`}
-          points={points}
-          unit={unit}
-          metric={metric}
-          peak={peak}
-        />
+        {points.length === 0 ? (
+          <View style={styles.chartEmpty}>
+            <Text style={styles.emptyText}>{graphEmptyMessage(metric, setIndex)}</Text>
+          </View>
+        ) : (
+          <SvgLineChart
+            // The count too: a point that lands after the graph opened should be
+            // the one marked and scrolled to.
+            key={`${metric}-${setIndex}-${points.length}`}
+            points={points}
+            unit={unit}
+            metric={metric}
+            peak={peak!}
+          />
+        )}
 
         <View style={styles.chartStats}>
           <Stat label="Peak" value={peakShown.value} unit={peakShown.unit} accent="green" />
@@ -3208,14 +3029,6 @@ export function GraphPanel({
   )
 }
 
-// The chart's fixed geometry.
-const POINT_SPACING = 58
-const INITIAL = 18
-const END = 18
-const CANVAS_H = 220
-const TOP_PAD = 12
-const BOT_PAD = 24
-const DRAW_H = CANVAS_H - TOP_PAD - BOT_PAD
 /** Radius of the dot that marks the picked point. */
 const ACTIVE_R = 6.5
 
@@ -3233,38 +3046,20 @@ function SvgLineChart({
   const screenWidth = Dimensions.get("window").width
   // Everything drawn from the data alone. Dragging only moves the marker, so
   // none of this may be rebuilt then: a long history is hundreds of points.
-  const { axisW, visibleW, contentW, xFor, yFor, axis, canvas } = useMemo(() => {
+  const { axisW, visibleW, contentW, xFor, yFor, nearestIndex, axis, canvas } = useMemo(() => {
     // Round step, floored yMin, and the ticks: @lift/core/exerciseStats.
-    const { yMin, yMax, ticks: yTickValues } = yAxisScale(points.map((p) => p.value))
+    const scale = yAxisScale(points.map((p) => p.value))
+    const yTickValues = scale.ticks
     const tickTexts = yTickValues.map((v) => graphValueParts(v, metric, unit).value)
     // 42 fits every weight tick. A cardio clock past an hour ("1:15:00") needs
     // more, about 6 points a character at this size.
     const axisW = Math.max(42, ...tickTexts.map((t) => t.length * 6 + 8))
 
     const visibleW = screenWidth - theme.spacing[4] * 4 - axisW
-    const naturalW = INITIAL + Math.max(0, points.length - 1) * POINT_SPACING + END
-    const contentW = Math.max(visibleW, naturalW)
-
-    const xFor = (i: number) => {
-      if (points.length === 1) return contentW / 2
-      return INITIAL + (i * (contentW - INITIAL - END)) / (points.length - 1)
-    }
-    const yFor = (v: number) =>
-      TOP_PAD + (1 - (v - yMin) / (yMax - yMin)) * DRAW_H
-
-    let linePath = ""
-    let areaPath = ""
-    points.forEach((p, i) => {
-      const x = xFor(i)
-      const y = yFor(p.value)
-      linePath += i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`
-      if (i === 0) areaPath += `M ${x} ${TOP_PAD + DRAW_H} L ${x} ${y}`
-      else areaPath += ` L ${x} ${y}`
-      if (i === points.length - 1) areaPath += ` L ${x} ${TOP_PAD + DRAW_H} Z`
-    })
+    const { contentW, xFor, yFor, linePath, areaPath, nearestIndex } = chartGeometry(points, scale, visibleW)
 
     const axis = (
-      <Svg width={axisW} height={CANVAS_H}>
+      <Svg width={axisW} height={CHART_H}>
         {yTickValues.map((v, i) => (
           <SvgText
             key={i}
@@ -3281,7 +3076,7 @@ function SvgLineChart({
       </Svg>
     )
     const canvas = (
-      <Svg width={contentW} height={CANVAS_H}>
+      <Svg width={contentW} height={CHART_H}>
         <G>
           {yTickValues.map((v, i) => (
             <SvgLine
@@ -3330,7 +3125,7 @@ function SvgLineChart({
           <SvgText
             key={`xl-${i}`}
             x={xFor(i)}
-            y={CANVAS_H - 6}
+            y={CHART_H - 6}
             fontSize={10}
             fontWeight="600"
             textAnchor="middle"
@@ -3341,7 +3136,7 @@ function SvgLineChart({
         ))}
       </Svg>
     )
-    return { axisW, visibleW, contentW, xFor, yFor, axis, canvas }
+    return { axisW, visibleW, contentW, xFor, yFor, nearestIndex, axis, canvas }
   }, [points, metric, unit, peak, screenWidth])
 
   const [activeIdx, setActiveIdx] = useState<number | null>(
@@ -3362,7 +3157,7 @@ function SvgLineChart({
 
   return (
     <View style={{ flexDirection: "row" }}>
-      <View style={{ width: axisW, height: CANVAS_H }}>
+      <View style={{ width: axisW, height: CHART_H }}>
         {axis}
       </View>
 
@@ -3388,22 +3183,13 @@ function SvgLineChart({
         onScroll={(e) => {
           if (!userDraggingRef.current) return
           const offsetX = e.nativeEvent.contentOffset.x
-          const centerX = offsetX + visibleW / 2
-          let closest = 0
-          let minDist = Infinity
-          for (let i = 0; i < points.length; i++) {
-            const d = Math.abs(xFor(i) - centerX)
-            if (d < minDist) {
-              minDist = d
-              closest = i
-            }
-          }
+          const closest = nearestIndex(offsetX + visibleW / 2)
           if (closest !== activeIdx) setActiveIdx(closest)
         }}
       >
         <Pressable
           onPress={() => setActiveIdx(null)}
-          style={{ width: contentW, height: CANVAS_H }}
+          style={{ width: contentW, height: CHART_H }}
         >
           {canvas}
 
@@ -4015,94 +3801,6 @@ function CalendarButton({
   )
 }
 
-function NumericField({
-  label,
-  unit,
-  value,
-  step,
-  min,
-  onChange,
-  allowDecimal = false,
-  clock = false,
-}: {
-  label: string
-  unit?: string
-  value: number
-  step: number
-  min: number
-  onChange: (v: number) => void
-  allowDecimal?: boolean
-  /** Cardio time: shows and takes minutes as a clock ("32:00", "32:18"). */
-  clock?: boolean
-}) {
-  const accept = (t: string) => (clock ? acceptClockText(t) : acceptNumericText(t, allowDecimal))
-  const show = (v: number) => (clock ? formatCardioTime(v) : String(v))
-  const stepBy = (delta: number) =>
-    onChange(clock ? Math.max(min, value + delta) : stepNumericValue(value, delta, min))
-  // Local text state so intermediate input like "1." doesn't get clobbered
-  // by a re-render (which would format value back to "1" and drop the dot).
-  // We only resync from `value` when it differs from what the current text
-  // parses to — that's the "external change" path (+/-, edit-mode load).
-  const [text, setText] = useState<string>(() => show(value))
-  // A refused edit changes no state, so this forces the render that puts the
-  // native text back to `text`.
-  const [, refuse] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => {
-    const parsed = accept(text)?.value
-    if (parsed !== value) {
-      setText(show(value))
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value])
-  return (
-    <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
-        <Text style={styles.fieldLabel}>{label}</Text>
-        {unit && <Text style={styles.fieldUnit}>{unit}</Text>}
-      </View>
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Pressable
-          onPress={() => stepBy(-step)}
-          accessibilityRole="button"
-          accessibilityLabel={`Decrease ${label}`}
-          style={({ pressed }) => [styles.stepBtn, pressedStyle(pressed)]}
-        >
-          <Text style={styles.stepBtnText}>−</Text>
-        </Pressable>
-        <TextInput
-          value={text}
-          onChangeText={(t) => {
-            // Text that is not a number ("1.2.3") is refused, so what the
-            // field shows is always what Save stores.
-            const next = accept(t)
-            if (!next) {
-              refuse()
-              return
-            }
-            setText(next.text)
-            onChange(next.value)
-          }}
-          // A cardio time uses the decimal pad too: its "." key types the ":"
-          // (acceptClockText). A text keyboard with a real ":" key switched
-          // layouts and autocorrected, so digits typed after ":" were lost.
-          keyboardType={allowDecimal || clock ? "decimal-pad" : "number-pad"}
-          selectTextOnFocus
-          accessibilityLabel={label}
-          style={styles.numericInput}
-        />
-        <Pressable
-          onPress={() => stepBy(step)}
-          accessibilityRole="button"
-          accessibilityLabel={`Increase ${label}`}
-          style={({ pressed }) => [styles.stepBtn, pressedStyle(pressed)]}
-        >
-          <Text style={styles.stepBtnText}>+</Text>
-        </Pressable>
-      </View>
-    </View>
-  )
-}
-
 // Removing the final rows replaces the whole list, including its border and
 // timer. Measure both states so the replacement never passes through zero.
 function SetListEmptyTransition({
@@ -4365,10 +4063,7 @@ const SetRow = memo(function SetRow({
   )
 
   const isPr = !!s.is_pr
-  const wasPr = !s.is_pr && !!s.was_pr
-  const isPosPr = !s.is_pr && !s.was_pr && !!s.is_position_pr
-  const wasPosPr =
-    !s.is_pr && !s.was_pr && !s.is_position_pr && !!s.was_position_pr
+  const badge = setPrBadge(s, showPositionPrs)
   const value = setValueText(s, unit, isCardio)
 
   const body = (
@@ -4418,11 +4113,7 @@ const SetRow = memo(function SetRow({
     >
       <View style={styles.setRowContent}>
         <View style={{ width: 28, alignItems: "flex-start" }}>
-          {!s.is_planned && (isPr || wasPr) ? (
-            <PrIcon historical={wasPr} />
-          ) : !s.is_planned && showPositionPrs && (isPosPr || wasPosPr) ? (
-            <PrIcon variant="position" position={position} historical={wasPosPr} />
-          ) : null}
+          {badge && <PrIcon variant={badge.kind} position={position} historical={badge.historical} />}
         </View>
         <IndexCol
           display={isSelected ? "✓" : index + 1}
@@ -4453,14 +4144,7 @@ const SetRow = memo(function SetRow({
 
       {!s.is_planned && (
         <NoteReveal note={s.note}>
-          <View style={styles.setNoteLine}>
-            <Ionicons
-              name="document-text-outline"
-              size={11}
-              color={theme.colors.muted}
-            />
-            <Text style={styles.setNoteText}>{s.note}</Text>
-          </View>
+          <SetNoteLine note={s.note} />
         </NoteReveal>
       )}
 
@@ -4513,7 +4197,6 @@ const SetRow = memo(function SetRow({
         containerStyle={styles.setSwipeContainer}
         childrenContainerStyle={styles.setSwipeChild}
         onSwipeableWillClose={() => {
-          dbg(`release (close) id=${s.id}`)
           swipeHold.end(s.id)
           const current = registry.refs.get(s.id) ?? null
           if (registry.open === current) registry.open = null
@@ -4521,13 +4204,11 @@ const SetRow = memo(function SetRow({
         // Claim the open row when its spring starts. A completion
         // callback from an older swipe must not close a newer gesture.
         onSwipeableOpenStartDrag={() => {
-          dbg(`drag start id=${s.id}`)
           swipeHold.begin(s.id)
           closeOtherOpenRow()
         }}
         onSwipeableCloseStartDrag={() => swipeHold.begin(s.id)}
         onSwipeableWillOpen={() => {
-          dbg(`release (open) id=${s.id}`)
           swipeHold.end(s.id)
           closeOtherOpenRow()
           registry.open = registry.refs.get(s.id) ?? null
@@ -4542,57 +4223,9 @@ const SetRow = memo(function SetRow({
             fade={{ input: [0, 0.8, 1], output: [0, 1, 1] }}
             style={styles.setSwipeActions}
           >
-            <Pressable
-              onPress={() => closeThen(() => onEdit(s))}
-              accessibilityRole="button"
-              accessibilityLabel="Edit set"
-              style={({ pressed }) => [
-                styles.swipeAction,
-                styles.swipeActionEdit,
-                pressed && styles.swipeActionPressed,
-              ]}
-              hitSlop={4}
-            >
-              <Ionicons
-                name="pencil"
-                size={18}
-                color={theme.colors.primary}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => closeThen(() => onAddNote(s))}
-              accessibilityRole="button"
-              accessibilityLabel="Set note"
-              style={({ pressed }) => [
-                styles.swipeAction,
-                styles.swipeActionNote,
-                pressed && styles.swipeActionPressed,
-              ]}
-              hitSlop={4}
-            >
-              <Ionicons
-                name="document-text-outline"
-                size={18}
-                color={theme.colors.foreground}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => closeThen(() => onDelete(s))}
-              accessibilityRole="button"
-              accessibilityLabel="Delete set"
-              style={({ pressed }) => [
-                styles.swipeAction,
-                styles.swipeActionDelete,
-                pressed && styles.swipeActionPressed,
-              ]}
-              hitSlop={4}
-            >
-              <Ionicons
-                name="trash-outline"
-                size={18}
-                color={theme.colors.destructive}
-              />
-            </Pressable>
+            <SwipeActionButton kind="edit" icon="pencil" label="Edit set" onPress={() => closeThen(() => onEdit(s))} />
+            <SwipeActionButton kind="note" icon="document-text-outline" label="Set note" onPress={() => closeThen(() => onAddNote(s))} />
+            <SwipeActionButton kind="delete" icon="trash-outline" label="Delete set" onPress={() => closeThen(() => onDelete(s))} />
           </SwipeActionTray>
         )}
       >
@@ -4866,7 +4499,6 @@ const styles = StyleSheet.create({
   // the card had moved at all, which read as the rows being chopped off. Left
   // to overflow, they are instead revealed away by the card body's own
   // animated height, which is clipped and is the thing actually in motion.
-  posRowsLayer: { position: "absolute", top: 0, left: 0, right: 0 },
   posRow: { height: POSITION_ROW_H },
   posEmptyLine: { height: POSITION_ROW_H, lineHeight: POSITION_ROW_H },
   lastTimeHead: {
@@ -5019,37 +4651,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.foreground,
   },
-  fieldLabel: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.xs,
-    letterSpacing: 1.5,
-    textTransform: "uppercase",
-    fontWeight: "700",
-  },
-  fieldUnit: { color: theme.colors.muted, fontSize: 10, textTransform: "uppercase" },
-  stepBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: line(0.12),
-    backgroundColor: "transparent",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  stepBtnText: { color: theme.colors.foreground, fontSize: 22, fontWeight: "600" },
-  numericInput: {
-    flex: 1,
-    height: 48,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: line(0.12),
-    backgroundColor: "transparent",
-    color: theme.colors.foreground,
-    fontSize: 24,
-    fontWeight: "700",
-    textAlign: "center",
-  },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.sm },
   phaseBtn: {
     paddingVertical: 12,
@@ -5128,14 +4729,6 @@ const styles = StyleSheet.create({
     backgroundColor: withAlpha(theme.colors.secondary, 0.18),
     borderColor: withAlpha(theme.colors.secondary, 0.35),
   },
-  plannedActionNotHit: {
-    backgroundColor: tint(0.06),
-    borderColor: line(0.12),
-  },
-  plannedActionDelete: {
-    backgroundColor: withAlpha(theme.colors.destructive, 0.14),
-    borderColor: withAlpha(theme.colors.destructive, 0.32),
-  },
   setSwipeContainer: {
     backgroundColor: "transparent",
     overflow: "hidden",
@@ -5151,30 +4744,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     gap: 8,
     backgroundColor: "transparent",
-  },
-  swipeAction: {
-    width: 36,
-    height: 36,
-    borderRadius: theme.radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  swipeActionEdit: {
-    backgroundColor: "rgba(0,119,188,0.14)",
-    borderColor: "rgba(0,119,188,0.32)",
-  },
-  swipeActionNote: {
-    backgroundColor: tint(0.06),
-    borderColor: line(0.12),
-  },
-  swipeActionDelete: {
-    backgroundColor: withAlpha(theme.colors.destructive, 0.14),
-    borderColor: withAlpha(theme.colors.destructive, 0.32),
-  },
-  swipeActionPressed: {
-    opacity: 0.6,
-    transform: [{ scale: 0.92 }],
   },
   setIndex: { width: 24, color: theme.colors.muted, fontSize: theme.fontSize.base, fontWeight: "700" },
   setIndexCol: { width: 36, alignItems: "flex-start", justifyContent: "center" },
@@ -5197,56 +4766,12 @@ const styles = StyleSheet.create({
   },
   setRepsText: { color: theme.colors.foreground, fontSize: theme.fontSize.lg, fontWeight: "700", textAlign: "right" },
   setUnit: { color: theme.colors.muted, fontSize: 11, fontWeight: "400" },
-  setNoteLine: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 6,
-    marginLeft: 40,
-    marginTop: 2,
-    paddingRight: 8,
-  },
-  setNoteText: {
-    flex: 1,
-    color: theme.colors.muted,
-    fontSize: 11.5,
-    fontStyle: "italic",
-    lineHeight: 16,
-  },
   selectionBar: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[3],
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
-  },
-  selectionCancelBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  selectionDeleteBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: theme.colors.destructive,
-    backgroundColor: withAlpha(theme.colors.destructive, 0.10),
-  },
-  selectionDeleteText: {
-    color: theme.colors.destructive,
-    fontSize: theme.fontSize.sm,
-    fontWeight: "700",
-  },
-  selectionCount: {
-    flex: 1,
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.md,
-    fontWeight: "700",
   },
   // Past-history list (under the today list in History tab).
   section: {
@@ -5392,9 +4917,9 @@ const styles = StyleSheet.create({
   },
   chartActiveLine: {
     position: "absolute",
-    top: TOP_PAD,
+    top: CHART_TOP,
     width: 1,
-    height: DRAW_H,
+    height: CHART_BOTTOM - CHART_TOP,
     backgroundColor: line(0.22),
   },
   chartDeltaUp: { color: theme.colors.secondary },

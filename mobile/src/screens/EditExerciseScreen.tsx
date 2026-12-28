@@ -1,19 +1,18 @@
 import { usePrepareScreenReturn } from "../store/useScreenSnapshot"
 import { useState } from "react"
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native"
-import { Ionicons } from "@expo/vector-icons"
 import { SafeAreaView } from "react-native-safe-area-context"
 import type { Exercise } from "@lift/core"
 import { queryValue, useExerciseQuery, useWorkoutApi } from "@lift/engine-client/react"
 import { useScreenQueryOptions } from "../engine/screenQuery"
 import { Button } from "../components/Button"
 import { theme } from "../theme/theme"
+import { ModalHeader } from "../components/ModalHeader"
 import { CategoryChips } from "../components/CategoryChips"
 import { Input } from "../components/Input"
 
@@ -64,13 +63,7 @@ function EditExerciseForm({ navigation, exercise }: { navigation: any; exercise:
       style={{ flex: 1, backgroundColor: theme.colors.background }}
       edges={["top"]}
     >
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerSideBtn}>
-          <Ionicons name="close" size={28} color={theme.colors.foreground} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Edit Exercise</Text>
-        <View style={styles.headerSideBtn} />
-      </View>
+      <ModalHeader title="Edit Exercise" leftIcon="close" leftLabel="Close" onLeft={() => navigation.goBack()} />
 
       <ScrollView
         style={{ flex: 1 }}
@@ -106,15 +99,6 @@ function EditExerciseForm({ navigation, exercise }: { navigation: any; exercise:
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: theme.colors.background },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: theme.spacing[4],
-    paddingVertical: theme.spacing[3],
-  },
-  headerSideBtn: { width: 32, alignItems: "center" },
-  headerTitle: { color: theme.colors.foreground, fontSize: theme.fontSize.md, fontWeight: "700" },
   wrap: { padding: theme.spacing[4], gap: theme.spacing[5] },
   label: {
     color: theme.colors.muted,

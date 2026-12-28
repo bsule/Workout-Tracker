@@ -43,25 +43,10 @@ export function formatPlanSet(
 
 export { AI_PROVIDERS } from "./types"
 export type {
-  AIProvider,
-  AIProviderId,
-  AIProviderMeta,
-  GenerateOpts,
   AiPlanResponse,
-  AiPlanDay,
-  AiPlanExercise,
-  AiPlanSet,
   HistoryDay,
-  HistoryExercise,
-  HistorySet,
 } from "./types"
-export { createAnthropicProvider, anthropicProvider } from "./providers/anthropic"
-export type { AnthropicProviderOptions } from "./providers/anthropic"
-export { openaiProvider } from "./providers/openai"
-export { geminiProvider } from "./providers/gemini"
-export { deepseekProvider } from "./providers/deepseek"
 export { parseAiPlanResponse } from "./parse"
 export { SYSTEM_PROMPT, buildUserPrompt } from "./prompts"
 export { buildHistoryContext } from "./buildContext"
 export { applyPlan } from "./applyPlan"
-export type { ApplyResult } from "./applyPlan"

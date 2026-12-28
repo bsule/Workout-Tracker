@@ -20,6 +20,13 @@ export function addDays(date: string, days: number): string {
   return ymd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate())
 }
 
+/** Calendar days from `from` to `to`, negative when `to` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  const a = Date.parse(from + "T00:00:00")
+  const b = Date.parse(to + "T00:00:00")
+  return Math.round((b - a) / 86400000)
+}
+
 /** Every date from `from` to `to`, inclusive. Empty when `from` is later. */
 export function enumerateDates(from: string, to: string): string[] {
   if (from > to) return []
@@ -61,3 +68,12 @@ export function buildMonthGrid(
   while (cells.length % 7 !== 0) cells.push({ date: null, day: null })
   return cells
 }
+
+export const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+]
+
+/** One-letter weekday headings, in the order the week starts. */
+export const WEEKDAY_LETTERS_SUNDAY = ["S", "M", "T", "W", "T", "F", "S"]
+export const WEEKDAY_LETTERS_MONDAY = ["M", "T", "W", "T", "F", "S", "S"]

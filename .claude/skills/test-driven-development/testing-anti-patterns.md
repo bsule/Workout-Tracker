@@ -8,14 +8,14 @@ Tests must verify real behavior, not mock behavior. Mocks are a means to isolate
 
 **Core principle:** Test what the code does, not what the mocks do.
 
-**Following strict TDD prevents these anti-patterns.**
+Writing the test first, against real code, avoids most of these.
 
-## The Iron Laws
+## Three rules
 
 ```
-1. NEVER test mock behavior
-2. NEVER add test-only methods to production classes
-3. NEVER mock without understanding dependencies
+1. Test the code's behavior, not the mock's
+2. Keep test-only methods out of production classes
+3. Understand a dependency before mocking it
 ```
 
 ## Anti-Pattern 1: Testing Mock Behavior
@@ -34,7 +34,7 @@ test('renders sidebar', () => {
 - Test passes when mock is present, fails when it's not
 - Tells you nothing about real behavior
 
-**your human partner's correction:** "Are we testing the behavior of a mock?"
+**A useful question:** "Are we testing the behavior of a mock?"
 
 **The fix:**
 ```typescript
@@ -48,14 +48,14 @@ test('renders sidebar', () => {
 // Don't assert on the mock - test Page's behavior with sidebar present
 ```
 
-### Gate Function
+### Check
 
 ```
 BEFORE asserting on any mock element:
   Ask: "Am I testing real component behavior or just mock existence?"
 
   IF testing mock existence:
-    STOP - Delete the assertion or unmock the component
+    Then: Delete the assertion or unmock the component
 
   Test real behavior instead
 ```
@@ -99,20 +99,20 @@ export async function cleanupSession(session: Session) {
 afterEach(() => cleanupSession(session));
 ```
 
-### Gate Function
+### Check
 
 ```
 BEFORE adding any method to production class:
   Ask: "Is this only used by tests?"
 
   IF yes:
-    STOP - Don't add it
+    Then: Don't add it
     Put it in test utilities instead
 
   Ask: "Does this class own this resource's lifecycle?"
 
   IF no:
-    STOP - Wrong class for this method
+    Then: Wrong class for this method
 ```
 
 ## Anti-Pattern 3: Mocking Without Understanding
@@ -148,11 +148,11 @@ test('detects duplicate server', () => {
 });
 ```
 
-### Gate Function
+### Check
 
 ```
 BEFORE mocking any method:
-  STOP - Don't mock yet
+  Then: Don't mock yet
 
   1. Ask: "What side effects does the real method have?"
   2. Ask: "Does this test depend on any of those side effects?"
@@ -194,7 +194,7 @@ const mockResponse = {
 - **Tests pass but integration fails** - Mock incomplete, real API complete
 - **False confidence** - Test proves nothing about real behavior
 
-**The Iron Rule:** Mock the COMPLETE data structure as it exists in reality, not just fields your immediate test uses.
+**Rule of thumb:** Mock the complete data structure as it exists in reality, not just fields your immediate test uses.
 
 **The fix:**
 ```typescript
@@ -207,7 +207,7 @@ const mockResponse = {
 };
 ```
 
-### Gate Function
+### Check
 
 ```
 BEFORE creating mock responses:
@@ -256,11 +256,11 @@ TDD cycle:
 - Mocks missing methods real components have
 - Test breaks when mock changes
 
-**your human partner's question:** "Do we need to be using a mock here?"
+**A useful question:** "Do we need to be using a mock here?"
 
 **Consider:** Integration tests with real components often simpler than complex mocks
 
-## TDD Prevents These Anti-Patterns
+## Why test-first helps
 
 **Why TDD helps:**
 1. **Write test first** → Forces you to think about what you're actually testing
@@ -268,7 +268,7 @@ TDD cycle:
 3. **Minimal implementation** → No test-only methods creep in
 4. **Real dependencies** → You see what the test actually needs before mocking
 
-**If you're testing mock behavior, you violated TDD** - you added mocks without watching test fail against real code first.
+Testing mock behavior usually means the mocks went in before the test had ever failed against real code.
 
 ## Quick Reference
 
@@ -294,6 +294,4 @@ TDD cycle:
 
 **Mocks are tools to isolate, not things to test.**
 
-If TDD reveals you're testing mock behavior, you've gone wrong.
-
-Fix: Test real behavior or question why you're mocking at all.
+If a test only proves the mock works, test real behavior instead or question why the mock is there.

@@ -28,15 +28,6 @@ export async function deleteSets(ids: number[]): Promise<void> {
   }
 }
 
-export async function deleteWorkoutExercise(workoutId: number, weId: number): Promise<void> {
-  const api = getActiveEngineApi()
-  if (api) {
-    await api.removeExerciseFromWorkout(workoutId, weId)
-  } else {
-    coreStore.localApi.removeExerciseFromWorkout(workoutId, weId)
-  }
-}
-
 export async function startPlannedWorkout(id: number) {
   const api = getActiveEngineApi()
   if (api) {
@@ -45,25 +36,12 @@ export async function startPlannedWorkout(id: number) {
   return coreStore.startPlannedWorkout(id)
 }
 
-export async function finishWorkout(id: number) {
-  const api = getActiveEngineApi()
-  if (api) {
-    return api.finishWorkout(id)
-  }
-  return coreStore.finishWorkout(id)
-}
-
 export const localApi: typeof coreStore.localApi = {
   ...coreStore.localApi,
 
   updateSettings(patch) {
     const api = getActiveEngineApi()
     return api ? api.updateSettings(patch) : coreStore.localApi.updateSettings(patch)
-  },
-
-  listExercises(params) {
-    const api = getActiveEngineApi()
-    return api ? api.listExercises(params) : coreStore.localApi.listExercises(params)
   },
 
   createExercise(body) {
@@ -106,11 +84,6 @@ export const localApi: typeof coreStore.localApi = {
     return api ? api.removeExerciseFromWorkout(workoutId, weId) : coreStore.localApi.removeExerciseFromWorkout(workoutId, weId)
   },
 
-  copyFromWorkout(targetId, sourceId, withSets) {
-    const api = getActiveEngineApi()
-    return api ? api.copyFromWorkout(targetId, sourceId, withSets) : coreStore.localApi.copyFromWorkout(targetId, sourceId, withSets)
-  },
-
   addSet(weId, set) {
     const api = getActiveEngineApi()
     return api ? api.addSet(weId, set) : coreStore.localApi.addSet(weId, set)
@@ -131,11 +104,6 @@ export const localApi: typeof coreStore.localApi = {
     return api ? api.deleteSet(setId) : coreStore.localApi.deleteSet(setId)
   },
 
-  listGyms() {
-    const api = getActiveEngineApi()
-    return api ? api.listGyms() : coreStore.localApi.listGyms()
-  },
-
   createGym(name) {
     const api = getActiveEngineApi()
     return api ? api.createGym(name) : coreStore.localApi.createGym(name)
@@ -149,25 +117,6 @@ export const localApi: typeof coreStore.localApi = {
   renameGym(id, name) {
     const api = getActiveEngineApi()
     return api ? api.renameGym(id, name) : coreStore.localApi.renameGym(id, name)
-  },
-
-  setDayNote(date, text) {
-    const api = getActiveEngineApi()
-    return api ? api.setDayNote(date, text) : coreStore.localApi.setDayNote(date, text)
-  },
-
-  async setWorkoutNote(workoutId, text) {
-    const api = getActiveEngineApi()
-    if (api) {
-      await api.setWorkoutNote(workoutId, text)
-    } else {
-      await coreStore.localApi.setWorkoutNote(workoutId, text)
-    }
-  },
-
-  setExerciseNote(weId, text) {
-    const api = getActiveEngineApi()
-    return api ? api.setExerciseNote(weId, text) : coreStore.localApi.setExerciseNote(weId, text)
   },
 
   recomputePrs() {

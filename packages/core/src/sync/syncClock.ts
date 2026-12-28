@@ -161,11 +161,6 @@ export function getSyncClock(): SyncClockSnapshot {
   return cached
 }
 
-/** Convenience for the "last synced" label. */
-export function getLastSyncedAt(): number | null {
-  return cached.lastSyncedAt
-}
-
 /**
  * Record a successful sync. Clears any recorded conflict: local and cloud
  * agree again. Synchronous by design — the disk write is fire-and-forget so a

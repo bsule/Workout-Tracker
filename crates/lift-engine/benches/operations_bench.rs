@@ -96,26 +96,20 @@ fn main() {
             record(&mut samples, "recomputeAllPrs", ms);
             for (name, query) in &queries {
                 let start = Instant::now();
-                std::hint::black_box(engine.try_query(query.clone()).unwrap());
+                std::hint::black_box(engine.query(query.clone()));
                 record(&mut samples, name, start.elapsed().as_secs_f64() * 1000.0);
             }
         }
         for (operation, values) in samples {
-            let mut sorted = values.clone();
-            sorted.sort_by(f64::total_cmp);
-            let median = sorted[sorted.len() / 2];
+            let median = shared::median(&values);
             println!("{count:>7} sets {operation:<20} {median:>9.3} ms (in memory)");
             results.push(
                 json!({"sets":count,"operation":operation,"samplesMs":values,"medianMs":median}),
             );
         }
     }
-    std::fs::write(
-        dir.join("rust-memory-operations-results.json"),
-        serde_json::to_string_pretty(
-            &json!({"kind":"desktop-rust-memory-operations","results":results}),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    shared::save_results(
+        "rust-memory-operations-results.json",
+        &json!({"kind":"desktop-rust-memory-operations","results":results}),
+    );
 }

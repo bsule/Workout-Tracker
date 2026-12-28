@@ -1,8 +1,4 @@
-export interface UserRow {
-  id: number
-  username: string
-  email: string
-}
+import type { Variables } from "../env"
 
 export async function createToken(db: D1Database, userId: number): Promise<string> {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
@@ -17,14 +13,14 @@ export async function createToken(db: D1Database, userId: number): Promise<strin
 export async function lookupToken(
   db: D1Database,
   token: string
-): Promise<UserRow | null> {
+): Promise<Variables["user"] | null> {
   const row = await db
     .prepare(
       "SELECT u.id AS id, u.username AS username, u.email AS email " +
         "FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?"
     )
     .bind(token)
-    .first<UserRow>()
+    .first<Variables["user"]>()
   return row ?? null
 }
 

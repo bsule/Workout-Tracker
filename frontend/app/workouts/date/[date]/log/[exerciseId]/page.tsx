@@ -1,9 +1,7 @@
 "use client"
 
-import Link from "next/link"
 import { use, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ChevronLeft } from "lucide-react"
 import {
   addExerciseToWorkout,
   createWorkout,
@@ -13,14 +11,14 @@ import {
   useStore,
 } from "@/lib/store"
 import { FullPageLoader } from "@/components/ui/Spinner"
-import { useAuth } from "@/components/auth/AuthProvider"
-import { ExerciseLoggerView } from "@/components/workouts/ExerciseLoggerView"
+import { useRequireUser } from "@/components/auth/AuthProvider"
+import { ExerciseLoggerView, ExerciseNotFound } from "@/components/workouts/ExerciseLoggerView"
 import { useDropEmptyExercise } from "@/components/workouts/useDropEmptyExercise"
+import { DATE_RE } from "@/lib/activeDate"
 import { loggerHref } from "@/lib/loggerHref"
+import { queryAt } from "@/lib/store/queryAt"
 import { todayString } from "@lift/core/dates"
 import type { Exercise } from "@/types"
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 /**
  * The set logger before the workout or its exercise row exists (mobile's
@@ -39,20 +37,17 @@ export default function PendingLoggerPage({
   const { date, exerciseId: exerciseIdParam } = use(params)
   const exerciseId = Number(exerciseIdParam)
   const router = useRouter()
-  const { user, loading } = useAuth()
+  const { user, loading } = useRequireUser()
   const hydrated = useHydrated()
   const snapshot = useStore((s) => s.snapshot)
 
   const exercise = useMemo<Exercise | null>(() => {
     if (!hydrated) return null
-    return listExercisesQ().find((e) => e.id === exerciseId) ?? null
-    // The query reads singleton indexes; a new snapshot invalidates the result.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return queryAt(snapshot, () => listExercisesQ()).find((e) => e.id === exerciseId) ?? null
   }, [hydrated, snapshot, exerciseId])
 
   const existingWorkout = useMemo(
-    () => (hydrated && DATE_RE.test(date) ? getWorkoutByDateQ(date) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => (hydrated && DATE_RE.test(date) ? queryAt(snapshot, () => getWorkoutByDateQ(date)) : null),
     [hydrated, date, snapshot]
   )
   const existingWe =
@@ -64,10 +59,6 @@ export default function PendingLoggerPage({
   // route, which the effect below hands over to.
   const [created, setCreated] = useState<{ workoutId: number; weId: number } | null>(null)
   useDropEmptyExercise(created?.workoutId ?? null, created?.weId ?? null)
-
-  useEffect(() => {
-    if (!loading && !user) router.replace("/login")
-  }, [user, loading, router])
 
   // Already on that day's workout: log against the real row instead.
   useEffect(() => {
@@ -81,18 +72,7 @@ export default function PendingLoggerPage({
   }
 
   if (!exercise || !DATE_RE.test(date)) {
-    return (
-      <div className="mx-auto max-w-2xl space-y-3 px-4 py-6 sm:py-10">
-        <Link
-          href={DATE_RE.test(date) ? `/workouts/date/${date}` : "/workouts"}
-          className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-        >
-          <ChevronLeft className="size-4" />
-          Workout
-        </Link>
-        <p className="text-sm text-muted-foreground">Exercise not found.</p>
-      </div>
-    )
+    return <ExerciseNotFound href={DATE_RE.test(date) ? `/workouts/date/${date}` : "/workouts"} />
   }
 
   // A future day's workout is a plan, so its first save adds a target, the

@@ -14,6 +14,26 @@ pub fn seeds() -> Vec<ExerciseRow> {
     seed_catalog().to_vec()
 }
 
+/// The built-in exercises with the user's rows laid over them by id.
+pub fn library(snap: &Snapshot) -> Vec<ExerciseRow> {
+    let mut all = seeds();
+    for row in &snap.exercises {
+        if let Some(old) = all.iter_mut().find(|e| e.id == row.id) {
+            *old = row.clone();
+        } else {
+            all.push(row.clone());
+        }
+    }
+    all
+}
+
+pub const EXERCISE_KINDS: [&str; 4] = [
+    "weight_reps",
+    "distance_time",
+    "bodyweight_reps",
+    "time_only",
+];
+
 /// The kind a new exercise gets when the caller names none. Cardio is
 /// distance_time, like the built-in cardio exercises and the TypeScript store
 /// (`defaultKindForCategory` in packages/core/src/setLogger.ts). Anything else
@@ -121,13 +141,6 @@ pub enum Command {
         we_id: u64,
         text: String,
     },
-    CopyWorkout {
-        #[cfg_attr(feature = "typescript", ts(type = "number"))]
-        target_id: u64,
-        #[cfg_attr(feature = "typescript", ts(type = "number"))]
-        source_id: u64,
-        with_sets: bool,
-    },
     RecomputePrs,
 }
 #[derive(Clone)]
@@ -186,9 +199,13 @@ fn last_used_gym(snap: &Snapshot, exclude: &str) -> String {
     }
     best.map(|w| w.gym.clone()).unwrap_or_default()
 }
+/// Engine entry point: `look` indexes the committed snapshot `snap` was
+/// cloned from. The allocator is validated on open and persisted with every
+/// commit, so ordinary edits do not rescan all record IDs to allocate one set.
+///
 /// The caller prepares against an isolated working version, then persists and
 /// publishes atomically. Never call directly against a visible committed state.
-fn apply(
+pub fn apply_command_indexed(
     snap: &mut Snapshot,
     command: Command,
     ctx: &mut Context,
@@ -216,11 +233,11 @@ fn apply(
         } => {
             // The set logger's first save: the date's workout and the
             // exercise's row on it are reused when they exist.
-            let workout = apply(snap, Command::CreateWorkout { date }, ctx, look)?;
+            let workout = apply_command_indexed(snap, Command::CreateWorkout { date }, ctx, look)?;
             let wid = workout["row"]["id"]
                 .as_u64()
                 .ok_or("Workout creation failed")?;
-            let we = apply(
+            let we = apply_command_indexed(
                 snap,
                 Command::AddExercise {
                     workout_id: wid,
@@ -230,7 +247,7 @@ fn apply(
                 look,
             )?;
             let we_id = we["id"].as_u64().ok_or("Exercise attachment failed")?;
-            let set = apply(snap, Command::AddSet { we_id, input }, ctx, look)?;
+            let set = apply_command_indexed(snap, Command::AddSet { we_id, input }, ctx, look)?;
             let set_id = set["id"].as_u64().ok_or("Set creation failed")?;
             let row = look
                 .set_pos(snap, set_id)
@@ -245,11 +262,7 @@ fn apply(
             return crate::ai::apply_indexed(
                 snap,
                 &plan,
-                if unit == "kg" {
-                    crate::units::WeightUnit::Kg
-                } else {
-                    crate::units::WeightUnit::Lb
-                },
+                crate::units::WeightUnit::from_label(&unit),
                 ctx,
                 look,
             )
@@ -472,10 +485,10 @@ fn apply(
             out
         }
         Command::UpdateSet { set_id, patch } => {
-            update_set(snap, set_id, patch, false, look, &mut affected)?
+            update_set(snap, set_id, patch, None, look, &mut affected)?
         }
         Command::LogPlannedSet { set_id, patch } => {
-            update_set(snap, set_id, patch, true, look, &mut affected)?
+            update_set(snap, set_id, patch, Some(&ctx.now), look, &mut affected)?
         }
         Command::DeleteSets { ids } => {
             let ids: HashSet<_> = ids.into_iter().collect();
@@ -558,49 +571,6 @@ fn apply(
             }
             Value::Null
         }
-        Command::CopyWorkout {
-            target_id,
-            source_id,
-            with_sets,
-        } => {
-            let source: Vec<_> = look
-                .wes_of_workout(snap, source_id)
-                .into_iter()
-                .map(|p| snap.workout_exercises[p].clone())
-                .collect();
-            let mut order = look.wes_of_workout(snap, target_id).len() as i64;
-            for source_we in source {
-                let row = WorkoutExerciseRow {
-                    id: id(),
-                    workout_id: target_id,
-                    exercise_id: source_we.exercise_id,
-                    order,
-                    note: String::new(),
-                };
-                order += 1;
-                if with_sets {
-                    let mut sets: Vec<_> = look
-                        .sets_of_we(snap, source_we.id)
-                        .into_iter()
-                        .map(|p| snap.sets[p].clone())
-                        .collect();
-                    sets.sort_by_key(|s| s.order);
-                    for mut s in sets {
-                        s.id = id();
-                        s.workout_exercise_id = row.id;
-                        s.created_at = ctx.now.clone();
-                        s.is_pr = false;
-                        s.was_pr = false;
-                        s.is_position_pr = false;
-                        s.was_position_pr = false;
-                        snap.sets.push(s);
-                        affected.insert(row.exercise_id);
-                    }
-                }
-                snap.workout_exercises.push(row);
-            }
-            Value::Null
-        }
         Command::RecomputePrs => {
             prs::recompute(snap, None);
             look.mark_all_verified();
@@ -626,13 +596,13 @@ fn apply(
 }
 
 /// updateSet / logPlannedSet: weight, reps and note keep the old value when
-/// absent or null. Logging a planned set also clears `is_planned` and stamps
-/// the tap time (or now).
+/// absent or null. Logging a planned set (`logged_at` is the time now) also
+/// clears `is_planned` and stamps the tap time, or else `logged_at`.
 fn update_set(
     snap: &mut Snapshot,
     set_id: u64,
     patch: Value,
-    log_planned: bool,
+    logged_at: Option<&str>,
     look: &Lookup,
     affected: &mut HashSet<u64>,
 ) -> Result<Value, String> {
@@ -645,8 +615,13 @@ fn update_set(
     let mut patch = patch;
     drop_nulls(&mut patch, &["weight", "reps", "note", "created_at"]);
     let mut row = snap.sets[p].clone();
+    if let Some(now) = logged_at {
+        if patch.get("created_at").is_none() {
+            patch["created_at"] = now.into();
+        }
+    }
     merge(&mut row, patch, &["weight", "reps", "note", "created_at"])?;
-    if log_planned {
+    if logged_at.is_some() {
         row.is_planned = false;
     }
     let out = json(&row);
@@ -688,27 +663,4 @@ pub fn apply_command_trusted(
     let ix = Indexes::build(snap);
     let look = Lookup::new(&ix, snap);
     apply_command_indexed(snap, command, ctx, &look)
-}
-/// Engine entry point: `look` indexes the committed snapshot `snap` was
-/// cloned from. The allocator is validated on open and persisted with every
-/// commit, so ordinary edits do not rescan all record IDs to allocate one set.
-pub fn apply_command_indexed(
-    snap: &mut Snapshot,
-    command: Command,
-    ctx: &mut Context,
-    look: &Lookup,
-) -> Result<Value, String> {
-    let command = match command {
-        Command::LogPlannedSet { set_id, mut patch } => {
-            let obj = patch
-                .as_object_mut()
-                .ok_or_else(|| err("Patch must be an object"))?;
-            if obj.get("created_at").is_none_or(Value::is_null) {
-                obj.insert("created_at".into(), Value::String(ctx.now.clone()));
-            }
-            Command::LogPlannedSet { set_id, patch }
-        }
-        command => command,
-    };
-    apply(snap, command, ctx, look)
 }

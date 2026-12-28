@@ -1,9 +1,9 @@
 "use client"
 
-import { Suspense, useEffect, useState } from "react"
+import { Suspense, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ExercisePicker } from "@/components/exercises/ExercisePicker"
-import { useAuth } from "@/components/auth/AuthProvider"
+import { useRequireUser } from "@/components/auth/AuthProvider"
 import { FullPageLoader } from "@/components/ui/Spinner"
 import { getWorkoutQ } from "@/lib/store"
 import { pendingLoggerHref } from "@/lib/loggerHref"
@@ -24,13 +24,9 @@ function ExercisesPageInner() {
   const pickFor = pickForRaw ? Number(pickForRaw) : null
   const forDate = params.get("forDate")
   const isPickMode = Boolean(pickFor || forDate)
-  const { user, loading } = useAuth()
+  const { user, loading } = useRequireUser()
   const [error, setError] = useState<string | null>(null)
   const [pickerView, setPickerView] = useState<"list" | "new">("list")
-
-  useEffect(() => {
-    if (!loading && !user) router.replace("/login")
-  }, [user, loading, router])
 
   // Straight to the set logger for that day. Nothing is created here: the
   // logger creates the workout and the exercise row on the first saved set,

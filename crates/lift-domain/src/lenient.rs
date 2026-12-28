@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::fmt;
 
 struct StringV;
-impl<'de> Visitor<'de> for StringV {
+impl Visitor<'_> for StringV {
     type Value = String;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("a string or null")
@@ -19,12 +19,6 @@ impl<'de> Visitor<'de> for StringV {
     }
     fn visit_unit<E: de::Error>(self) -> Result<String, E> {
         Ok(String::new())
-    }
-    fn visit_none<E: de::Error>(self) -> Result<String, E> {
-        Ok(String::new())
-    }
-    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<String, D::Error> {
-        d.deserialize_any(StringV)
     }
     fn visit_bool<E: de::Error>(self, v: bool) -> Result<String, E> {
         Ok(v.to_string())
@@ -44,7 +38,7 @@ pub fn string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 }
 
 struct BoolV;
-impl<'de> Visitor<'de> for BoolV {
+impl Visitor<'_> for BoolV {
     type Value = bool;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("a boolean or null")
@@ -54,12 +48,6 @@ impl<'de> Visitor<'de> for BoolV {
     }
     fn visit_unit<E: de::Error>(self) -> Result<bool, E> {
         Ok(false)
-    }
-    fn visit_none<E: de::Error>(self) -> Result<bool, E> {
-        Ok(false)
-    }
-    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<bool, D::Error> {
-        d.deserialize_any(BoolV)
     }
     fn visit_i64<E: de::Error>(self, v: i64) -> Result<bool, E> {
         Ok(v != 0)
@@ -80,7 +68,7 @@ pub fn boolean<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 }
 
 struct IntV;
-impl<'de> Visitor<'de> for IntV {
+impl Visitor<'_> for IntV {
     type Value = i64;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("a number or null")
@@ -100,12 +88,6 @@ impl<'de> Visitor<'de> for IntV {
     }
     fn visit_unit<E: de::Error>(self) -> Result<i64, E> {
         Ok(0)
-    }
-    fn visit_none<E: de::Error>(self) -> Result<i64, E> {
-        Ok(0)
-    }
-    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<i64, D::Error> {
-        d.deserialize_any(IntV)
     }
 }
 pub fn integer<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
@@ -153,12 +135,6 @@ impl<'de, T: Deserialize<'de>> Visitor<'de> for SeqV<T> {
     fn visit_unit<E: de::Error>(self) -> Result<Vec<T>, E> {
         Ok(Vec::new())
     }
-    fn visit_none<E: de::Error>(self) -> Result<Vec<T>, E> {
-        Ok(Vec::new())
-    }
-    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Vec<T>, D::Error> {
-        d.deserialize_any(self)
-    }
 }
 /// A null table reads as empty (`snap.day_notes ?? []`). Only day notes are
 /// optional; the TypeScript store could not load a snapshot without the
@@ -179,7 +155,7 @@ pub fn settings<'de, D: Deserializer<'de>>(d: D) -> Result<serde_json::Value, D:
 }
 
 struct U32V;
-impl<'de> Visitor<'de> for U32V {
+impl Visitor<'_> for U32V {
     type Value = u32;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("a schema version")
@@ -192,12 +168,6 @@ impl<'de> Visitor<'de> for U32V {
     }
     fn visit_unit<E: de::Error>(self) -> Result<u32, E> {
         Ok(0)
-    }
-    fn visit_none<E: de::Error>(self) -> Result<u32, E> {
-        Ok(0)
-    }
-    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<u32, D::Error> {
-        d.deserialize_any(U32V)
     }
 }
 pub fn version<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {

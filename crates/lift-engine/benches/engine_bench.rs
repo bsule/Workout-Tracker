@@ -136,6 +136,21 @@ pub fn make_snapshot(set_count: usize) -> Snapshot {
 const NOW: &str = "2026-11-12T00:00:00.000Z";
 const TODAY: &str = "2026-11-12";
 
+#[allow(dead_code)]
+pub fn median(samples: &[f64]) -> f64 {
+    let mut ordered = samples.to_vec();
+    ordered.sort_by(f64::total_cmp);
+    ordered[ordered.len() / 2]
+}
+
+pub fn save_results(file: &str, output: &serde_json::Value) -> std::path::PathBuf {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/local");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(file);
+    std::fs::write(&path, serde_json::to_string_pretty(output).unwrap()).unwrap();
+    path
+}
+
 fn main() {
     let mut results = Vec::new();
     for count in [1_000, 10_000, 50_000, 100_000] {
@@ -167,13 +182,11 @@ fn main() {
                     "history" => {
                         let mut offset = 0;
                         loop {
-                            let reply = engine
-                                .try_query(Query::History {
-                                    exercise_id: 1,
-                                    offset,
-                                    limit: 100,
-                                })
-                                .unwrap();
+                            let reply = engine.query(Query::History {
+                                exercise_id: 1,
+                                offset,
+                                limit: 100,
+                            });
                             let data = &reply["data"];
                             let returned = data["items"].as_array().unwrap().len();
                             offset += returned;
@@ -218,9 +231,6 @@ fn main() {
         }
     }
     let output = json!({"platform": std::env::consts::OS, "arch": std::env::consts::ARCH, "kind": "desktop-diagnostic-rust", "results": results});
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/local");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("rust-results.json");
-    std::fs::write(&path, serde_json::to_string_pretty(&output).unwrap()).unwrap();
+    let path = save_results("rust-results.json", &output);
     println!("Saved {}", path.display());
 }

@@ -51,7 +51,6 @@ export class EngineDataApi implements SyncEngine {
   // writes but never make a later set save wait behind their compression.
   prepareUpload(now:string){return this.client.observe(()=>this.data.prepareUpload(now))}
   acknowledgePush(generation:number,revision:number,expectedEtag:string|null,etag:string,now:string){return this.client.effect(()=>this.data.acknowledgePush(generation,revision,expectedEtag,etag,now))}
-  snapshotBytes(){return this.client.observe(()=>this.data.snapshotBytes(this.clock().toISOString()))}
   /** Skipped when nothing was committed since this session's last one. */
   saveRestorePoint(){
     return this.client.observe(async version=>{
@@ -70,8 +69,6 @@ export class EngineDataApi implements SyncEngine {
     })
   }
   restorePoints(){return this.client.observe(()=>this.data.restorePoints())}
-  syncState(){return this.client.effect(()=>this.data.syncState())}
-  parseAiPlan(raw:string){return this.client.observe(()=>this.data.parseAiPlan(raw))}
   exportJson(username:string){return this.client.observe(()=>this.data.exportJson(username,this.clock().toISOString()))}
   exportFitnotes(skeleton:Uint8Array){return this.client.observe(()=>this.data.exportFitnotes(skeleton,this.clock().toISOString()))}
 }

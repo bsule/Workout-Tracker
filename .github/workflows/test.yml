@@ -89,5 +89,8 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts
 
+      - name: Check IPA repack validation
+        run: python3 scripts/ci/test-verify-ios-repack.py
+
       - name: Test
         run: npm test

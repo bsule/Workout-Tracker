@@ -10,11 +10,6 @@ use std::time::{Duration, Instant};
 mod shared;
 
 const NOW: &str = "2026-11-12T12:00:00.000Z";
-fn median(samples: &[f64]) -> f64 {
-    let mut ordered = samples.to_vec();
-    ordered.sort_by(f64::total_cmp);
-    ordered[ordered.len() / 2]
-}
 fn execute(engine: &NativeEngine, id: &str, command: Value) -> f64 {
     let start = Instant::now();
     engine
@@ -107,16 +102,12 @@ fn main() {
                 .collect();
             let (capture_ms, bytes) = capture.join().unwrap();
             engine.shutdown().unwrap();
-            println!("{count:>7} sets / {exercises:>2} exercises: first append {first_append:.2} ms, verified append {:.2} ms, backdated edit {backdated:.2} ms, history {days} days {all_history:.2} ms, save during capture {:.2} ms, capture {capture_ms:.2} ms ({bytes} bytes)", median(&appends), median(&during));
+            println!("{count:>7} sets / {exercises:>2} exercises: first append {first_append:.2} ms, verified append {:.2} ms, backdated edit {backdated:.2} ms, history {days} days {all_history:.2} ms, save during capture {:.2} ms, capture {capture_ms:.2} ms ({bytes} bytes)", shared::median(&appends), shared::median(&during));
             results.push(json!({"sets":count,"exercises":exercises,"firstAppendMs":first_append,"appendMs":appends,"backdatedEditMs":backdated,"historyDays":days,"firstHistoryPageMs":first_page,"allHistoryMs":all_history,"appendDuringCaptureMs":during,"captureMs":capture_ms,"snapshotBytes":bytes}));
         }
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/local");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("rust-stress-results.json"),
-        serde_json::to_string_pretty(&json!({"kind":"desktop-native-stress","results":results}))
-            .unwrap(),
-    )
-    .unwrap();
+    shared::save_results(
+        "rust-stress-results.json",
+        &json!({"kind":"desktop-native-stress","results":results}),
+    );
 }

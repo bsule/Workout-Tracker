@@ -7,28 +7,11 @@ pub struct EngineInfo {
     pub engine_version: String,
 }
 
-#[derive(uniffi::Record)]
-pub struct WeightResult {
-    pub kilograms: f64,
-    pub pounds: f64,
-    pub comparison_key: f64,
-}
-
 #[uniffi::export]
 pub fn engine_info() -> EngineInfo {
     EngineInfo {
         protocol_version: 1,
         engine_version: env!("CARGO_PKG_VERSION").to_owned(),
-    }
-}
-
-#[uniffi::export]
-pub fn inspect_weight(kilograms: Option<f64>) -> WeightResult {
-    use lift_domain::units::{from_kg, weight_key, WeightUnit};
-    WeightResult {
-        kilograms: from_kg(kilograms, WeightUnit::Kg),
-        pounds: from_kg(kilograms, WeightUnit::Lb),
-        comparison_key: weight_key(kilograms),
     }
 }
 
@@ -38,8 +21,6 @@ mod tests {
     #[test]
     fn bridge_contract() {
         assert_eq!(engine_info().protocol_version, 1);
-        assert_eq!(inspect_weight(Some(56.699)).comparison_key, 5670.0);
-        assert_eq!(inspect_weight(None).kilograms, 0.0);
     }
 }
 
@@ -131,7 +112,6 @@ impl From<Fail> for EngineError {
             Kind::TooNew => Self::TooNew { details },
             Kind::Corrupt => Self::Corrupt { details },
             Kind::Stale => Self::Stale { details },
-            Kind::Closed => Self::Closed { details },
             Kind::Other => Self::Failed { details },
         }
     }
@@ -141,15 +121,6 @@ fn closed() -> EngineError {
         details: "Engine closed".into(),
     }
 }
-/// Query errors that mean the caller's view is out of date.
-fn query_error(message: String) -> EngineError {
-    if message.contains("restart pagination") {
-        EngineError::Stale { details: message }
-    } else {
-        bridge_error(message)
-    }
-}
-
 /// The Expo wrapper schedules calls onto its serial worker queue. The mutex
 /// prevents concurrent host calls from observing prepared, uncommitted state.
 /// Gzip work for uploads, restore points and replacements runs outside it on
@@ -381,7 +352,7 @@ impl NativeEngine {
         let query = serde_json::from_str(&query_json).map_err(|e| bridge_error(e.to_string()))?;
         let g = self.guard();
         let store = g.as_ref().ok_or_else(closed)?;
-        let value = store.engine.try_query(query).map_err(query_error)?;
+        let value = store.engine.query(query);
         json_text(&value)
     }
 }

@@ -73,11 +73,23 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
     if (q) setQuota(q)
   }
 
+  /** Runs one cloud action: busy while it runs, a failure shown on the page. */
+  async function run(action: CloudAction, fallback: string, fn: () => Promise<void>) {
+    setBusy(action)
+    try {
+      await fn()
+    } catch (e) {
+      if (e instanceof SyncQuotaExceededError) setQuota(e.quota)
+      onError(e instanceof Error ? e.message : fallback)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function syncNow() {
-    setBusy("sync")
     setStatus(null)
     onError(null)
-    try {
+    await run("sync", "Sync failed.", async () => {
       // Yield so React paints the busy state before serialize() blocks the
       // main thread (JSON.stringify + gzipSync).
       await new Promise((r) => setTimeout(r, 0))
@@ -92,16 +104,7 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
       }
       setStatus("Synced.")
       await refreshQuota()
-    } catch (e) {
-      if (e instanceof SyncQuotaExceededError) {
-        setQuota(e.quota)
-        onError(e.message)
-      } else {
-        onError(e instanceof Error ? e.message : "Sync failed.")
-      }
-    } finally {
-      setBusy(null)
-    }
+    })
   }
 
   async function pullCloudOverLocal() {
@@ -113,16 +116,11 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
       confirmLabel: "Get cloud",
     })
     if (!ok) return
-    setBusy("pull-stale")
     onError(null)
-    try {
+    await run("pull-stale", "Couldn't pull cloud backup.", async () => {
       const applied = await autoSync.pullAndReplace()
       setStatus(applied ? "Replaced local with cloud copy." : "No cloud backup found.")
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Couldn't pull cloud backup.")
-    } finally {
-      setBusy(null)
-    }
+    })
   }
 
   async function overwriteCloud() {
@@ -133,41 +131,26 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
       confirmLabel: "Overwrite",
     })
     if (!ok) return
-    setBusy("force-push")
     onError(null)
-    try {
+    await run("force-push", "Couldn't overwrite cloud.", async () => {
       await new Promise((r) => setTimeout(r, 0))
       await autoSync.forcePush()
       setStatus("Overwrote cloud with this device's data.")
       await refreshQuota()
-    } catch (e) {
-      if (e instanceof SyncQuotaExceededError) {
-        setQuota(e.quota)
-        onError(e.message)
-      } else {
-        onError(e instanceof Error ? e.message : "Couldn't overwrite cloud.")
-      }
-    } finally {
-      setBusy(null)
-    }
+    })
   }
 
   async function loadPreview() {
-    setBusy("preview")
     setStatus(null)
     onError(null)
-    try {
+    await run("preview", "Couldn't load cloud backup.", async () => {
       const p = await autoSync.previewRemote()
       if (!p) {
         onError("No cloud backup yet. Sync now to upload your first snapshot.")
         return
       }
       setPreview(p)
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Couldn't load cloud backup.")
-    } finally {
-      setBusy(null)
-    }
+    })
   }
 
   async function applyPreview() {
@@ -180,17 +163,12 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
       confirmLabel: "Replace",
     })
     if (!ok) return
-    setBusy("apply")
     onError(null)
-    try {
+    await run("apply", "Couldn't apply cloud backup.", async () => {
       await autoSync.applyRemoteBytes(preview.bytes)
       setPreview(null)
       setStatus("Loaded cloud copy.")
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Couldn't apply cloud backup.")
-    } finally {
-      setBusy(null)
-    }
+    })
   }
 
   const pushDisabled = disabled || busy != null || (quota != null && quota.remaining <= 0)

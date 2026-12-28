@@ -69,7 +69,6 @@ export class CloudflareTransport implements SyncTransport {
   private readonly onEtagChange?: CloudflareTransportOptions["onEtagChange"]
   private readonly getDeviceId?: CloudflareTransportOptions["getDeviceId"]
   private lastEtag: string | null = null
-  private lastQuota: Quota | null = null
   private readonly abort = new AbortController()
   close(): void { this.abort.abort() }
   private check(): void {
@@ -94,18 +93,12 @@ export class CloudflareTransport implements SyncTransport {
     return this.lastEtag
   }
 
-  /** Last-known quota, populated by getQuota() / pushSnapshot(). */
-  getCachedQuota(): Quota | null {
-    return this.lastQuota
-  }
-
   async getQuota(): Promise<Quota> {
     const headers = await this.authHeaders()
     const res = await fetch(`${this.apiBase}/sync/quota`, { headers, signal: this.abort.signal })
     if (!res.ok) throw new Error(`getQuota failed: ${res.status}`)
     const quota = (await res.json()) as Quota
     this.check()
-    this.lastQuota = quota
     return quota
   }
 
@@ -167,7 +160,6 @@ export class CloudflareTransport implements SyncTransport {
     if (res.status === 429) {
       const data = (await res.json().catch(() => null)) as { quota?: Quota } | null
       if (data?.quota) {
-        this.lastQuota = data.quota
         throw new SyncQuotaExceededError(data.quota)
       }
       throw new Error("rate limited")
@@ -176,7 +168,6 @@ export class CloudflareTransport implements SyncTransport {
     const data = (await res.json()) as { etag: string; quota: Quota }
     this.check()
     this.setEtag(data.etag)
-    this.lastQuota = data.quota
     return { etag: data.etag }
   }
 

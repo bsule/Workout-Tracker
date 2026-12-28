@@ -8,6 +8,7 @@ import Link from "next/link"
 import { Children, Fragment, isValidElement, type ReactNode } from "react"
 import { ChevronRight, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { BackLink } from "@/components/layout/BackLink"
 
 /** Small uppercase heading above a group. */
 export function SettingsHeading({ children }: { children: ReactNode }) {
@@ -240,13 +241,7 @@ export function SettingsPage({
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-3 px-4 py-6 sm:py-8">
       {back && (
-        <Link
-          href={back.href}
-          className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline"
-        >
-          <ChevronRight className="size-4 rotate-180" />
-          {back.label}
-        </Link>
+        <BackLink {...back} className="w-fit" />
       )}
       <h1 className="text-2xl font-display tracking-tight">{title}</h1>
       {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}

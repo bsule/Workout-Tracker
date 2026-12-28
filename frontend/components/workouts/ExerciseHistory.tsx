@@ -109,15 +109,17 @@ export function SectionTitle({
 export function CalendarLink({
   href,
   onClick,
+  label = "Open in calendar",
 }: {
   href: string
   onClick?: () => void
+  label?: string
 }) {
   return (
     <Link
       href={href}
       onClick={onClick}
-      aria-label="Open in calendar"
+      aria-label={label}
       className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
     >
       <CalendarDays className="size-4" />

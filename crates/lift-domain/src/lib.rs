@@ -12,8 +12,6 @@ pub mod lookup;
 
 pub mod queries;
 
-pub mod stats;
-
 pub mod ai;
 
 pub mod table;

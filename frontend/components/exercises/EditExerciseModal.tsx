@@ -2,8 +2,7 @@
 
 import { useState } from "react"
 import type { Exercise } from "@/types"
-import { PopupModal } from "@/components/settings/PopupModal"
-import { Button } from "@/components/ui/button"
+import { PopupActions, PopupModal } from "@/components/settings/PopupModal"
 import { localApi as api } from "@/lib/store"
 import { CategoryChips } from "./CategoryChips"
 import { fieldInputClass, fieldLabelClass } from "./NewExerciseForm"
@@ -81,19 +80,7 @@ export function EditExerciseModal({
           <CategoryChips selected={category} onSelect={setCategory} />
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="flex gap-3">
-          <Button type="button" variant="outline" size="lg" className="flex-1" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            size="lg"
-            className="flex-1"
-            disabled={!name.trim() || submitting}
-          >
-            {submitting ? "Saving…" : "Save"}
-          </Button>
-        </div>
+        <PopupActions onCancel={onClose} disabled={!name.trim() || submitting} saving={submitting} />
       </form>
     </PopupModal>
   )

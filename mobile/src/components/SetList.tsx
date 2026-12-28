@@ -1,7 +1,7 @@
 import { memo } from "react"
-import { StyleSheet, Text, View } from "react-native"
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
-import { setPositions, setValueText } from "@lift/core/setLogger"
+import { setPositions, setPrBadge, setValueText } from "@lift/core/setLogger"
 import { PrIcon } from "./PrIcon"
 import { theme, line } from "../theme/theme"
 import { useSettings, useWeightUnit } from "../settings/SettingsProvider"
@@ -40,20 +40,15 @@ export const SetList = memo(function SetList({ sets, isCardio = false, showNotes
     <View>
       {sets.map((s, i) => {
         const value = setValueText(s, unit, isCardio)
+        const badge = setPrBadge(s, showPositionPrs)
         return (
         <View key={s.id} style={[styles.setGroup, s.is_planned && { opacity: 0.6 }]}>
           <View style={styles.setRow}>
             <View style={styles.setIcon}>
               {s.is_planned ? (
                 <View style={styles.plannedDot} />
-              ) : s.is_pr || s.was_pr ? (
-                <PrIcon historical={!s.is_pr && s.was_pr} />
-              ) : showPositionPrs && (s.is_position_pr || s.was_position_pr) ? (
-                <PrIcon
-                  variant="position"
-                  position={positions[i]}
-                  historical={!s.is_position_pr && s.was_position_pr}
-                />
+              ) : badge ? (
+                <PrIcon variant={badge.kind} position={positions[i]} historical={badge.historical} />
               ) : null}
             </View>
             <Text style={styles.setIndex}>{i + 1}</Text>
@@ -78,14 +73,7 @@ export const SetList = memo(function SetList({ sets, isCardio = false, showNotes
             </Text>
           </View>
           {showNotes && !s.is_planned && !!s.note && (
-            <View style={styles.setNoteLine}>
-              <Ionicons
-                name="document-text-outline"
-                size={11}
-                color={theme.colors.muted}
-              />
-              <Text style={styles.setNoteText}>{s.note}</Text>
-            </View>
+            <SetNoteLine note={s.note} style={styles.setNotePad} />
           )}
         </View>
         )
@@ -93,6 +81,15 @@ export const SetList = memo(function SetList({ sets, isCardio = false, showNotes
     </View>
   )
 })
+
+export function SetNoteLine({ note, style }: { note?: string; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[styles.setNoteLine, style]}>
+      <Ionicons name="document-text-outline" size={11} color={theme.colors.muted} />
+      <Text style={styles.setNoteText}>{note}</Text>
+    </View>
+  )
+}
 
 const styles = StyleSheet.create({
   setGroup: {
@@ -113,8 +110,8 @@ const styles = StyleSheet.create({
     marginLeft: 40,
     marginTop: 2,
     paddingRight: 8,
-    paddingBottom: 8,
   },
+  setNotePad: { paddingBottom: 8 },
   setNoteText: {
     flex: 1,
     color: theme.colors.muted,

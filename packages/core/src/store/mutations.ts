@@ -152,22 +152,10 @@ function findLastUsedGym(snap: Snapshot, excludeDate: string): string {
   return best?.gym ?? ""
 }
 
-export interface CreateWorkoutResult {
-  row: WorkoutRow
-  /** True if we returned an existing workout that was already finished
-   *  (two-a-day cap — caller should warn before proceeding). */
-  merged_into_finished: boolean
-}
-
-export function createWorkout(date: string): CreateWorkoutResult {
+export function createWorkout(date: string): { row: WorkoutRow } {
   const snapshot = getState().snapshot
   const existing = snapshot.workouts.find((w) => w.date === date)
-  if (existing) {
-    return {
-      row: existing,
-      merged_into_finished: existing.finished_at != null,
-    }
-  }
+  if (existing) return { row: existing }
   const status = inferStatus(date)
   const now = nowIso()
   const row: WorkoutRow = {
@@ -186,7 +174,7 @@ export function createWorkout(date: string): CreateWorkoutResult {
     return { ...snap, workouts: [...snap.workouts, row] }
   })
   recordPending({ op: "create_workout", row })
-  return { row, merged_into_finished: false }
+  return { row }
 }
 
 export function deleteWorkout(id: number): void {
@@ -246,10 +234,6 @@ export function patchWorkout(
 
 export function startPlannedWorkout(id: number): WorkoutRow | null {
   return patchWorkout(id, { status: "active", started_at: nowIso() })
-}
-
-export function finishWorkout(id: number): WorkoutRow | null {
-  return patchWorkout(id, { status: "done", finished_at: nowIso() })
 }
 
 // ---- workout exercises -------------------------------------------
@@ -356,38 +340,12 @@ export function addSet(weId: number, input: AddSetInput): SetRow {
   return row
 }
 
-export function logPlannedSet(
+/** Apply a set patch, then `extra`, and recompute the exercise's records.
+ *  Null when the set is gone. */
+function patchSetRow(
   setId: number,
-  patch: { weight?: number; reps?: number; note?: string; created_at?: string }
-): SetRow | null {
-  // Recorded in the op, so a crash-log replay keeps the time of the tap
-  // rather than stamping the time of the replay.
-  const at = patch.created_at ?? nowIso()
-  let updated: SetRow | null = null
-  applyMutation((snap) => {
-    const idx = snap.sets.findIndex((s) => s.id === setId)
-    if (idx < 0) return snap
-    const cur = snap.sets[idx]
-    const next: SetRow = {
-      ...cur,
-      weight: patch.weight ?? cur.weight,
-      reps: patch.reps ?? cur.reps,
-      note: patch.note ?? cur.note,
-      is_planned: false,
-      created_at: at,
-    }
-    updated = next
-    const sets = snap.sets.slice()
-    sets[idx] = next
-    return recomputePrsForWe({ ...snap, sets }, cur.workout_exercise_id)
-  })
-  recordPending({ op: "log_planned_set", setId, patch: { ...patch, created_at: at } })
-  return updated
-}
-
-export function updateSet(
-  setId: number,
-  patch: { weight?: number; reps?: number; note?: string; created_at?: string }
+  patch: { weight?: number; reps?: number; note?: string; created_at?: string },
+  extra?: Partial<SetRow>
 ): SetRow | null {
   let updated: SetRow | null = null
   applyMutation((snap) => {
@@ -400,12 +358,33 @@ export function updateSet(
       reps: patch.reps ?? cur.reps,
       note: patch.note ?? cur.note,
       created_at: patch.created_at ?? cur.created_at,
+      ...extra,
     }
     updated = next
     const sets = snap.sets.slice()
     sets[idx] = next
     return recomputePrsForWe({ ...snap, sets }, cur.workout_exercise_id)
   })
+  return updated
+}
+
+export function logPlannedSet(
+  setId: number,
+  patch: { weight?: number; reps?: number; note?: string; created_at?: string }
+): SetRow | null {
+  // Recorded in the op, so a crash-log replay keeps the time of the tap
+  // rather than stamping the time of the replay.
+  const at = patch.created_at ?? nowIso()
+  const updated = patchSetRow(setId, patch, { is_planned: false, created_at: at })
+  recordPending({ op: "log_planned_set", setId, patch: { ...patch, created_at: at } })
+  return updated
+}
+
+export function updateSet(
+  setId: number,
+  patch: { weight?: number; reps?: number; note?: string; created_at?: string }
+): SetRow | null {
+  const updated = patchSetRow(setId, patch)
   recordPending({ op: "update_set", setId, patch })
   return updated
 }
@@ -492,14 +471,8 @@ export function renameGym(id: number, name: string): GymRow | null {
 
 // ---- notes ---------------------------------------------------------
 
-/** Set the per-session note on a workout. Whitespace-only text clears it.
- *  Distinct from setDayNote: this one dies with the workout. */
-export function setWorkoutNote(id: number, text: string): WorkoutRow | null {
-  return patchWorkout(id, { notes: text.trim() })
-}
-
 /** Set the note on one exercise within one workout. Whitespace-only text
- *  clears it. Narrower than setWorkoutNote (the whole session) and wider
+ *  clears it. Narrower than the workout note (the whole session) and wider
  *  than a set's own note. */
 export function setExerciseNote(weId: number, text: string): void {
   const trimmed = text.trim()
@@ -526,78 +499,6 @@ export function setDayNote(date: string, text: string): void {
     return { ...snap, day_notes: [...without, { date, text: trimmed }] }
   })
   recordPending({ op: "set_day_note", date, text: trimmed })
-}
-
-// ---- copy from previous ------------------------------------------
-
-export function copyFromWorkout(
-  targetId: number,
-  sourceId: number,
-  withSets = false
-): void {
-  applyMutation((snap) => {
-    const sourceWes = snap.workout_exercises.filter(
-      (we) => we.workout_id === sourceId
-    )
-    if (sourceWes.length === 0) return snap
-    const newWes: WorkoutExerciseRow[] = []
-    const newSets: SetRow[] = []
-    let order = snap.workout_exercises.filter(
-      (we) => we.workout_id === targetId
-    ).length
-    for (const swe of sourceWes) {
-      const newWe: WorkoutExerciseRow = {
-        id: nextId(),
-        workout_id: targetId,
-        exercise_id: swe.exercise_id,
-        order: order++,
-        // Deliberately not copied. The note describes how that exercise went
-        // on the source day; carrying it forward would assert something about
-        // a session the user has not done yet.
-        note: "",
-      }
-      newWes.push(newWe)
-      if (withSets) {
-        const sourceSets = snap.sets
-          .filter((s) => s.workout_exercise_id === swe.id)
-          .sort((a, b) => a.order - b.order)
-        for (const ss of sourceSets) {
-          newSets.push({
-            id: nextId(),
-            workout_exercise_id: newWe.id,
-            weight: ss.weight,
-            reps: ss.reps,
-            distance_m: ss.distance_m,
-            distance_unit_display: ss.distance_unit_display,
-            time_seconds: ss.time_seconds,
-            is_planned: ss.is_planned,
-            is_pr: false,
-            was_pr: false,
-            is_position_pr: false,
-            was_position_pr: false,
-            note: ss.note,
-            order: ss.order,
-            created_at: nowIso(),
-          })
-        }
-      }
-    }
-    const next: Snapshot = {
-      ...snap,
-      workout_exercises: [...snap.workout_exercises, ...newWes],
-      sets: [...snap.sets, ...newSets],
-    }
-    if (newSets.length === 0) return next
-    // Copied sets land with is_pr false. Usually they're dominated by the
-    // originals they were copied from, but not always: copying onto an
-    // *earlier* date makes the copy win the exact-tie rule (earliest wins),
-    // so the flags have to be recomputed rather than assumed.
-    return recomputePrsForExercises(
-      next,
-      newWes.map((we) => we.exercise_id)
-    )
-  })
-  recordPending({ op: "copy_from", targetId, sourceId, withSets })
 }
 
 // ---- PRs ----------------------------------------------------------

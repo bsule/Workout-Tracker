@@ -15,23 +15,14 @@ import { weightKey } from "../units"
 type Effort = { weight: number; reps: number }
 
 /**
- * The record rule. `o` beats `s` when it is heavier with at least as many
- * reps, or the same weight with more reps. Weights compare through weightKey,
- * never as raw floats: an imported set and a typed one can hold kg values that
- * differ in the third decimal while displaying the same number (see units.ts).
- * On raw floats that noise broke both branches: the equal-weight branch never
- * fired, so an older 135x7 failed to dominate a newer 135x5.
+ * Whether `o` matches or beats `s`: at least as heavy with at least as many
+ * reps. So the earlier of two equal sets holds the record. Weights compare as
+ * weightKey, never as raw floats: an imported set and a typed one can hold kg
+ * values that differ in the third decimal while displaying the same number
+ * (see units.ts).
  */
-export function dominatesEffort(o: Effort, s: Effort): boolean {
-  const ow = weightKey(o.weight)
-  const sw = weightKey(s.weight)
-  return (ow > sw && o.reps >= s.reps) || (ow === sw && o.reps > s.reps)
-}
-
-/** Same weight (by weightKey) and reps. The earlier of two such sets holds
- *  the record. */
-export function sameEffort(o: Effort, s: Effort): boolean {
-  return weightKey(o.weight) === weightKey(s.weight) && o.reps === s.reps
+function coversEffort(o: Effort, s: Effort): boolean {
+  return weightKey(o.weight) >= weightKey(s.weight) && o.reps >= s.reps
 }
 
 /**
@@ -67,7 +58,7 @@ export function predictPrFlags(
   const next: Effort = { weight, reps }
   // Queued sets sit at earlier positions, so they only bear on the overall PR.
   for (const prior of queued) {
-    if (dominatesEffort(prior, next) || sameEffort(prior, next)) isPr = false
+    if (coversEffort(prior, next)) isPr = false
   }
   for (const we of wes) {
     const arr = (indexes.setsByWorkoutExercise.get(we.id) ?? [])
@@ -79,7 +70,7 @@ export function predictPrFlags(
       if (s.weight == null || s.reps == null) continue
       posIdx++
       const prior: Effort = { weight: s.weight, reps: s.reps }
-      if (dominatesEffort(prior, next) || sameEffort(prior, next)) {
+      if (coversEffort(prior, next)) {
         isPr = false
         if (posIdx === position) isPosPr = false
       }
@@ -160,9 +151,8 @@ export function recomputePrsForExercise(snap: Snapshot, exerciseId: number): Sna
     if (ot !== st) return ot < st
     return o.id < s.id
   }
-  // Both passes below restate dominatesEffort / sameEffort above on weightKey
-  // (at least as heavy with at least as many reps). predictPrFlags calls those
-  // two directly, so the set logger's preview and the saved flag agree.
+  // predictPrFlags uses coversEffort too, so the set logger's preview and the
+  // saved flag agree.
 
   type Cand = SetRow & { weight: number; reps: number }
   const computePrSets = (
@@ -191,13 +181,12 @@ export function recomputePrsForExercise(snap: Snapshot, exerciseId: number): Sna
     const ordered = pool
       .slice()
       .sort((a, b) => (isPriorTo(a, b) ? -1 : isPriorTo(b, a) ? 1 : 0))
-    let frontier: { w: number; reps: number }[] = []
+    let frontier: Effort[] = []
     for (const s of ordered) {
-      const w = weightKey(s.weight)
-      if (frontier.some((f) => f.w >= w && f.reps >= s.reps)) continue
+      if (frontier.some((f) => coversEffort(f, s))) continue
       historical.add(s.id)
-      frontier = frontier.filter((f) => !(w >= f.w && s.reps >= f.reps))
-      frontier.push({ w, reps: s.reps })
+      frontier = frontier.filter((f) => !coversEffort(s, f))
+      frontier.push(s)
     }
     return { current, historical }
   }

@@ -10,7 +10,6 @@ export const darkColors = {
   primary: "#0077BC",
   primaryForeground: "#ffffff",
   navAccent: "#ffffff",
-  navAccentForeground: "#000000",
   secondary: "#3ee6c0",
   card: "#1f1f1f",
   cardElevated: "#262626",
@@ -18,7 +17,6 @@ export const darkColors = {
   borderStrong: "rgba(255,255,255,0.30)",
   destructive: "#ef4444",
   muted: "#9a9a9a",
-  accent: "#3ee6c0",
   inputBg: "#161616",
   // RGB of the translucent overlay used for subtle fills and hairlines:
   // white on the dark palette, black on the light one. Read it through
@@ -42,7 +40,6 @@ export const lightColors: typeof darkColors = {
   primary: "#0077BC",
   primaryForeground: "#ffffff",
   navAccent: "#0a0a0a",
-  navAccentForeground: "#ffffff",
   secondary: "#0d9488",
   card: "#ffffff",
   cardElevated: "#f5f5f5",
@@ -50,7 +47,6 @@ export const lightColors: typeof darkColors = {
   borderStrong: "rgba(0,0,0,0.30)",
   destructive: "#dc2626",
   muted: "#666666",
-  accent: "#0d9488",
   inputBg: "#f5f5f5",
   overlayRgb: "0,0,0",
   pr: "#e0b030",
@@ -60,5 +56,3 @@ export const lightColors: typeof darkColors = {
   gold: "#ca8a04",
   cat: LIGHT_CATEGORY_COLORS,
 }
-
-export type ThemeColors = typeof darkColors

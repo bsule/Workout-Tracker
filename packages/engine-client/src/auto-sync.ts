@@ -14,7 +14,8 @@
  *
  * Every path that leaves local and cloud in agreement calls markSynced().
  */
-import { SyncConflict, SyncQuotaError, type RemoteSnapshot, type SyncQuota } from './snapshot-http'
+import type { AutoSyncResult, AutoSyncSkip } from '@lift/core/sync/autoSync'
+import { SyncConflict, type RemoteSnapshot, type SyncQuota } from './snapshot-http'
 import type { EngineSync } from './sync-client'
 
 export const AUTO_SYNC_PERIOD_MS = 20 * 60 * 60 * 1000
@@ -52,21 +53,6 @@ export type SyncOutcome =
   | { kind: 'pushed'; quota: SyncQuota | null }
   | { kind: 'stale'; remoteEtag: string | null }
 
-export type AutoSyncSkip =
-  | 'in-flight'
-  | 'not-configured'
-  | 'not-hydrated'
-  | 'empty'
-  | 'not-due'
-  | 'cooling-down'
-  | 'cloud-newer'
-
-export type AutoSyncResult =
-  | { kind: 'skipped'; reason: AutoSyncSkip }
-  | { kind: 'synced' }
-  | { kind: 'stale' }
-  | { kind: 'failed'; error: unknown }
-
 export interface EngineSyncServiceOptions {
   /** Null when signed out or the engine is not open. */
   connection(): SyncConnection | null
@@ -78,12 +64,7 @@ export interface EngineSyncServiceOptions {
 export class EngineSyncService {
   private autoInFlight = false
   private lastAutoAttemptAt = 0
-  private lastQuota: SyncQuota | null = null
   constructor(private options: EngineSyncServiceOptions) {}
-
-  isConfigured(): boolean {
-    return this.options.connection() !== null
-  }
 
   private require(): SyncConnection {
     const connection = this.options.connection()
@@ -91,15 +72,10 @@ export class EngineSyncService {
     return connection
   }
 
-  private remember<T extends { quota: SyncQuota | null }>(result: T): T {
-    if (result.quota) this.lastQuota = result.quota
-    return result
-  }
-
   async syncNow(): Promise<SyncOutcome> {
     const { sync } = this.require()
     try {
-      const { quota } = this.remember(await sync.push())
+      const { quota } = await sync.push()
       this.options.clock.markSynced()
       return { kind: 'pushed', quota }
     } catch (error) {
@@ -109,7 +85,6 @@ export class EngineSyncService {
         this.options.clock.markCloudNewer(error.remoteEtag)
         return { kind: 'stale', remoteEtag: error.remoteEtag }
       }
-      if (error instanceof SyncQuotaError && error.quota) this.lastQuota = error.quota
       throw error
     }
   }
@@ -122,17 +97,12 @@ export class EngineSyncService {
     const remote = await sync.preview()
     let quota: SyncQuota | null
     try {
-      try {
-        ;({ quota } = this.remember(await sync.push(remote?.etag ?? null)))
-      } catch (error) {
-        // The cloud moved between the preview and the push. The refusal says
-        // which version it holds now, so overwrite that one (once).
-        if (!(error instanceof SyncConflict)) throw error
-        ;({ quota } = this.remember(await sync.push(error.remoteEtag)))
-      }
+      ;({ quota } = await sync.push(remote?.etag ?? null))
     } catch (error) {
-      if (error instanceof SyncQuotaError && error.quota) this.lastQuota = error.quota
-      throw error
+      // The cloud moved between the preview and the push. The refusal says
+      // which version it holds now, so overwrite that one (once).
+      if (!(error instanceof SyncConflict)) throw error
+      ;({ quota } = await sync.push(error.remoteEtag))
     }
     this.options.clock.markSynced()
     return { quota }
@@ -164,13 +134,7 @@ export class EngineSyncService {
 
   async fetchQuota(): Promise<SyncQuota | null> {
     const connection = this.options.connection()
-    if (!connection) return null
-    this.lastQuota = await connection.sync.quota()
-    return this.lastQuota
-  }
-
-  getCachedQuota(): SyncQuota | null {
-    return this.lastQuota
+    return connection ? connection.sync.quota() : null
   }
 
   /** Never throws. Cheap to call on every app open and foreground. */
@@ -209,11 +173,10 @@ export class EngineSyncService {
     }
   }
 
-  /** Test seam and sign-out: forget the in-process cooldown and quota. */
+  /** Test seam and sign-out: forget the in-process cooldown. */
   reset(): void {
     this.autoInFlight = false
     this.lastAutoAttemptAt = 0
-    this.lastQuota = null
   }
 }
 

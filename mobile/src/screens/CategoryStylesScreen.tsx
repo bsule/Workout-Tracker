@@ -11,10 +11,12 @@ import {
 } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import type { Category } from "@lift/core"
+import { canResetCategory } from "@lift/core/categoryStyles"
 import { Button } from "../components/Button"
 import { PopupModal } from "../components/PopupModal"
 import { DUR, LIST_ANIM, deferPastAnimation } from "../anim"
-import { theme, line, tint } from "../theme/theme"
+import { theme, line } from "../theme/theme"
+import { overlayCardStyles } from "../components/OverlayCard"
 import {
   COLOR_PALETTE,
   useCategoryStyles,
@@ -25,6 +27,7 @@ type EditorState =
   | { mode: "create" }
 
 export function CategoryStylesScreen() {
+  const categoryStyles = useCategoryStyles()
   const {
     categories,
     labels,
@@ -35,7 +38,7 @@ export function CategoryStylesScreen() {
     resetCategory,
     addCategory,
     removeCategory,
-  } = useCategoryStyles()
+  } = categoryStyles
 
   // `editor` outlives `editorOpen`, so the card keeps its title and buttons
   // while it fades out.
@@ -159,13 +162,7 @@ export function CategoryStylesScreen() {
         }
         canDelete={editor?.mode === "edit" && !isDefault(editor.category)}
         canReset={
-          editor?.mode === "edit" &&
-          isDefault(editor.category) &&
-          (!!labels[editor.category] && labels[editor.category] !== editor.category
-            ? colors[editor.category] != null ||
-              labels[editor.category] !==
-                DEFAULT_LABEL_FALLBACK[editor.category]
-            : colors[editor.category] != null)
+          editor?.mode === "edit" && canResetCategory(categoryStyles, editor.category)
         }
         onCancel={closeEditor}
         onSave={(label, color) => {
@@ -187,20 +184,6 @@ export function CategoryStylesScreen() {
       />
     </View>
   )
-}
-
-// Local copy of the built-in defaults — used only for the "is it different
-// from default" check in the reset-button visibility logic. The provider
-// owns the actual labels, but this avoids re-exporting an internal map.
-const DEFAULT_LABEL_FALLBACK: Record<string, string> = {
-  abs: "Abs",
-  back: "Back",
-  biceps: "Biceps",
-  cardio: "Cardio",
-  chest: "Chest",
-  legs: "Legs",
-  shoulders: "Shoulders",
-  triceps: "Triceps",
 }
 
 function CategoryEditorModal({
@@ -367,16 +350,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
-  modalInput: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    backgroundColor: tint(0.04),
-    borderColor: theme.colors.border,
-    borderWidth: 1,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[3],
-  },
+  modalInput: { ...overlayCardStyles.input, fontSize: theme.fontSize.base },
   paletteLabel: {
     color: theme.colors.muted,
     fontSize: theme.fontSize.xs,
@@ -398,10 +372,7 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: theme.colors.foreground,
   },
-  modalActions: {
-    flexDirection: "row",
-    gap: theme.spacing[3],
-  },
+  modalActions: overlayCardStyles.actions,
   modalSecondaryActions: {
     flexDirection: "row",
     gap: theme.spacing[3],

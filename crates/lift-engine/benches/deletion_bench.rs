@@ -57,21 +57,13 @@ fn main() {
                 prs::recompute(&mut expected, None);
                 assert_eq!(s, &expected);
             }
-            let mut sorted = times.clone();
-            sorted.sort_by(f64::total_cmp);
-            let median = sorted[sorted.len() / 2];
+            let median = shared::median(&times);
             println!("{count:>7} sets {case:<14} {median:>8.3} ms");
             results.push(json!({"sets":count,"case":case,"samplesMs":times,"medianMs":median}));
         }
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/local");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("rust-deletion-cases.json"),
-        serde_json::to_string_pretty(
-            &json!({"kind":"desktop-memory-deletion-cases","results":results}),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    shared::save_results(
+        "rust-deletion-cases.json",
+        &json!({"kind":"desktop-memory-deletion-cases","results":results}),
+    );
 }

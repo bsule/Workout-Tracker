@@ -64,7 +64,7 @@ impl BrowserEngine {
     }
     pub fn query(&self, query_json: &str) -> Result<String, JsValue> {
         let query = serde_json::from_str(query_json).map_err(error)?;
-        serde_json::to_string(&self.engine.try_query(query).map_err(error)?).map_err(error)
+        serde_json::to_string(&self.engine.query(query)).map_err(error)
     }
     pub fn prepare(
         &mut self,
@@ -110,56 +110,5 @@ impl BrowserEngine {
         }
         self.pending = None;
         Ok(())
-    }
-}
-fn decode(bytes: &[u8]) -> Result<(Snapshot, bool), JsValue> {
-    let (mut snapshot, migrated) =
-        lift_codec::decode_snapshot(bytes, 128 * 1024 * 1024).map_err(error)?;
-    if migrated {
-        // Schema bumps v8 and v9 exist to make every load recompute PRs.
-        lift_domain::prs::recompute(&mut snapshot, None);
-    }
-    lift_domain::model::repair(&mut snapshot);
-    Ok((snapshot, migrated))
-}
-/// Snapshot JSON, migrated and with PR flags recomputed when it was older.
-#[wasm_bindgen]
-pub fn decode_snapshot(bytes: &[u8]) -> Result<String, JsValue> {
-    serde_json::to_string(&decode(bytes)?.0).map_err(error)
-}
-/// `{"snapshot": ..., "migrated": bool}`.
-#[wasm_bindgen]
-pub fn decode_snapshot_info(bytes: &[u8]) -> Result<String, JsValue> {
-    let (snapshot, migrated) = decode(bytes)?;
-    serde_json::to_string(&serde_json::json!({"snapshot":snapshot,"migrated":migrated}))
-        .map_err(error)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn older_snapshots_report_migration_and_get_fresh_pr_flags() {
-        use std::io::Write;
-        let f: serde_json::Value =
-            serde_json::from_str(include_str!("../../../tests/engine-parity/prs.json")).unwrap();
-        let mut input = f[0]["input"].clone();
-        input["schema_version"] = serde_json::json!(8);
-        let mut g = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
-        g.write_all(input.to_string().as_bytes()).unwrap();
-        let out: serde_json::Value =
-            serde_json::from_str(&super::decode_snapshot_info(&g.finish().unwrap()).unwrap())
-                .unwrap();
-        assert_eq!(out["migrated"], true);
-        let expected = &f[0]["expected"]["sets"];
-        for (a, b) in out["snapshot"]["sets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(expected.as_array().unwrap())
-        {
-            for k in ["is_pr", "was_pr", "is_position_pr", "was_position_pr"] {
-                assert_eq!(a[k], b[k], "{k}");
-            }
-        }
     }
 }

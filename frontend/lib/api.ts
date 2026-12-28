@@ -7,9 +7,10 @@
  * `@lift/core` sync module, not these RPC-style endpoints.
  */
 
-import type { AuthResponse, User } from "@/types"
+import { ApiError, createAuthApi } from "@lift/core/authApi"
+import type { User } from "@/types"
 
-const API_BASE =
+export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8787/api"
 
 const TOKEN_KEY = "lift.token"
@@ -57,15 +58,7 @@ export function setCachedUser(user: User | null) {
   }
 }
 
-export class ApiError extends Error {
-  status: number
-  data: unknown
-  constructor(status: number, message: string, data: unknown) {
-    super(message)
-    this.status = status
-    this.data = data
-  }
-}
+export { ApiError }
 
 /** Paths that should NOT trigger a 401 redirect — the caller (login form,
  *  AuthProvider mount probe) handles 401 itself. */
@@ -79,68 +72,4 @@ function handleUnauthorized(path: string) {
   window.location.replace("/login")
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken()
-  const headers = new Headers(init.headers)
-  if (init.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json")
-  }
-  if (token) headers.set("Authorization", `Token ${token}`)
-
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers })
-
-  if (res.status === 204) return undefined as T
-
-  const contentType = res.headers.get("content-type") ?? ""
-  const body = contentType.includes("application/json")
-    ? await res.json()
-    : await res.text()
-
-  if (res.status === 401) handleUnauthorized(path)
-
-  if (!res.ok) {
-    const message =
-      typeof body === "object" && body
-        ? extractErrorMessage(body)
-        : // Not from our API (a gateway's HTML page), so not for the user.
-          `The server had a problem (${res.status}). Try again.`
-    throw new ApiError(res.status, message, body)
-  }
-  return body as T
-}
-
-function extractErrorMessage(body: Record<string, unknown>): string {
-  if (typeof body.detail === "string") return body.detail
-  for (const value of Object.values(body)) {
-    if (Array.isArray(value) && typeof value[0] === "string") return value[0]
-    if (typeof value === "string") return value
-  }
-  return "Request failed"
-}
-
-export const api = {
-  signup(payload: { username: string; email: string; password: string }) {
-    return request<AuthResponse>("/auth/signup/", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    })
-  },
-  login(payload: { username: string; password: string }) {
-    return request<AuthResponse>("/auth/login/", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    })
-  },
-  logout() {
-    return request<void>("/auth/logout/", { method: "POST" })
-  },
-  me() {
-    return request<User>("/auth/me/")
-  },
-  updateProfile(patch: Partial<Pick<User, "username" | "email">>) {
-    return request<User>("/auth/me/", {
-      method: "PATCH",
-      body: JSON.stringify(patch),
-    })
-  },
-}
+export const api = createAuthApi({ apiBase: API_BASE, getToken, onUnauthorized: handleUnauthorized })

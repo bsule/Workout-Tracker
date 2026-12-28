@@ -1,7 +1,7 @@
 import {test,vi} from 'vitest'
 import {writeFileSync} from 'node:fs'
 import {emptySnapshot} from '../../packages/core/src/store/schema'
-import {setSnapshot,getState} from '../../packages/core/src/store/store'
+import {markHydrated,getState} from '../../packages/core/src/store/store'
 import {importSnapshotJson} from '../../packages/core/src/import/snapshotJson'
 import {installMemoryStorage} from '../../tests/helpers/store'
 
@@ -9,7 +9,7 @@ test('generate JSON import and repeated merge oracles',async()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date('2026-01-01T12:00:00.000Z'))
   try{
     installMemoryStorage()
-    const initial=emptySnapshot('json-test');initial.gyms=[{id:100000,name:'Home'}];setSnapshot(initial)
+    const initial=emptySnapshot('json-test');initial.gyms=[{id:100000,name:'Home'}];markHydrated(initial)
     const set=(weight:number,reps:number,order:number)=>({weight_kg:weight,reps,order,created_at:'2025-01-01T12:00:00.000Z'})
     const exercise=(name:string,kind:string,sets:any[])=>({exercise:{name,category:'chest',kind},sets,order:0,note:' exercise note '})
     const data={version:2,saved_gyms:['HOME','Other'],custom_exercises:[{name:'  Custom   lift ',category:'custom-category',kind:'weight_reps'}],day_notes:[{date:'2025-01-01',text:'day note'}],workouts:[

@@ -25,13 +25,13 @@ import { useEngineDataApi } from "@lift/engine-client/react"
 import { Button } from "../components/Button"
 import { confirmOnce, useConfirmGate } from "../components/confirmOnce"
 import { theme } from "../theme/theme"
+import { dataScreenStyles } from "./dataScreenStyles"
 import { formatTimestamp } from "../format"
 import { Card } from "../components/Card"
 
 type PendingImport =
   | {
       kind: "snapshot"
-      uri: string
       text: string
       workoutCount: number
       setCount: number
@@ -41,7 +41,6 @@ type PendingImport =
     }
   | {
       kind: "fitnotes"
-      uri: string
       text: string
       rowCount: number
     }
@@ -64,6 +63,10 @@ export function ImportExportScreen() {
   async function shareFile(filename: string, body: string, mime: string) {
     const uri = (FileSystem.cacheDirectory ?? "") + filename
     await FileSystem.writeAsStringAsync(uri, body)
+    await shareUri(uri, { mimeType: mime, UTI: undefined })
+  }
+
+  async function shareUri(uri: string, options: Sharing.SharingOptions) {
     const available = await Sharing.isAvailableAsync()
     if (!available) {
       Alert.alert(
@@ -72,7 +75,7 @@ export function ImportExportScreen() {
       )
       return
     }
-    await Sharing.shareAsync(uri, { mimeType: mime, UTI: undefined })
+    await Sharing.shareAsync(uri, options)
   }
 
   // The engine always opens with its data API on mobile; say so rather than
@@ -106,15 +109,7 @@ export function ImportExportScreen() {
     setError(null)
     try {
       const { uri, filename } = await writeFitnotesDbToCache(undefined, dataApi)
-      const available = await Sharing.isAvailableAsync()
-      if (!available) {
-        Alert.alert(
-          "Sharing unavailable",
-          `File saved to ${uri}, but the share sheet isn't available on this device.`
-        )
-        return
-      }
-      await Sharing.shareAsync(uri, {
+      await shareUri(uri, {
         mimeType: "application/zip",
         UTI: "public.zip-archive",
         dialogTitle: filename,
@@ -152,7 +147,6 @@ export function ImportExportScreen() {
         }
         setPending({
           kind: "snapshot",
-          uri: asset.uri,
           text,
           workoutCount: p.workoutCount,
           setCount: p.setCount,
@@ -170,7 +164,6 @@ export function ImportExportScreen() {
         }
         setPending({
           kind: "fitnotes",
-          uri: asset.uri,
           text,
           rowCount: p.rowCount,
         })
@@ -431,42 +424,7 @@ function ModeRow({
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    padding: theme.spacing[4],
-    gap: theme.spacing[3],
-    paddingBottom: theme.spacing[8],
-  },
-  subtitle: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
-  },
-  section: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.xs,
-    fontWeight: "800",
-    textTransform: "uppercase",
-    letterSpacing: 1.5,
-    marginTop: theme.spacing[3],
-  },
-  rowTitle: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: "600",
-  },
-  help: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.xs,
-    lineHeight: 17,
-  },
-  error: {
-    color: theme.colors.destructive,
-    fontSize: theme.fontSize.sm,
-  },
-  actionsRow: {
-    flexDirection: "row",
-    gap: theme.spacing[3],
-  },
+  ...dataScreenStyles,
   modeRow: {
     flexDirection: "row",
     gap: theme.spacing[3],
@@ -494,12 +452,5 @@ const styles = StyleSheet.create({
   busyOverlay: {
     alignItems: "center",
     paddingVertical: theme.spacing[4],
-  },
-  previewBox: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing[3],
-    gap: theme.spacing[2],
   },
 })

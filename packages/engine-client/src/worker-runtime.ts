@@ -10,7 +10,7 @@ export interface WasmEngine {
 export interface WasmFactory {
   new(snapshot: string, revision: number, generation: number, nextId: number): WasmEngine
 }
-export type WorkerOperation = 'open' | 'query' | 'execute' | 'replace_snapshot' | 'close'
+export type WorkerOperation = 'open' | 'query' | 'execute' | 'close'
 export interface WorkerMessage {
   requestId: string; sessionId: string
   operation: WorkerOperation
@@ -44,7 +44,7 @@ function isEmptyDataset(snapshot: unknown): boolean {
  * existing origin-wide lift:store-editor lock. `factory` may be a promise
  * (Wasm still initializing); messages queue until it resolves. */
 export function installWorkerRuntime(scope: Pick<Worker, 'postMessage' | 'addEventListener'>, factory: WasmFactory | Promise<WasmFactory>) {
-  let session: {id: string; generation: number; nextId: number; engine: WasmEngine; storage: BrowserStorage} | null = null
+  let session: {id: string; generation: number; engine: WasmEngine; storage: BrowserStorage} | null = null
   let queue: Promise<void>=Promise.resolve()
   const ready = Promise.resolve(factory)
   scope.addEventListener('message',event=>{
@@ -67,7 +67,7 @@ export function installWorkerRuntime(scope: Pick<Worker, 'postMessage' | 'addEve
             const revision=loaded?.meta.revision??0
             const nextId=Math.max(loaded?.meta.next_id??1,nextIdAbove(snapshot))
             const engine=new Factory(JSON.stringify(snapshot),revision,generation,nextId)
-            session={id:request.sessionId,generation,nextId,engine,storage}
+            session={id:request.sessionId,generation,engine,storage}
             result={generation,revision}
           }catch(error){storage.close();throw error}
         }else{
@@ -85,32 +85,11 @@ export function installWorkerRuntime(scope: Pick<Worker, 'postMessage' | 'addEve
               const prepared:WriteSet=JSON.parse(session.engine.prepare(id,JSON.stringify(request.payload.command),String(request.payload.now),String(request.payload.today)))
               try {await session.storage.commit(prepared)}
               catch(error){session.engine.discard(id);throw error}
-              session.nextId=Math.max(session.nextId,prepared.next_id)
               // If publication fails after commit, discard this session rather
               // than accept further commands against an older memory revision.
               try{result=JSON.parse(session.engine.publish(id))}
               catch(error){session.engine.free();session.storage.close();session=null;throw error}
             }
-          }else if(request.operation==='replace_snapshot'){
-            const snap=request.payload.snapshot as Record<string,unknown>
-            if(!snap||typeof snap!=='object')throw new Error('Invalid replacement snapshot.')
-            const gen=request.payload.generation===undefined?session.generation+1:Number(request.payload.generation)
-            if(gen!==session.generation+1)throw new Error('Stale dataset generation.')
-            const rev=request.payload.revision===undefined?1:Number(request.payload.revision)
-            if(!Number.isSafeInteger(rev)||rev<1)throw new Error('Invalid replacement revision.')
-            // The allocator only moves forward: ids of rows deleted before the
-            // replacement are never handed out again.
-            const nextId=Math.max(session.nextId,nextIdAbove(snap))
-            // Validate first. A snapshot the engine refuses leaves storage and
-            // the current engine as they were.
-            const replacement=new Factory(JSON.stringify(snap),rev,gen,nextId)
-            try{await session.storage.replaceSnapshot(snap,gen,rev,nextId)}
-            catch(error){replacement.free();throw error}
-            session.engine.free()
-            session.engine=replacement
-            session.generation=gen
-            session.nextId=nextId
-            result={generation:gen,revision:rev}
           }else if(request.operation==='close'){
             session.engine.free();session.storage.close();session=null
           }else{

@@ -97,15 +97,48 @@ jobs:
         run: npm ci --workspace lift-mobile --include-workspace-root=false --no-fund
         working-directory: .
 
-      - name: Install Rust toolchain and targets
+      - name: Fingerprint native compatibility
+        id: native
         if: steps.app-cache.outputs.cache-hit != 'true'
+        working-directory: .
+        env:
+          BUILD_CONFIGURATION: ${{ inputs.configuration }}
+          BUILD_TOOLCHAIN: ${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}
+        run: node scripts/ci/ios-native-fingerprint.mjs
+
+      - name: Restore compatible native IPA
+        id: native-base
+        if: steps.app-cache.outputs.cache-hit != 'true' && !inputs.force_rebuild && inputs.configuration == 'Release'
+        uses: actions/cache/restore@v6
+        with:
+          path: target/ios-native-base
+          key: ios-repack-v1-${{ steps.native.outputs.fingerprint }}
+
+      - name: Repack JavaScript into compatible IPA
+        id: repack
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.native-base.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/target/mobile-artifacts/ios" "$GITHUB_WORKSPACE/target/ios-repacked"
+          VERSION=$(node -p "require('./app.json').expo.version")
+          npx --yes --package=@expo/repack-app@0.10.4 repack-app . \
+            --platform ios --js-bundle-only --embed-bundle-assets \
+            --source-app "$GITHUB_WORKSPACE/target/ios-native-base/base.ipa" \
+            --output "$GITHUB_WORKSPACE/target/ios-repacked/lift-${VERSION}-unsigned.ipa"
+          python3 "$GITHUB_WORKSPACE/scripts/ci/verify-ios-repack.py" \
+            "$GITHUB_WORKSPACE/target/ios-native-base/base.ipa" \
+            "$GITHUB_WORKSPACE/target/ios-repacked/lift-${VERSION}-unsigned.ipa"
+          cp "$GITHUB_WORKSPACE/target/ios-repacked/lift-${VERSION}-unsigned.ipa" "$GITHUB_WORKSPACE/target/mobile-artifacts/ios/"
+
+      - name: Install Rust toolchain and targets
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         working-directory: .
         run: |
           rustup show
           rustup target add aarch64-apple-ios
 
       - name: Cache Rust compilation
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         uses: Swatinem/rust-cache@v2
         with:
           key: ios-device
@@ -113,20 +146,20 @@ jobs:
           cache-on-failure: true
 
       - name: Prepare Rust native module
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         working-directory: .
         run: node scripts/engine/prepare-native.mjs ios
 
       - name: Expo prebuild (generate ios/)
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         run: npx expo prebuild --platform ios --clean --no-install
 
       - name: Install compiler cache
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         run: command -v ccache || brew install ccache
 
       - name: Cache CocoaPods and Xcode compilation
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         uses: actions/cache@v6
         with:
           path: |
@@ -140,12 +173,12 @@ jobs:
             ios-native-v1-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ inputs.configuration }}-${{ hashFiles('package-lock.json', 'mobile/**/*.podspec') }}-
 
       - name: Install CocoaPods
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         run: pod install
         working-directory: mobile/ios
 
       - name: Resolve Xcode scheme from app.json
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         id: scheme
         run: |
           SCHEME=$(node -e "console.log(require('./app.json').expo.name)")
@@ -154,7 +187,7 @@ jobs:
           xcodebuild -workspace ios/*.xcworkspace -list 2>&1 | sed -n '/Schemes:/,/^$/p' || true
 
       - name: Build .app (unsigned)
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         run: |
           set -euo pipefail
           xcodebuild \
@@ -174,7 +207,7 @@ jobs:
             build
 
       - name: Package unsigned .ipa
-        if: steps.app-cache.outputs.cache-hit != 'true'
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         run: |
           set -euo pipefail
           BUILD_ROOT="$GITHUB_WORKSPACE/mobile/build"
@@ -207,6 +240,20 @@ jobs:
           BUILD_PLATFORM: ios
         run: python3 scripts/ci/verify-mobile-artifact.py
 
+      - name: Stage native base after a full Release build
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success' && steps.native-base.outputs.cache-hit != 'true' && inputs.configuration == 'Release'
+        working-directory: .
+        run: |
+          mkdir -p target/ios-native-base
+          cp target/mobile-artifacts/ios/*.ipa target/ios-native-base/base.ipa
+
+      - name: Save compatible native IPA
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success' && steps.native-base.outputs.cache-hit != 'true' && inputs.configuration == 'Release'
+        uses: actions/cache/save@v6
+        with:
+          path: target/ios-native-base
+          key: ios-repack-v1-${{ steps.native.outputs.fingerprint }}
+
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v7
         with:
@@ -221,5 +268,6 @@ jobs:
           CACHE_HIT: ${{ steps.app-cache.outputs.cache-hit }}
           FINGERPRINT: ${{ steps.inputs.outputs.fingerprint }}
         run: |
+          echo "Repack result: ${{ steps.repack.outcome }}" >> "$GITHUB_STEP_SUMMARY"
           echo "App fingerprint: $FINGERPRINT" >> "$GITHUB_STEP_SUMMARY"
           echo "Reused identical app: ${CACHE_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"

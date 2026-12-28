@@ -4,6 +4,7 @@ import * as syncModule from "@lift/core/sync"
 import { serialize } from "@lift/core/store/blob"
 import * as M from "@lift/core/store/mutations"
 import { blankSnapshot, workout } from "./helpers/build"
+import { installFakeCloud } from "./helpers/cloud"
 import { installMemoryStorage, resetStore } from "./helpers/store"
 
 // Looking at the cloud copy (the conflict dialog and the restore screens show
@@ -12,36 +13,7 @@ import { installMemoryStorage, resetStore } from "./helpers/store"
 // server accepted it, and the cloud copy from the other device was overwritten
 // without a prompt. Taking the cloud copy (applyRemoteBytes) is what adopts it.
 
-// A minimal cloud: one blob and its etag. A PUT whose If-Match is not the
-// current etag is refused with 412, as the worker does.
-let cloud: { bytes: Uint8Array; etag: string } | null
-let version: number
-const realFetch = globalThis.fetch
-
-function installCloud() {
-  version = 0
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
-    if (!url.endsWith("/sync/snapshot")) return new Response("not found", { status: 404 })
-    if (!init?.method || init.method === "GET") {
-      if (!cloud) return new Response(null, { status: 204 })
-      return new Response(cloud.bytes, { status: 200, headers: { etag: `"${cloud.etag}"` } })
-    }
-    const headers = new Headers(init.headers)
-    const ifMatch = headers.get("If-Match")?.replace(/"/g, "") ?? null
-    const ifNoneMatch = headers.get("If-None-Match")
-    const current = cloud?.etag ?? null
-    const ok = ifNoneMatch === "*" ? current == null : ifMatch === current
-    if (!ok) return Response.json({ etag: current }, { status: 412 })
-    version++
-    cloud = { bytes: new Uint8Array(init.body as ArrayBuffer), etag: `v${version}` }
-    return Response.json({
-      etag: cloud.etag,
-      quota: { used: 1, limit: 5, remaining: 4, resets_at: "2026-01-02T00:00:00Z" },
-    })
-  }) as typeof fetch
-}
-
+let cloud: ReturnType<typeof installFakeCloud>
 let transport: CloudflareTransport
 
 beforeEach(() => {
@@ -49,8 +21,7 @@ beforeEach(() => {
   resetStore()
   configureSyncClock(null)
   autoSync._resetAutoSyncState()
-  installCloud()
-  cloud = null
+  cloud = installFakeCloud()
   transport = new CloudflareTransport({
     apiBase: "http://localhost:8787/api",
     getToken: () => "secret-token",
@@ -59,7 +30,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  globalThis.fetch = realFetch
+  cloud.restore()
   syncModule.configureSync(null)
 })
 
@@ -69,8 +40,7 @@ async function otherDevicePushes(workouts: number) {
   snap.workouts = Array.from({ length: workouts }, (_, i) =>
     workout(900 + i, `2026-04-${String(i + 1).padStart(2, "0")}`)
   )
-  version++
-  cloud = { bytes: await serialize(snap), etag: `v${version}` }
+  cloud.put(await serialize(snap))
 }
 
 describe("previewRemote", () => {
@@ -78,7 +48,7 @@ describe("previewRemote", () => {
     M.createWorkout("2026-05-01")
     expect((await autoSync.syncNow()).kind).toBe("pushed")
     await otherDevicePushes(3)
-    const otherDevices = cloud!.etag
+    const otherDevices = cloud.current!.etag
 
     expect((await autoSync.syncNow()).kind).toBe("stale")
     // The conflict dialog reads the cloud copy to show what is in it...
@@ -86,7 +56,7 @@ describe("previewRemote", () => {
     expect(preview?.workoutCount).toBe(3)
     // ...the user picks Later, then presses Sync now again: still refused.
     expect((await autoSync.syncNow()).kind).toBe("stale")
-    expect(cloud!.etag).toBe(otherDevices)
+    expect(cloud.current!.etag).toBe(otherDevices)
   })
 
   it("leaves the device's etag as it was", async () => {
@@ -104,7 +74,7 @@ describe("previewRemote", () => {
     await otherDevicePushes(2)
     const preview = await autoSync.previewRemote()
     await autoSync.applyRemoteBytes(preview!.bytes)
-    expect(transport.getEtag()).toBe(cloud!.etag)
+    expect(transport.getEtag()).toBe(cloud.current!.etag)
     // Local now is the cloud copy, so the next push goes through.
     M.createWorkout("2026-05-20")
     expect((await autoSync.syncNow()).kind).toBe("pushed")

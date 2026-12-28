@@ -5,7 +5,12 @@ use crate::{
     names::{self, normalize, ExerciseLookup},
     set_values_key, CodecError,
 };
-use lift_domain::{commands::Context, model::*, prs};
+use lift_domain::{
+    ai::valid_date,
+    commands::{Context, EXERCISE_KINDS},
+    model::*,
+    prs,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 fn text(v: &Value) -> String {
@@ -16,25 +21,9 @@ fn text(v: &Value) -> String {
     }
 }
 fn kind(v: &Value) -> Option<&str> {
-    v.as_str().map(str::trim).filter(|s| {
-        [
-            "weight_reps",
-            "distance_time",
-            "bodyweight_reps",
-            "time_only",
-        ]
-        .contains(s)
-    })
-}
-fn date_shape(s: &str) -> bool {
-    s.len() == 10
-        && s.bytes().enumerate().all(|(i, c)| {
-            if i == 4 || i == 7 {
-                c == b'-'
-            } else {
-                c.is_ascii_digit()
-            }
-        })
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| EXERCISE_KINDS.contains(s))
 }
 fn row_values(s: &SetRow) -> String {
     set_values_key(s.weight, s.reps, s.distance_m, s.time_seconds)
@@ -47,7 +36,7 @@ fn file_values(s: &Value) -> String {
         s["time_seconds"].as_f64(),
     )
 }
-fn new_exercise(v: &Value, id: u64, name: String, force_custom: bool) -> ExerciseRow {
+pub(crate) fn new_exercise(v: &Value, id: u64, name: String, force_custom: bool) -> ExerciseRow {
     let category = text(&v["category"]).trim().to_lowercase();
     let default_kind = lift_domain::commands::default_kind_for_category(&category);
     ExerciseRow {
@@ -85,7 +74,7 @@ impl Orders {
         self.max = self.max.max(order);
     }
 }
-fn planned_set(s: &Value, id: u64, weid: u64, order: i64, now: &str) -> SetRow {
+fn file_set(s: &Value, id: u64, weid: u64, order: i64, now: &str, is_planned: bool) -> SetRow {
     SetRow {
         id,
         workout_exercise_id: weid,
@@ -94,7 +83,7 @@ fn planned_set(s: &Value, id: u64, weid: u64, order: i64, now: &str) -> SetRow {
         distance_m: s["distance_m"].as_f64(),
         distance_unit_display: text(&s["distance_unit_display"]),
         time_seconds: s["time_seconds"].as_f64(),
-        is_planned: true,
+        is_planned,
         is_pr: false,
         was_pr: false,
         is_position_pr: false,
@@ -196,7 +185,7 @@ pub fn import(
                 text(&n["text"])
             };
             let note = note.trim();
-            if date_shape(date) && !note.is_empty() && note_dates.insert(date.to_string()) {
+            if valid_date(date) && !note.is_empty() && note_dates.insert(date.to_string()) {
                 result.day_notes.push(DayNoteRow {
                     date: date.into(),
                     text: note.into(),
@@ -265,7 +254,7 @@ pub fn import(
             errors.push(json!({"row":wi+1,"message":"Workout missing date."}));
             continue;
         };
-        if !date_shape(date) {
+        if !valid_date(date) {
             errors.push(json!({"row":wi+1,"message":format!("Bad workout date \"{date}\".")}));
             continue;
         }
@@ -403,27 +392,10 @@ pub fn import(
                 };
                 orders.entry(weid).or_insert_with(Orders::new).add(order);
                 *counts.entry(weid).or_default() += 1;
-                result.sets.push(SetRow {
-                    id: ids.next(),
-                    workout_exercise_id: weid,
-                    weight: s["weight_kg"].as_f64(),
-                    reps: s["reps"].as_f64(),
-                    distance_m: s["distance_m"].as_f64(),
-                    distance_unit_display: text(&s["distance_unit_display"]),
-                    time_seconds: s["time_seconds"].as_f64(),
-                    is_planned: false,
-                    is_pr: s["is_pr"].as_bool().unwrap_or(false),
-                    was_pr: s["was_pr"].as_bool().unwrap_or(false),
-                    is_position_pr: false,
-                    was_position_pr: false,
-                    note: text(&s["note"]),
-                    order,
-                    created_at: s["created_at"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(&ctx.now)
-                        .into(),
-                });
+                let mut row = file_set(s, ids.next(), weid, order, &ctx.now, false);
+                row.is_pr = s["is_pr"].as_bool().unwrap_or(false);
+                row.was_pr = s["was_pr"].as_bool().unwrap_or(false);
+                result.sets.push(row);
                 imported += 1;
             }
             // Planned sets, after the logged ones (`planned_sets`, which an
@@ -460,7 +432,7 @@ pub fn import(
                 o.add(order);
                 result
                     .sets
-                    .push(planned_set(s, ids.next(), weid, order, &ctx.now));
+                    .push(file_set(s, ids.next(), weid, order, &ctx.now, true));
             }
         }
     }

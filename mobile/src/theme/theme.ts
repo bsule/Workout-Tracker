@@ -20,8 +20,6 @@ export const theme = {
   spacing: { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 8: 32, 10: 40 },
   font: {
     body: "System",
-    bodyBold: "System",
-    display: "System",
     mono: "Menlo",
   },
   fontSize: {
@@ -35,8 +33,6 @@ export const theme = {
     "3xl": 38,
   },
 }
-
-export type Theme = typeof theme
 
 /** True when the light palette is active. */
 export function isLight(): boolean {
@@ -63,8 +59,4 @@ export function withAlpha(hex: string, alpha: number): string {
   if (!m) return tint(alpha)
   const n = parseInt(m[1], 16)
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
-}
-
-export function categoryColor(slug: string): string {
-  return theme.colors.cat[slug] ?? theme.colors.muted
 }

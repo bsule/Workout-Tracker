@@ -159,9 +159,6 @@ impl<T> Table<T> {
     pub fn ordinal(&self, i: usize) -> Option<i64> {
         self.locate(i).map(|(c, o)| self.0.chunks[c].ords[o])
     }
-    pub fn first(&self) -> Option<&T> {
-        self.get(0)
-    }
     pub fn shares_storage_with(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
@@ -217,11 +214,6 @@ impl<T: Clone> Table<T> {
             }));
         }
         inner.len += 1;
-    }
-    pub fn extend(&mut self, rows: impl IntoIterator<Item = T>) {
-        for row in rows {
-            self.push(row);
-        }
     }
     pub fn clear(&mut self) {
         if self.0.len == 0 {
@@ -381,13 +373,6 @@ impl<T: Clone> Table<T> {
             }
         }
     }
-    /// Copies every chunk. Prefer `get_mut` or `update_where` on large tables.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
-        self.inner()
-            .chunks
-            .iter_mut()
-            .flat_map(|c| Arc::make_mut(c).rows.iter_mut())
-    }
 }
 
 impl<T> std::ops::Index<usize> for Table<T> {
@@ -406,13 +391,6 @@ impl<'a, T> IntoIterator for &'a Table<T> {
     type IntoIter = Iter<'a, T>;
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
-    }
-}
-impl<T: Clone> IntoIterator for Table<T> {
-    type Item = T;
-    type IntoIter = std::vec::IntoIter<T>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter().cloned().collect::<Vec<_>>().into_iter()
     }
 }
 impl<T: Serialize> Serialize for Table<T> {

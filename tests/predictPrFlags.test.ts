@@ -3,6 +3,7 @@ import * as M from "@lift/core/store/mutations"
 import { predictPrFlags } from "@lift/core/store/prs"
 import { getState } from "@lift/core/store/store"
 import { installMemoryStorage, resetStore } from "./helpers/store"
+import { seededRandom } from "./helpers/build"
 
 // The set logger's tap-time preview (predictPrFlags) and the flag the store
 // saves (recomputePrsForExercise) share one record rule in prs.ts. Log a
@@ -15,11 +16,7 @@ beforeEach(() => {
 })
 
 it("predicts the same PR and position-PR flags the store saves", () => {
-  let seed = 7
-  const random = (max: number) => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed % max
-  }
+  const random = seededRandom(7)
   const ex = M.createExercise({ name: "Parity Press", category: "chest" })
   let checked = 0
   for (let day = 1; day <= 25; day++) {
@@ -81,11 +78,7 @@ it("counts sets queued by a fast second tap before they reach the store", () => 
 })
 
 it("matches the store for random bursts of queued sets", () => {
-  let seed = 11
-  const random = (max: number) => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed % max
-  }
+  const random = seededRandom(11)
   const ex = M.createExercise({ name: "Burst Bench", category: "chest" })
   let checked = 0
   for (let day = 1; day <= 20; day++) {

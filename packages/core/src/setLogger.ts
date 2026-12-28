@@ -274,7 +274,7 @@ export interface SetValueText {
   reps: string
 }
 
-const METERS_PER: Record<string, number> = { mi: 1609.344, km: 1000, ft: 0.3048, m: 1 }
+export const METERS_PER: Record<string, number> = { mi: 1609.344, km: 1000, ft: 0.3048, m: 1 }
 
 /** "25:00", or "1:02:03" past an hour. */
 export function formatClock(seconds: number): string {

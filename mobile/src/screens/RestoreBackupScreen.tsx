@@ -4,19 +4,18 @@ import { mobileSync, type CloudPreview } from "../sync/engineSync"
 import { Button } from "../components/Button"
 import { StaticSafeAreaView } from "../components/StaticSafeAreaView"
 import { theme } from "../theme/theme"
+import { dataScreenStyles } from "./dataScreenStyles"
 import { formatTimestamp } from "../format"
 import { Card } from "../components/Card"
 
 export function RestoreBackupScreen({ onDismiss }: { onDismiss: () => void }) {
   const [busy, setBusy] = useState<null | "cloud-preview" | "cloud-apply">(null)
   const [error, setError] = useState<string | null>(null)
-  const [info, setInfo] = useState<string | null>(null)
   const [cloudPreview, setCloudPreview] = useState<CloudPreview | null>(null)
 
   async function loadCloudPreview() {
     setBusy("cloud-preview")
     setError(null)
-    setInfo(null)
     try {
       const p = await mobileSync.previewRemote()
       if (!p) {
@@ -37,7 +36,6 @@ export function RestoreBackupScreen({ onDismiss }: { onDismiss: () => void }) {
     setError(null)
     try {
       await mobileSync.applyRemote(cloudPreview)
-      setInfo("Restored from cloud. Continuing…")
       onDismiss()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't apply cloud backup.")
@@ -102,7 +100,6 @@ export function RestoreBackupScreen({ onDismiss }: { onDismiss: () => void }) {
         </Card>
 
         {error && <Text style={styles.error}>{error}</Text>}
-        {info && <Text style={styles.info}>{info}</Text>}
 
         <Button
           label="Start fresh"
@@ -116,43 +113,10 @@ export function RestoreBackupScreen({ onDismiss }: { onDismiss: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    padding: theme.spacing[4],
-    gap: theme.spacing[3],
-    paddingBottom: theme.spacing[8],
-  },
+  ...dataScreenStyles,
   title: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize.xl,
     fontWeight: "700",
-  },
-  rowTitle: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: "600",
-  },
-  help: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.xs,
-    lineHeight: 17,
-  },
-  error: {
-    color: theme.colors.destructive,
-    fontSize: theme.fontSize.sm,
-  },
-  info: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.sm,
-  },
-  actionsRow: {
-    flexDirection: "row",
-    gap: theme.spacing[3],
-  },
-  previewBox: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing[3],
-    gap: theme.spacing[2],
   },
 })

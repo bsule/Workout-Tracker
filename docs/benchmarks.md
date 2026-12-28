@@ -48,11 +48,6 @@ TypeScript startup reads the local gzip file, decompresses/parses it and builds
 indexes. Rust opens the local database, loads binary rows and builds indexes.
 Both are ready for queries; neither includes React rendering or Expo bridge costs.
 
-Reproduce the matched in-memory workloads and TypeScript startup with
-`npm run engine:operations`. This emits the Rust fixture JSON and both raw result
-files under ignored `benchmarks/local/`. Native durable measurements are produced
-separately with `cargo bench -p lift-native --bench operations_bench`.
-
 ## Everyday native operations
 
 One warm-up and seven recorded samples per operation, reported as medians in
@@ -118,9 +113,6 @@ promotes prior records, and middle deletion changes the surviving positions.
 | 100,000 | 3.448 ms | 11.294 ms | 3.504 ms | 0.017 ms |
 | 250,000 | 9.858 ms | 31.750 ms | 10.130 ms | 0.018 ms |
 
-Reproduce with `cargo bench -p lift-engine --bench deletion_bench`. Raw samples
-are in `benchmarks/local/rust-deletion-cases.json`; the pre-optimization native
-samples are preserved locally as `rust-operations-before-deletion.json`.
 The regression tests compare tail, middle, record, batch, unknown/duplicate ID,
 planned and delete-all results to full PR recomputation and fresh indexes. SQLite
 reopen tests check record promotion, survivor ordering and appending after deletes.

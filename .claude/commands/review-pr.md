@@ -14,7 +14,7 @@ which case see the `using-subagents` skill.
 - **Correctness** — real bugs, data-loss risks, broken edge cases. Weight this highest.
 - **Store conventions** (see [CLAUDE.md](../../CLAUDE.md)) — these are the repo's recurring
   footguns, so check them explicitly whenever the diff touches state:
-  - a `Snapshot` shape change MUST bump `SCHEMA_VERSION` and add a `migrate()` branch
+  - a `Snapshot` shape change needs a `SCHEMA_VERSION` bump and a `migrate()` branch
   - no `await` between a `localApi` mutation and a navigation/commit
   - metric is canonical (kg, `distance_m`); display units convert at the UI boundary only
   - bulk work uses `runBatched()` / `batchMutations()` and calls `flushNow()` after

@@ -72,10 +72,9 @@ vi.mock("expo-file-system/legacy", () => {
   }
 })
 
-import { snapshotStats } from "@lift/core/store/persist"
 import { serialize, parse } from "@lift/core/store/blob"
 import { accountStorePath, legacyStorePath } from "@lift/core/store/paths"
-import { accountDirUri, adoptLegacyStore, RnFsStorage } from "../mobile/src/store/storage"
+import { accountDirUri, adoptLegacyStore } from "../mobile/src/store/storage"
 import { createEngineOpener } from "../mobile/src/engine/openEngine"
 import { blankSnapshot, workout } from "./helpers/build"
 
@@ -86,8 +85,8 @@ async function seedStore(subPath: string, workouts: number) {
   snap.workouts = Array.from({ length: workouts }, (_, i) =>
     workout(i + 1, `2026-09-${String(i + 1).padStart(2, "0")}`)
   )
-  const storage = new RnFsStorage(subPath)
-  await storage.writeSnapshot(await serialize(snap), snapshotStats(snap))
+  const data = Buffer.from(await serialize(snap)).toString("base64")
+  disk.files.set(accountDirUri(subPath) + "snapshot.bin", { data, mtime: Date.now() / 1000 })
 }
 
 function filesUnder(dir: string): string[] {

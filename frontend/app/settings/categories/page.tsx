@@ -6,7 +6,7 @@ import {
   COLOR_PALETTE,
   useCategoryStyles,
 } from "@/components/categories/CategoryStylesProvider"
-import { PopupModal, modalInputClass } from "@/components/settings/PopupModal"
+import { PopupActions, PopupModal, modalInputClass } from "@/components/settings/PopupModal"
 import { SettingsGroup, SettingsPage } from "@/components/settings/SettingRows"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/ui/ConfirmDialog"
@@ -171,20 +171,7 @@ export default function CategoryStylesPage() {
             })}
           </div>
           {error && <p className="text-xs text-destructive">{error}</p>}
-          <div className="flex gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="flex-1"
-              onClick={closeEditor}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="lg" className="flex-1" disabled={!label.trim()}>
-              Save
-            </Button>
-          </div>
+          <PopupActions onCancel={closeEditor} disabled={!label.trim()} />
           {(showReset || showDelete) && (
             <div className="mt-1 flex gap-3">
               {showReset && editing && (

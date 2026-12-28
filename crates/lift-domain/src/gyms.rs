@@ -45,18 +45,10 @@ pub fn rename_gym_in(snap: &mut Snapshot, id: u64, new_name: &str) -> bool {
 /// (keeping the first), and repeated day-note dates (keeping the first, the
 /// one `getDayNote` showed). True when anything was dropped.
 pub fn repair(snap: &mut Snapshot) -> bool {
-    let mut changed = false;
+    let before = (snap.gyms.len(), snap.day_notes.len());
     let mut names = HashSet::new();
-    if snap.gyms.iter().any(|g| !names.insert(g.name.clone())) {
-        let mut seen = HashSet::new();
-        snap.gyms.retain(|g| seen.insert(g.name.clone()));
-        changed = true;
-    }
+    snap.gyms.retain(|g| names.insert(g.name.clone()));
     let mut dates = HashSet::new();
-    if snap.day_notes.iter().any(|n| !dates.insert(n.date.clone())) {
-        let mut seen = HashSet::new();
-        snap.day_notes.retain(|n| seen.insert(n.date.clone()));
-        changed = true;
-    }
-    changed
+    snap.day_notes.retain(|n| dates.insert(n.date.clone()));
+    before != (snap.gyms.len(), snap.day_notes.len())
 }

@@ -6,6 +6,12 @@ use lift_domain::{
 };
 use serde_json::{json, Value};
 
+fn gzip(raw: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut g = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+    g.write_all(raw).unwrap();
+    g.finish().unwrap()
+}
 fn base(version: u64, notes: &str) -> Value {
     json!({
         "schema_version": version, "exported_at": "x", "device_id": "d",
@@ -40,12 +46,7 @@ fn session_notes_survive_from_v6_on_and_v5_leftovers_are_blanked() {
 fn older_snapshots_take_the_migration_path_through_the_fast_decoder() {
     let mut v = base(4, "lifted");
     v["sets"] = json!([{"id":5,"workout_exercise_id":2,"weight":1,"reps":1,"distance_m":null,"distance_unit_display":"","time_seconds":null,"is_planned":false,"is_pr":false,"was_pr":false,"note":"","order":0,"created_at":"x"}]);
-    let bytes = {
-        use std::io::Write;
-        let mut g = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
-        g.write_all(v.to_string().as_bytes()).unwrap();
-        g.finish().unwrap()
-    };
+    let bytes = gzip(v.to_string().as_bytes());
     let (s, migrated) = decode_snapshot(&bytes, 1 << 20).unwrap();
     assert!(migrated);
     assert_eq!(s.day_notes[0].text, "lifted");
@@ -54,11 +55,8 @@ fn older_snapshots_take_the_migration_path_through_the_fast_decoder() {
     let mut future = base(10, "");
     future["schema_version"] = json!(SCHEMA_VERSION + 1);
     let raw = future.to_string();
-    use std::io::Write;
-    let mut g = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
-    g.write_all(raw.as_bytes()).unwrap();
     assert!(matches!(
-        decode_snapshot(&g.finish().unwrap(), 1 << 20),
+        decode_snapshot(&gzip(raw.as_bytes()), 1 << 20),
         Err(lift_codec::CodecError::TooNew(_))
     ));
 }
@@ -166,10 +164,8 @@ fn csv_replace_refuses_a_file_with_no_usable_row_but_an_empty_file_still_clears(
 
 #[test]
 fn a_blob_without_its_tables_is_rejected_rather_than_read_as_empty() {
-    use std::io::Write;
-    let mut g = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
-    g.write_all(br#"{"schema_version":9}"#).unwrap();
-    assert!(decode_snapshot(&g.finish().unwrap(), 1 << 20).is_err());
+    let bytes = gzip(br#"{"schema_version":9}"#);
+    assert!(decode_snapshot(&bytes, 1 << 20).is_err());
     let mut v = base(9, "");
     v["day_notes"] = Value::Null;
     let s: Snapshot = serde_json::from_value(v).unwrap();

@@ -34,7 +34,6 @@ pub fn acknowledge_push(
     next["synced_revision"] = json!(source_revision);
     next["last_synced_at"] = json!(now);
     next["dirty"] = json!(source_revision != current_revision);
-    next["conflict_etag"] = Value::Null;
     Ok(next)
 }
 #[cfg(test)]

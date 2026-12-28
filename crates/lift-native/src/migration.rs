@@ -119,11 +119,7 @@ fn read_legacy(dir: &Path, device: &str, now: &str) -> Result<Option<Snapshot>> 
                     chosen = Some(v);
                     break;
                 }
-                Err(lift_codec::CodecError::TooNew(v)) => {
-                    return Err(Fail::too_new(format!(
-                        "Snapshot schema {v} requires a newer app"
-                    )))
-                }
+                Err(e @ lift_codec::CodecError::TooNew(_)) => return Err(e.into()),
                 Err(_) => continue,
             }
         } else {
@@ -132,11 +128,7 @@ fn read_legacy(dir: &Path, device: &str, now: &str) -> Result<Option<Snapshot>> 
                     typed = Some(v);
                     break;
                 }
-                Err(lift_codec::CodecError::TooNew(v)) => {
-                    return Err(Fail::too_new(format!(
-                        "Snapshot schema {v} requires a newer app"
-                    )))
-                }
+                Err(e @ lift_codec::CodecError::TooNew(_)) => return Err(e.into()),
                 Err(_) => continue,
             }
         }
@@ -224,7 +216,7 @@ fn empty_engine_beside_legacy(target: &Path) -> Result<Option<Option<String>>> {
 use rusqlite::OptionalExtension;
 
 /// Legacy restore-point metadata (restore-points.json), reconciled with each
-/// file's modification time as `reconcileMeta` does.
+/// file's modification time.
 fn legacy_restore_points(dir: &Path) -> Vec<(&'static str, Vec<u8>, Value)> {
     let stored: Value = fs::read_to_string(dir.join("restore-points.json"))
         .ok()
@@ -377,7 +369,7 @@ pub fn migrate_if_needed(target: &Path, device: &str, now: &str, legacy: &Legacy
 }
 fn carry_restore_points(backups: &rusqlite::Connection, dir: &Path) -> Result<()> {
     for (slot, bytes, meta) in legacy_restore_points(dir) {
-        write_backup(backups, slot, &bytes, &meta)?;
+        write_backup(backups, slot, &bytes, &meta.to_string())?;
     }
     Ok(())
 }
@@ -404,11 +396,7 @@ pub fn recover_from_backups(target: &Path, device: &str, now: &str) -> Result<()
         let Some(bytes) = bytes else { continue };
         let (mut snapshot, migrated) = match lift_codec::decode_snapshot(&bytes, MAX_EXPANDED) {
             Ok(v) => v,
-            Err(lift_codec::CodecError::TooNew(v)) => {
-                return Err(Fail::too_new(format!(
-                    "Snapshot schema {v} requires a newer app"
-                )))
-            }
+            Err(e @ lift_codec::CodecError::TooNew(_)) => return Err(e.into()),
             Err(_) => continue,
         };
         if migrated {

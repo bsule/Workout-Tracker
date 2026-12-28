@@ -42,12 +42,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const settings = (engineCtx && engineSettings) ? engineSettings : storeSettings
 
   const update = useCallback(async (patch: Partial<UserSettings>) => {
-    if (engineCtx) {
-      await engineCtx.api.updateSettings(patch)
-    } else {
-      await localApi.updateSettings(patch)
-    }
-  }, [engineCtx])
+    await localApi.updateSettings(patch)
+  }, [])
 
   return (
     <SettingsContext value={{ settings, update }}>

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import * as M from "@lift/core/store/mutations"
 import { resetStore, currentSnapshot, loadSnapshot } from "./helpers/store"
-import { blankSnapshot, exercise, workout, we, set } from "./helpers/build"
+import { blankSnapshot, exercise, workout, we, set, seededRandom } from "./helpers/build"
 import { toKg } from "@lift/core/units"
 
 /** PR flags for a set, read fresh from the store (addSet returns a stale row). */
@@ -184,44 +184,6 @@ describe("PR flags survive the other set-destroying mutations", () => {
     expect(flags(b1.id).is_pr).toBe(true)
     expect(flags(s1.id).is_pr).toBe(true)
   })
-
-  it("copyFromWorkout onto an earlier date gives the copy the tie-break", () => {
-    const ex = M.createExercise({ name: "Deadlift", category: "back" })
-    const src = M.createWorkout("2026-03-01").row
-    const orig = M.addSet(M.addExerciseToWorkout(src.id, ex.id).id, {
-      weight: 300,
-      reps: 5,
-    })
-    expect(flags(orig.id).is_pr).toBe(true)
-
-    // Exact ties are broken by "earliest wins", so a copy back-filled onto an
-    // earlier day takes the record off the original.
-    const dst = M.createWorkout("2026-02-01").row
-    M.copyFromWorkout(dst.id, src.id, true)
-
-    const copy = currentSnapshot().sets.find(
-      (s) => s.weight === 300 && s.id !== orig.id
-    )!
-    expect(copy.is_pr).toBe(true)
-    expect(flags(orig.id).is_pr).toBe(false)
-  })
-
-  it("copyFromWorkout leaves a same-day copy dominated by its original", () => {
-    const ex = M.createExercise({ name: "Press", category: "shoulders" })
-    const src = M.createWorkout("2026-03-01").row
-    const orig = M.addSet(M.addExerciseToWorkout(src.id, ex.id).id, {
-      weight: 60,
-      reps: 5,
-    })
-    const dst = M.createWorkout("2026-03-08").row
-    M.copyFromWorkout(dst.id, src.id, true)
-
-    const copy = currentSnapshot().sets.find(
-      (s) => s.weight === 60 && s.id !== orig.id
-    )!
-    expect(flags(orig.id).is_pr).toBe(true)
-    expect(copy.is_pr).toBe(false)
-  })
 })
 
 describe("weights that display the same compare the same", () => {
@@ -338,11 +300,7 @@ describe("historical PRs after edits", () => {
   })
 
   it("matches a from-scratch pass over a random run of adds, edits and deletes", () => {
-    let seed = 3
-    const random = (max: number) => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-      return seed % max
-    }
+    const random = seededRandom(3)
     const ids: number[] = []
     for (let step = 0; step < 120; step++) {
       const roll = random(10)

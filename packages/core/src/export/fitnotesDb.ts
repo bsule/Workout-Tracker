@@ -18,7 +18,7 @@
 import { unzipSync, zipSync } from "fflate"
 import type { Snapshot } from "../store/schema"
 import { isCardioCategory } from "../setLogger"
-import { combinedNoteFor, exerciseLookup as exercisesById } from "./snapshot"
+import { combinedNoteFor, exerciseLookup as exercisesById, fileTimestamp } from "./snapshot"
 
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1)
 const KG_TO_LB = 2.20462262
@@ -84,11 +84,7 @@ function uuidHalves(): [bigint, bigint] {
   let lo = 0n
   for (let i = 0; i < 8; i++) hi = (hi << 8n) | BigInt(bytes[i])
   for (let i = 8; i < 16; i++) lo = (lo << 8n) | BigInt(bytes[i])
-  const TWO64 = 1n << 64n
-  const SIGN64 = 1n << 63n
-  if (hi >= SIGN64) hi -= TWO64
-  if (lo >= SIGN64) lo -= TWO64
-  return [hi, lo]
+  return [BigInt.asIntN(64, hi), BigInt.asIntN(64, lo)]
 }
 
 function kgInt(kg: number | null): number {
@@ -156,28 +152,20 @@ function populate(db: SqlJsDatabase, snap: Snapshot): void {
     db.run(sql, params)
   }
 
-  const exerciseLookup = new Map<string, number>()
-  {
-    const rows = db.exec("SELECT Z_PK, ZNAME FROM ZEXERCISE")
+  const pkByName = (table: string) => {
+    const lookup = new Map<string, number>()
+    const rows = db.exec(`SELECT Z_PK, ZNAME FROM ${table}`)
     if (rows.length) {
       for (const r of rows[0].values) {
         const pk = Number(r[0])
         const name = String(r[1] ?? "")
-        if (name) exerciseLookup.set(name.toLowerCase(), pk)
+        if (name) lookup.set(name.toLowerCase(), pk)
       }
     }
+    return lookup
   }
-  const categoryLookup = new Map<string, number>()
-  {
-    const rows = db.exec("SELECT Z_PK, ZNAME FROM ZEXERCISECATEGORY")
-    if (rows.length) {
-      for (const r of rows[0].values) {
-        const pk = Number(r[0])
-        const name = String(r[1] ?? "")
-        if (name) categoryLookup.set(name.toLowerCase(), pk)
-      }
-    }
-  }
+  const exerciseLookup = pkByName("ZEXERCISE")
+  const categoryLookup = pkByName("ZEXERCISECATEGORY")
 
   const counters = new Map<string, number>()
   {
@@ -416,10 +404,5 @@ function populate(db: SqlJsDatabase, snap: Snapshot): void {
 
 /** Filename like FitNotes-20260509-014212.fitnotesdb. */
 export function timestampedFitnotesDbName(): string {
-  const ts = new Date()
-    .toISOString()
-    .replace(/[-:.]/g, "")
-    .replace("T", "-")
-    .slice(0, 15)
-  return `FitNotes-${ts}.fitnotesdb`
+  return `FitNotes-${fileTimestamp()}.fitnotesdb`
 }

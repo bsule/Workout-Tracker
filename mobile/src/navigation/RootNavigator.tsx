@@ -60,7 +60,6 @@ const screenOptions = {
   headerShadowVisible: false,
   contentStyle: { backgroundColor: theme.colors.background },
   sceneStyle: { backgroundColor: theme.colors.background },
-  cardStyle: { backgroundColor: theme.colors.background },
 }
 
 // Native-stack-only options. Forces the iOS back button to show only a
@@ -72,7 +71,6 @@ const stackScreenOptions = {
   ...screenOptions,
   headerBackButtonDisplayMode: "minimal" as const,
   headerBackTitle: "",
-  headerBackTitleVisible: false,
   animationDuration: 180,
 }
 
@@ -163,7 +161,6 @@ function MainTabs() {
           // unfocused end, painting a black tab until the user bounces off
           // and back. The fade now lives inside each tab via TabFadeIn,
           // driven by Reanimated, which cancels in-flight ramps cleanly.
-          sceneStyle: { backgroundColor: theme.colors.background },
           tabBarStyle: {
             backgroundColor: theme.colors.background,
             borderTopColor: theme.colors.border,
@@ -211,7 +208,7 @@ function MainTabs() {
                   pickerOpeningGuard.open(() => navigationRef.navigate("ExercisePicker"))
                 }}
                 unstable_pressDelay={0}
-                style={[props.style, styles.fabBtn]}
+                style={props.style}
               >
                 {props.children}
               </Pressable>
@@ -388,7 +385,4 @@ const styles = StyleSheet.create({
     textShadowColor: isLight() ? "transparent" : "rgba(255,255,255,0.55)",
     textShadowRadius: 8,
   },
-  // Empty style — kept so we can spread the default tab button style and
-  // optionally override later.
-  fabBtn: {},
 })

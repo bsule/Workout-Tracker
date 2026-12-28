@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react"
 import { useMemo, useState } from "react"
 import { formatExerciseSubtitle } from "@lift/core/format"
 import { listExercisesQ, localApi as api, useStore } from "@/lib/store"
+import { queryAt } from "@/lib/store/queryAt"
 import type { Exercise } from "@/types"
 import { ActionMenu } from "@/components/ui/ActionMenu"
 import { useConfirm } from "@/components/ui/ConfirmDialog"
@@ -98,13 +99,13 @@ function ExerciseList({
 
   const exercises = useMemo(
     () =>
-      listExercisesQ({
-        q: search.trim() || undefined,
-        category: category ?? undefined,
-        sort: "last_performed",
-      }),
-    // The query reads the store directly; the snapshot is what changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      queryAt(snapshot, () =>
+        listExercisesQ({
+          q: search.trim() || undefined,
+          category: category ?? undefined,
+          sort: "last_performed",
+        })
+      ),
     [snapshot, search, category]
   )
 

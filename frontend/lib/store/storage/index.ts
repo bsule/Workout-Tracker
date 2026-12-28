@@ -6,8 +6,6 @@ import { RecoveryStorage } from "./recovery"
 let activeStorage: RecoveryStorage | null = null
 export function getActiveWebStorage() { return activeStorage }
 
-export type { BlobStorage } from "@lift/core/store/storage"
-
 // OPFS where supported, IDB fallback. Both adapters re-resolve their handles
 // per operation and serialize writes, so neither suffers from stale-handle
 // or read-modify-write race classes of bugs.

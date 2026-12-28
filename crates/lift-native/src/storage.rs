@@ -22,8 +22,6 @@ use serde_json::{json, Value};
 /// ordinals no longer equal positions. 4: rows are stored in the binary
 /// encoding of `rows.rs` instead of JSON text.
 pub const DB_VERSION: i64 = 4;
-/// The last version whose rows are JSON text.
-const LAST_JSON_VERSION: i64 = 3;
 const RECEIPTS_KEPT: i64 = 2000;
 const PRUNE_EVERY: u64 = 64;
 
@@ -58,10 +56,10 @@ fn try_open_backups(path: &str) -> Result<Connection> {
     )?;
     Ok(db)
 }
-pub fn write_backup(db: &Connection, slot: &str, bytes: &[u8], metadata: &Value) -> Result<()> {
+pub fn write_backup(db: &Connection, slot: &str, bytes: &[u8], metadata: &str) -> Result<()> {
     db.execute(
         "INSERT INTO backups(slot,bytes,metadata) VALUES(?,?,?) ON CONFLICT(slot) DO UPDATE SET bytes=excluded.bytes,metadata=excluded.metadata",
-        rusqlite::params![slot, bytes, metadata.to_string()],
+        rusqlite::params![slot, bytes, metadata],
     )?;
     Ok(())
 }
@@ -79,46 +77,6 @@ fn load_table<T: crate::rows::Row>(db: &Connection, kind: &str) -> Result<Table<
         out.push((ordinal, crate::rows::decode::<T>(bytes).map_err(corrupt)?));
     }
     Ok(Table::from_ordered(out))
-}
-fn binary_row(kind: &str, json: &str) -> Result<Vec<u8>> {
-    use crate::rows::encode;
-    fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T> {
-        serde_json::from_str(json).map_err(corrupt)
-    }
-    Ok(match kind {
-        "exercises" => encode(&parse::<ExerciseRow>(json)?),
-        "workouts" => encode(&parse::<WorkoutRow>(json)?),
-        "workout_exercises" => encode(&parse::<WorkoutExerciseRow>(json)?),
-        "sets" => encode(&parse::<SetRow>(json)?),
-        "gyms" => encode(&parse::<GymRow>(json)?),
-        "day_notes" => encode(&parse::<DayNoteRow>(json)?),
-        other => return Err(corrupt(format!("unknown table {other}"))),
-    })
-}
-/// Rewrites every JSON row of a version 1-3 database in the binary
-/// encoding, in one IMMEDIATE transaction: a failure rolls back and leaves
-/// the old database exactly as it was, still openable by the app that made it.
-fn upgrade_rows(db: &Connection) -> Result<()> {
-    db.execute_batch("BEGIN IMMEDIATE;")?;
-    let run = || -> Result<()> {
-        db.execute_batch("CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL, key TEXT NOT NULL, value BLOB NOT NULL, ordinal INTEGER NOT NULL, PRIMARY KEY(kind,key));")?;
-        let rows: Vec<(i64, String, String)> = {
-            let mut stmt = db.prepare("SELECT rowid, kind, value FROM records")?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
-        let mut update = db.prepare("UPDATE records SET value=? WHERE rowid=?")?;
-        for (rowid, kind, json) in rows {
-            update.execute(rusqlite::params![binary_row(&kind, &json)?, rowid])?;
-        }
-        db.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS records_order ON records(kind, ordinal); PRAGMA user_version={DB_VERSION}; COMMIT;"
-        ))?;
-        Ok(())
-    };
-    run().inspect_err(|_| {
-        let _ = db.execute_batch("ROLLBACK;");
-    })
 }
 fn encode_row(row: lift_engine::RowRef) -> Vec<u8> {
     use crate::rows::encode;
@@ -203,12 +161,8 @@ impl Store {
         if version > DB_VERSION {
             return Err(Fail::too_new("Local database is from a newer app"));
         }
-        if (1..=LAST_JSON_VERSION).contains(&version) {
-            upgrade_rows(&db)?;
-        }
         db.execute_batch(&format!("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL, key TEXT NOT NULL, value BLOB NOT NULL, ordinal INTEGER NOT NULL, PRIMARY KEY(kind,key)); CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS receipts (generation INTEGER NOT NULL, command_id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(generation,command_id)); CREATE INDEX IF NOT EXISTS receipts_command ON receipts(command_id); CREATE INDEX IF NOT EXISTS records_order ON records(kind, ordinal); PRAGMA user_version={DB_VERSION}; COMMIT;"))?;
         let backups = open_backups(backups)?;
-        Self::move_backups_out(&db, &backups)?;
         let meta: Option<String> = db
             .query_row("SELECT value FROM meta WHERE id=1", [], |r| r.get(0))
             .optional()?;
@@ -260,8 +214,6 @@ impl Store {
                 }
             }
             if changed {
-                // Repair can renumber rows, which moves PR tie-breaks.
-                engine.restore_verified(Default::default());
                 repaired = Some(engine.prepare_repair(fixed)?);
             }
             engine
@@ -292,32 +244,6 @@ impl Store {
             store.write_repair(pending)?;
         }
         Ok(store)
-    }
-    /// Databases before version 3 kept restore points in the live file.
-    fn move_backups_out(db: &Connection, backups: &Connection) -> Result<()> {
-        let has: i64 = db.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='backups'",
-            [],
-            |r| r.get(0),
-        )?;
-        if has == 0 {
-            return Ok(());
-        }
-        let rows: Vec<(String, Vec<u8>, String)> = {
-            let mut stmt = db.prepare("SELECT slot,bytes,metadata FROM backups")?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
-        let tx = backups.unchecked_transaction()?;
-        for (slot, bytes, metadata) in rows {
-            tx.execute(
-                "INSERT OR REPLACE INTO backups(slot,bytes,metadata) VALUES(?,?,?)",
-                rusqlite::params![slot, bytes, metadata],
-            )?;
-        }
-        tx.commit()?;
-        db.execute_batch("DROP TABLE backups;")?;
-        Ok(())
     }
     /// Persists rows `repair` dropped on load, without a new revision: the
     /// data is the same, minus duplicates nothing could tell apart.
@@ -506,7 +432,7 @@ impl Store {
             if generation != self.engine.generation || revision != self.engine.revision {
                 return Err(Fail::stale("Dataset changed since import preview"));
             }
-            write_backup(&self.backups, "undo", &bytes, &metadata)?;
+            write_backup(&self.backups, "undo", &bytes, &metadata.to_string())?;
             let mut sync = self.sync_state.clone();
             sync["dirty"] = json!(true);
             sync["last_restore_revision"] = Value::Null;
@@ -552,10 +478,6 @@ impl Store {
         tx.commit()?;
         self.sync_state = sync;
         Ok(())
-    }
-    #[cfg(test)]
-    pub fn snapshot_bytes(&self, now: &str) -> Result<Vec<u8>> {
-        Ok(lift_codec::encode_snapshot(self.engine.snapshot(), now)?)
     }
     /// The checks a replacement makes before any work: a retry of a
     /// replacement that already committed returns its receipt.
@@ -628,7 +550,7 @@ impl Store {
             sync["dirty"] = json!(true);
         }
         if let Some((bytes, metadata)) = undo {
-            write_backup(&self.backups, "undo", &bytes, &metadata)?;
+            write_backup(&self.backups, "undo", &bytes, &metadata.to_string())?;
         }
         self.commit_with(pending, sync)
     }
@@ -687,19 +609,15 @@ impl Store {
                     .and_then(lift_domain::prs::timestamp_checked)
             })
             .is_none_or(|t| time.saturating_sub(t) >= 86_400_000);
-        let write = |slot: &str, bytes: &[u8], metadata: &str| -> Result<()> {
-            tx.execute("INSERT INTO backups(slot,bytes,metadata) VALUES(?,?,?) ON CONFLICT(slot) DO UPDATE SET bytes=excluded.bytes,metadata=excluded.metadata",rusqlite::params![slot,bytes,metadata])?;
-            Ok(())
-        };
         if !hold_daily && current.is_some() && daily_old {
             if let Some((bytes, meta)) = &previous {
-                write("bak2", bytes, meta)?;
+                write_backup(&tx, "bak2", bytes, meta)?;
             }
         }
         if let Some((bytes, meta)) = &current {
-            write("bak", bytes, meta)?;
+            write_backup(&tx, "bak", bytes, meta)?;
         }
-        write("current", bytes, &meta.to_string())?;
+        write_backup(&tx, "current", bytes, &meta.to_string())?;
         tx.commit()?;
         Ok(())
     }

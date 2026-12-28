@@ -11,8 +11,6 @@ import {
   timestampedExportName,
 } from "@lift/core/export"
 
-export { buildCsv, buildJson }
-
 export function downloadBlob(content: BlobPart, filename: string, mime: string) {
   const blob = new Blob([content], { type: mime })
   const url = URL.createObjectURL(blob)

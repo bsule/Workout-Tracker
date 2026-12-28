@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import {
   FlatList,
   Keyboard,
@@ -20,6 +20,7 @@ import { todayString } from "../dates"
 import { useActiveDate } from "../state/activeDate"
 import { pressedStyle } from "../theme/pressable"
 import { theme } from "../theme/theme"
+import { ModalHeader, ModalHeaderButton } from "../components/ModalHeader"
 import { useCategoryStyles } from "../categories/CategoryStylesProvider"
 import { formatExerciseSubtitle } from "../format"
 import { CategoryChips } from "../components/CategoryChips"
@@ -164,15 +165,13 @@ function PickView({
 
   return (
     <Pressable style={{ flex: 1 }} onPress={() => Keyboard.dismiss()}>
-      <View style={styles.header}>
-        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close" style={styles.headerSideBtn}>
-          <Ionicons name="close" size={28} color={theme.colors.foreground} />
-        </Pressable>
-        <Text style={styles.title}>Choose Exercise</Text>
-        <Pressable onPress={() => onCreateNew(search, category)} hitSlop={12} accessibilityRole="button" accessibilityLabel="New exercise" style={styles.headerSideBtn}>
-          <Ionicons name="add" size={28} color={theme.colors.foreground} />
-        </Pressable>
-      </View>
+      <ModalHeader
+        title="Choose Exercise"
+        leftIcon="close"
+        leftLabel="Close"
+        onLeft={onClose}
+        right={<ModalHeaderButton icon="add" label="New exercise" onPress={() => onCreateNew(search, category)} />}
+      />
 
       <Pressable
         style={styles.searchWrap}
@@ -257,15 +256,6 @@ function ExerciseRow({ ex, onPress, disabled }: {
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: theme.spacing[4],
-    paddingVertical: theme.spacing[3],
-  },
-  headerSideBtn: { width: 32, alignItems: "center" },
-  title: { color: theme.colors.foreground, fontSize: theme.fontSize.md, fontWeight: "700" },
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",

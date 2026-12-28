@@ -8,11 +8,6 @@ import { CloudflareTransport } from "@lift/core"
 import { memoryStorage } from "./helpers/store"
 import { blankSnapshot } from "./helpers/build"
 
-const deferred = <T>() => {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>(r => { resolve = r })
-  return { promise, resolve }
-}
 let sequence = 0
 function open(name: string) {
   configure(`${name}-${++sequence}`)
@@ -25,7 +20,7 @@ afterEach(async () => { setSnapshotEncoder(null); configureSync(null); await unl
 
 it.each([pullAndReplace, forcePush])("refuses a late download after switching accounts (%s)", async action => {
   const bytes = await serialize(getState().snapshot)
-  const download = deferred<{ bytes: Uint8Array; etag: string }>()
+  const download = Promise.withResolvers<{ bytes: Uint8Array; etag: string }>()
   const push = vi.fn(async () => ({ etag: "new" }))
   configureSync({ pushSnapshot: push, pullSnapshot: () => download.promise })
   const pending = action()
@@ -47,7 +42,7 @@ it("refuses an old preview even after signing back into the same account", async
 })
 
 it("does not send an outgoing snapshot with the next account's transport after encoding", async () => {
-  const encoded = deferred<Uint8Array>()
+  const encoded = Promise.withResolvers<Uint8Array>()
   setSnapshotEncoder(() => encoded.promise)
   const oldPush = vi.fn(async () => ({ etag: "a" }))
   const nextPush = vi.fn(async () => ({ etag: "b" }))
@@ -61,7 +56,7 @@ it("does not send an outgoing snapshot with the next account's transport after e
 })
 
 it("a closed transport cannot persist a late upload ETag", async () => {
-  const response = deferred<Response>()
+  const response = Promise.withResolvers<Response>()
   vi.stubGlobal("fetch", vi.fn(() => response.promise))
   const changed = vi.fn()
   const transport = new CloudflareTransport({ apiBase: "https://example.test/api", getToken: () => "A", onEtagChange: changed })

@@ -19,7 +19,7 @@ import {
 import { formatCutoff } from "@lift/core/restTimer"
 import { useAuth } from "@/components/auth/AuthProvider"
 import { useConfirmLogout } from "@/components/auth/useConfirmLogout"
-import { PopupModal, modalInputClass } from "@/components/settings/PopupModal"
+import { PopupActions, PopupModal, modalInputClass } from "@/components/settings/PopupModal"
 import {
   EditableRow,
   NavRow,
@@ -210,20 +210,7 @@ export default function SettingsHubPage() {
             className={modalInputClass}
           />
           {error && <p className="text-xs text-destructive">{error}</p>}
-          <div className="flex gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="flex-1"
-              onClick={closeEditor}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" size="lg" className="flex-1" disabled={!canSave}>
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </div>
+          <PopupActions onCancel={closeEditor} disabled={!canSave} saving={busy} />
         </form>
       </PopupModal>
     </SettingsPage>

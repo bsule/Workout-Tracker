@@ -4,7 +4,7 @@
 // scripts/engine/wasm-build.mjs; everything in frontend/public/wasm is build
 // output and gitignored.
 import { build } from 'esbuild'
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -22,10 +22,3 @@ await build({
   legalComments: 'none',
   logLevel: 'info',
 })
-
-const wasmDir = join(root, 'target/wasm-web')
-for (const file of ['lift_wasm.js', 'lift_wasm_bg.wasm']) {
-  const from = join(wasmDir, file)
-  if (existsSync(from)) copyFileSync(from, join(out, file))
-  else console.warn(`${file} not found in target/wasm-web; run scripts/engine/wasm-build.mjs first.`)
-}

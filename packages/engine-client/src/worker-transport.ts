@@ -45,7 +45,6 @@ export async function openWorkerTransport(worker: Worker, sessionId: string, acc
     const transport:EngineTransport={
       query:(query):Promise<QueryReply<unknown>>=>send('query',{query}),
       execute:(commandId,generation,command,now,today):Promise<Receipt>=>send('execute',{commandId,generation,command,now,today}),
-      replaceSnapshot:(snapshot,generation,revision)=>send('replace_snapshot',{snapshot,generation,revision}),
       close:async()=>{
         if(closed)return
         try{await send('close',{})}finally{fail('Engine worker closed.')}

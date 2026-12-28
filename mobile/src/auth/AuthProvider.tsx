@@ -81,9 +81,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const login = useCallback(async (username: string, password: string) => {
-    const request = ++authRequest.current
-    const res = await api.login({ username, password })
+  // Stores a fresh login or signup, unless a later auth call replaced it.
+  const startSession = useCallback(async (request: number, res: Awaited<ReturnType<typeof api.login>>) => {
     if (request !== authRequest.current) return
     await setToken(res.token)
     if (request !== authRequest.current) return
@@ -98,23 +97,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     configureEngineSync(res.token)
   }, [])
 
+  const login = useCallback(async (username: string, password: string) => {
+    const request = ++authRequest.current
+    await startSession(request, await api.login({ username, password }))
+  }, [startSession])
+
   const signup = useCallback(
     async (payload: { username: string; email: string; password: string }) => {
       const request = ++authRequest.current
-      const res = await api.signup(payload)
-      if (request !== authRequest.current) return
-      await setToken(res.token)
-      if (request !== authRequest.current) return
-      await setCachedUser(res.user)
-      if (request !== authRequest.current) return
-      setUser(res.user)
-      setLoading(false)
-      clearLegacyEtag()
-      configureSyncClock(rnSyncClockStore)
-      clearSyncClock()
-      configureEngineSync(res.token)
+      await startSession(request, await api.signup(payload))
     },
-    []
+    [startSession]
   )
 
   const updateProfile = useCallback(

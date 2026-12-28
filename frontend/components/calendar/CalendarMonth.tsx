@@ -2,7 +2,14 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { useMemo } from "react"
-import { buildMonthGrid, todayString } from "@lift/core/dates"
+import {
+  buildMonthGrid,
+  MONTH_NAMES,
+  todayString,
+  WEEKDAY_LETTERS_MONDAY,
+  WEEKDAY_LETTERS_SUNDAY,
+} from "@lift/core/dates"
+import { longDate } from "@lift/core/format"
 import type { CalendarMap, Category } from "@/types"
 import { categoryVar, cn } from "@/lib/utils"
 import { useSettings } from "@/components/settings/SettingsProvider"
@@ -21,14 +28,6 @@ interface Props {
   onToday: () => void
 }
 
-const MONTH_LABELS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-]
-
-const WEEKDAYS_SUN = ["S", "M", "T", "W", "T", "F", "S"]
-const WEEKDAYS_MON = ["M", "T", "W", "T", "F", "S", "S"]
-
 /**
  * The month grid, the web copy of mobile's CalendarScreen grid. A click
  * selects a day (the page shows it under the grid) instead of navigating.
@@ -46,7 +45,7 @@ export function CalendarMonth({
 }: Props) {
   const { settings } = useSettings()
   const firstDayOfWeek = settings.first_day_of_week === 1 ? 1 : 0
-  const labels = firstDayOfWeek === 1 ? WEEKDAYS_MON : WEEKDAYS_SUN
+  const labels = firstDayOfWeek === 1 ? WEEKDAY_LETTERS_MONDAY : WEEKDAY_LETTERS_SUNDAY
   const cells = useMemo(
     () => buildMonthGrid(year, month, firstDayOfWeek),
     [year, month, firstDayOfWeek]
@@ -72,7 +71,7 @@ export function CalendarMonth({
           className="flex-1 rounded-md py-1.5 text-center text-base font-bold transition-opacity hover:opacity-70"
           title="Go to this month"
         >
-          {MONTH_LABELS[month - 1]} {year}
+          {MONTH_NAMES[month - 1]} {year}
         </button>
         <button
           type="button"
@@ -142,11 +141,7 @@ function DayCell({
       type="button"
       onClick={() => onSelect(date)}
       aria-pressed={isSelected}
-      aria-label={new Date(date + "T00:00:00").toLocaleDateString("en-US", {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-      })}
+      aria-label={longDate(date)}
       className="aspect-square p-[3px] outline-none focus-visible:[&>span]:ring-2 focus-visible:[&>span]:ring-primary"
     >
       <span

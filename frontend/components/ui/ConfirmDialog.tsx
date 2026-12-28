@@ -63,15 +63,14 @@ export function ConfirmDialogProvider({
 
       <Modal open={state.open} onClose={() => close(false)} title={state.opts.title} className="overflow-hidden p-0" initialFocus={cancelRef}>
         <div className="flex items-start gap-3 px-5 pt-5">
-          {state.opts.destructive ? (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive">
-              <AlertTriangle className="size-5" />
-            </span>
-          ) : (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-              <AlertTriangle className="size-5" />
-            </span>
-          )}
+          <span
+            className={cn(
+              "flex size-9 shrink-0 items-center justify-center rounded-full",
+              state.opts.destructive ? "bg-destructive/15 text-destructive" : "bg-primary/15 text-primary"
+            )}
+          >
+            <AlertTriangle className="size-5" />
+          </span>
           <div className="flex-1 pt-0.5">
             <h2 className="text-base font-semibold tracking-tight">
               {state.opts.title}

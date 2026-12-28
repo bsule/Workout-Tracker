@@ -77,7 +77,7 @@ Native durable path (medians):
 
 The old mobile save path also paid a debounced full-snapshot flush (the `serialize` row) every 30 seconds of activity. The engine commits only the changed rows, so that flush no longer exists.
 
-Rust scope includes models, commands, PRs, queries, chart/summary data,
+Rust scope includes models, commands, PRs, queries,
 legacy gzip migrations/replay, JSON export, FitNotes CSV import, SQLite storage
 and Wasm prepare/persist/publish. Negative-half rounding matches JavaScript.
 
@@ -117,7 +117,7 @@ The last check is not a real-browser test.
 Snapshot tables use chunked copy-on-write sharing; unchanged chunks skip
 validation, row diffing and index rebuilding. Ordinary set edits copy the
 affected chunks and update indexes row by row.
-History supports bounded pages and revision-bound cursors. Model/input types
+History supports bounded pages. Model/input types
 are generated with `cargo run -p lift-domain --features typescript --bin
 lift-typescript -- packages/engine-client/src/generated`. Output queries are typed on the client, native errors have stable bridge codes,
 and query invalidation and durable writes are selective. History pagination is
@@ -166,46 +166,5 @@ cache-only synthetic database and never opens an account store.
 
 ## Additional benchmarks
 
-- `cargo bench -p lift-engine --bench deletion_bench`: isolates tail, middle,
-  record and planned deletions after initial PR verification. Checks each result
-  against a full recomputation outside the timed region; seven recorded samples.
-
-- `npm run engine:operations`: matched TypeScript and Rust in-memory add/edit/delete,
-  overall/position PR prediction, full PR recomputation, workout-day and calendar
-  queries on the exact same verified fixtures. Also measures TypeScript local
-  snapshot startup. Emits `rust-memory-operations-results.json`,
-  `typescript-operations-results.json` and shared JSON fixtures into ignored
-  `benchmarks/local/`. Durable native operations remain a separate measurement.
-
 See [the 2026-11-12 results](../../docs/benchmarks.md) for everyday-operation, PR,
 concentrated-history, concurrent-capture and worker-encoding measurements.
-
-- `cargo bench -p lift-native --bench operations_bench`: everyday operations at
-  1k, 10k, 100k and 250k sets across ten exercises. Measures adding, editing and
-  removing one set; recomputing all PRs; predicting PRs with and without queued
-  efforts; loading a workout day, calendar month, exercise list, search,
-  single exercise, 30 history days, settings, counts, chart and records; and
-  reopening the local database. One warm-up and seven samples per operation.
-  Adds/edits/deletes form a cycle so size stays fixed. Setup and request JSON
-  encoding are excluded; native command timings include SQLite commit and
-  receipt encoding, query timings include DTO/JSON encoding. Reopen timings
-  use a warm OS file cache, not a physical-device cold boot. Samples are in
-  `benchmarks/local/rust-operations-results.json`.
-- `cargo bench -p lift-native --bench stress_bench`: 10k, 100k and 250k sets,
-  spread across ten exercises or concentrated in one. Separates the first
-  append (verification of loaded PR flags) from verified incremental appends,
-  backdated edits, the first history page, all history pages, and saves during
-  a concurrent upload capture. Captures and queries run on real Rust/SQLite,
-  without Expo overhead; all databases are disposable. The concurrent capture
-  uses a barrier and a 2 ms head start, so its overlap is diagnostic rather
-  than a strict scheduler guarantee.
-- `npm run engine:encoding-bench`: runs the exact browser snapshot-worker source
-  on a Node worker thread against synchronous JSON/gzip at the same sizes. Five
-  recorded samples per size after warm-up, byte-for-byte decompressed validation,
-  wall time and a 2 ms event-loop ticker. Node's structured-clone and scheduling
-  costs differ from browser costs; the lag is not a measured phone frame rate.
-
-Raw samples are saved in ignored `benchmarks/local/rust-stress-results.json`
-and `benchmarks/local/web-encoding-results.json`. Run benchmarks without a
-concurrent Xcode build or other heavy workload. Results are desktop diagnostics,
-not service latency guarantees or statistically robust tail percentiles.

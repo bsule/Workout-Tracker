@@ -194,13 +194,6 @@ export async function fetchQuota(): Promise<Quota | null> {
   return t.getQuota()
 }
 
-/** Last quota seen by push or fetchQuota. Synchronous; for UI badges. */
-export function getCachedQuota(): Quota | null {
-  const t = getTransport()
-  if (!(t instanceof CloudflareTransport)) return null
-  return t.getCachedQuota()
-}
-
 /** Auto-sync fires when the clock is this old (20 hours: daily cadence with leeway for workout time variation). */
 export const AUTO_SYNC_PERIOD_MS = 20 * 60 * 60 * 1000
 /** After a failed attempt, stay off the network for this long before retrying on app open. */
@@ -214,7 +207,6 @@ export type AutoSyncSkip =
   | "not-configured"
   | "not-hydrated"
   | "empty"
-  | "never-synced"
   | "not-due"
   | "cooling-down"
   | "cloud-newer"

@@ -1,11 +1,13 @@
-import type { ReactNode } from "react"
-import type { StyleProp, ViewStyle } from "react-native"
+import type { ComponentProps, ReactNode } from "react"
+import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from "react-native"
+import { Ionicons } from "@expo/vector-icons"
 import Animated, {
   Extrapolation,
   interpolate,
   useAnimatedStyle,
   type SharedValue,
 } from "react-native-reanimated"
+import { theme, line, tint, withAlpha } from "../theme/theme"
 
 /**
  * The action buttons behind a swiped row (ReanimatedSwipeable's
@@ -40,3 +42,59 @@ export function SwipeActionTray({
   }))
   return <Animated.View style={[style, animated]}>{children}</Animated.View>
 }
+
+/** One button in the tray. `kind` picks its fill and icon color. */
+export function SwipeActionButton({
+  kind,
+  icon,
+  label,
+  onPress,
+}: {
+  kind: "edit" | "note" | "delete"
+  icon: ComponentProps<typeof Ionicons>["name"]
+  label: string
+  onPress: () => void
+}) {
+  const color = { edit: theme.colors.primary, note: theme.colors.foreground, delete: theme.colors.destructive }[kind]
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.action, swipeActionFills[kind], pressed && styles.pressed]}
+      hitSlop={4}
+    >
+      <Ionicons name={icon} size={18} color={color} />
+    </Pressable>
+  )
+}
+
+export const swipeActionFills = StyleSheet.create({
+  edit: {
+    backgroundColor: "rgba(0,119,188,0.14)",
+    borderColor: "rgba(0,119,188,0.32)",
+  },
+  note: {
+    backgroundColor: tint(0.06),
+    borderColor: line(0.12),
+  },
+  delete: {
+    backgroundColor: withAlpha(theme.colors.destructive, 0.14),
+    borderColor: withAlpha(theme.colors.destructive, 0.32),
+  },
+})
+
+const styles = StyleSheet.create({
+  action: {
+    width: 36,
+    height: 36,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  pressed: {
+    opacity: 0.6,
+    transform: [{ scale: 0.92 }],
+  },
+})

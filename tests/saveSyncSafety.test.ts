@@ -19,6 +19,7 @@ import { getState } from "@lift/core/store/store"
 import { IdbStorage } from "../frontend/lib/store/storage/idb"
 import { isOpfsAvailable } from "../frontend/lib/store/storage/opfs"
 import { blankSnapshot, exercise, workout } from "./helpers/build"
+import { installFakeCloud } from "./helpers/cloud"
 import { memoryStorage, resetStore, type MemoryStorage } from "./helpers/store"
 
 let counter = 0
@@ -38,10 +39,8 @@ afterEach(async () => {
 // ---- 1. pull and replace -----------------------------------------------------
 
 describe("pullAndReplace", () => {
-  let cloud: { bytes: Uint8Array; etag: string } | null
-  let version: number
+  let cloud: ReturnType<typeof installFakeCloud>
   let transport: CloudflareTransport
-  const realFetch = globalThis.fetch
 
   beforeEach(() => {
     const storages = new Map<string, MemoryStorage>()
@@ -50,28 +49,12 @@ describe("pullAndReplace", () => {
     resetStore()
     configureSyncClock(null)
     autoSync._resetAutoSyncState()
-    cloud = null
-    version = 0
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (!String(input).endsWith("/sync/snapshot")) return new Response(null, { status: 404 })
-      if (!init?.method || init.method === "GET") {
-        if (!cloud) return new Response(null, { status: 204 })
-        return new Response(cloud.bytes, { status: 200, headers: { etag: `"${cloud.etag}"` } })
-      }
-      const headers = new Headers(init.headers)
-      const current = cloud?.etag ?? null
-      const ok = headers.get("If-None-Match") === "*"
-        ? current == null
-        : headers.get("If-Match")?.replace(/"/g, "") === current
-      if (!ok) return Response.json({ etag: current }, { status: 412 })
-      cloud = { bytes: new Uint8Array(init.body as ArrayBuffer), etag: `v${++version}` }
-      return Response.json({ etag: cloud.etag, quota: { used: 1, limit: 5, remaining: 4, resets_at: "x" } })
-    }) as typeof fetch
+    cloud = installFakeCloud()
     transport = new CloudflareTransport({ apiBase: "http://localhost:8787/api", getToken: () => "t" })
     syncModule.configureSync(transport)
   })
   afterEach(() => {
-    globalThis.fetch = realFetch
+    cloud.restore()
     syncModule.configureSync(null)
   })
 
@@ -83,22 +66,22 @@ describe("pullAndReplace", () => {
     const newer = { ...blankSnapshot(), workouts: [workout(900, "2026-06-01")], schema_version: SCHEMA_VERSION + 1 }
     const json = new TextEncoder().encode(JSON.stringify(newer))
     const { gzipSync } = await import("fflate")
-    cloud = { bytes: gzipSync(json), etag: `v${++version}` }
-    const theirs = cloud.etag
+    cloud.put(gzipSync(json))
+    const theirs = cloud.current!.etag
 
     await expect(autoSync.pullAndReplace()).rejects.toThrow("newer")
     expect(transport.getEtag()).toBe(mine)
     expect((await autoSync.syncNow()).kind).toBe("stale")
-    expect(cloud.etag).toBe(theirs)
+    expect(cloud.current!.etag).toBe(theirs)
   })
 
   it("adopts the cloud etag once the copy is applied", async () => {
     const other = blankSnapshot()
     other.workouts = [workout(900, "2026-06-01")]
-    cloud = { bytes: await serialize(other), etag: `v${++version}` }
+    cloud.put(await serialize(other))
     expect(await autoSync.pullAndReplace()).toBe(true)
     expect(getState().snapshot.workouts.map((w) => w.id)).toEqual([900])
-    expect(transport.getEtag()).toBe(cloud.etag)
+    expect(transport.getEtag()).toBe(cloud.current!.etag)
     M.createWorkout("2026-06-02")
     expect((await autoSync.syncNow()).kind).toBe("pushed")
   })
@@ -151,6 +134,16 @@ describe("isOpfsAvailable", () => {
 
 // ---- 5. IndexedDB commit -------------------------------------------------------
 
+/** Every commit fails (for example over quota) after the put succeeded. */
+function abortPutCommits() {
+  const put = IDBObjectStore.prototype.put
+  return vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...args) {
+    const request = put.apply(this, args as Parameters<typeof put>)
+    request.addEventListener("success", () => this.transaction.abort())
+    return request
+  })
+}
+
 describe("IdbStorage", () => {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory()
@@ -158,13 +151,7 @@ describe("IdbStorage", () => {
 
   it("rejects a write whose transaction aborts after the request succeeded", async () => {
     const storage = new IdbStorage("accounts/1")
-    const put = IDBObjectStore.prototype.put
-    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...args) {
-      const request = put.apply(this, args as Parameters<typeof put>)
-      // The commit fails (for example over quota) after the put itself succeeded.
-      request.addEventListener("success", () => this.transaction.abort())
-      return request
-    })
+    const spy = abortPutCommits()
     await expect(storage.writeSnapshot(new Uint8Array([1, 2]))).rejects.toBeTruthy()
     await expect(storage.appendPending("line")).rejects.toBeTruthy()
     spy.mockRestore()
@@ -179,12 +166,7 @@ describe("IdbStorage", () => {
     await hydrate()
     M.createExercise({ name: "Unsaved", category: "chest" })
     await vi.waitFor(async () => expect(await base.readPending()).toHaveLength(1))
-    const put = IDBObjectStore.prototype.put
-    const spy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, ...args) {
-      const request = put.apply(this, args as Parameters<typeof put>)
-      request.addEventListener("success", () => this.transaction.abort())
-      return request
-    })
+    const spy = abortPutCommits()
     await expect(flushNow()).rejects.toBeTruthy()
     spy.mockRestore()
     expect(await base.readPending()).toHaveLength(1)

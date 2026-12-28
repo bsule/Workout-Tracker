@@ -35,9 +35,7 @@ export class AccountSessions<C = undefined> {
     const run=this.work.then(async()=>{
       if(this.current){const outgoing=this.current;this.current=null;await outgoing.client.close()}
       if(ticket!==this.desired||accountKey===null)return
-      let opened:OpenedEngine
-      try{opened=await this.open(accountKey,`${this.prefix}:${this.nonce}:${ticket}`,context as C)}
-      catch(error){if(ticket===this.desired)this.publish({status:'error',accountKey,error:error instanceof Error?error:new Error(String(error))});return}
+      const opened=await this.open(accountKey,`${this.prefix}:${this.nonce}:${ticket}`,context as C)
       if(ticket!==this.desired){await opened.transport.close();return}
       const client=new EngineClient(opened.transport,opened.generation,opened.revision)
       const id=`${this.prefix}:${this.nonce}:${ticket}`

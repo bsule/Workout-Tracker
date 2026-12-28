@@ -1,3 +1,5 @@
+mod common;
+use common::normalize;
 use lift_domain::{
     commands::{apply_command, Command, Context},
     model::Snapshot,
@@ -18,32 +20,12 @@ fn matches_typescript_commands() {
         let expected: Snapshot = serde_json::from_value(step["expected"].clone()).unwrap();
         assert_eq!(snap, expected, "step {i}: {}", step["command"]);
         let ix = lift_domain::queries::Indexes::build(&snap);
-        fn numeric(v: &mut serde_json::Value) {
-            match v {
-                serde_json::Value::Number(n) => {
-                    if let Some(f) = n.as_f64() {
-                        *v = serde_json::json!(f)
-                    }
-                }
-                serde_json::Value::Array(a) => {
-                    for x in a {
-                        numeric(x)
-                    }
-                }
-                serde_json::Value::Object(o) => {
-                    for x in o.values_mut() {
-                        numeric(x)
-                    }
-                }
-                _ => {}
-            }
-        }
         for case in step["queries"].as_array().unwrap() {
             let query = serde_json::from_value(case["query"].clone()).unwrap();
             let mut actual = lift_domain::queries::query(&snap, &ix, query);
             let mut expected = case["expected"].clone();
-            numeric(&mut actual);
-            numeric(&mut expected);
+            normalize(&mut actual);
+            normalize(&mut expected);
             assert_eq!(actual, expected, "query {}", case["query"]);
         }
     }

@@ -86,16 +86,9 @@ fn random_command(rng: &mut Rng, s: &Snapshot) -> Command {
             Some(id) => Command::DeleteWorkout { id },
             None => Command::RecomputePrs,
         },
-        _ => match (rng.pick(&workouts), rng.pick(&workouts)) {
-            (Some(target_id), Some(source_id)) if target_id != source_id => Command::CopyWorkout {
-                target_id,
-                source_id,
-                with_sets: true,
-            },
-            _ => Command::SetDayNote {
-                date: "2026-01-01".into(),
-                text: format!("n{}", rng.below(3)),
-            },
+        _ => Command::SetDayNote {
+            date: "2026-01-01".into(),
+            text: format!("n{}", rng.below(3)),
         },
     }
 }

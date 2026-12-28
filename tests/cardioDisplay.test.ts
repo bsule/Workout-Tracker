@@ -39,40 +39,11 @@ import {
 } from "@lift/core/setLogger"
 import { estimateOneRm } from "@lift/core/store/materialize"
 import type { ExerciseHistoryDay, HistorySet } from "@lift/core"
+import { historyDay, historySet } from "./helpers/build"
 
 // Cardio (by category) stores minutes in `weight` and a level in `reps`, with
 // no kg/lb conversion. These pin how every set-logger tab shows it, and that
 // weight exercises show exactly what they did before.
-
-let nextId = 1
-function set(
-  weight: number | null,
-  reps: number | null,
-  order: number,
-  extra: Partial<HistorySet> = {}
-): HistorySet {
-  return {
-    id: nextId++,
-    weight,
-    reps,
-    distance_m: null,
-    distance_unit_display: "m",
-    time_seconds: null,
-    is_pr: false,
-    was_pr: false,
-    is_position_pr: false,
-    was_position_pr: false,
-    note: "",
-    order,
-    position: weight == null ? 0 : order + 1,
-    estimated_one_rm: estimateOneRm(weight, reps),
-    ...extra,
-  }
-}
-
-function day(date: string, sets: [number | null, number | null][]): ExerciseHistoryDay {
-  return { date, note: "", sets: sets.map(([w, r], i) => set(w, r, i)) }
-}
 
 describe("formatCardioTime", () => {
   it("shows minutes as a clock", () => {
@@ -148,12 +119,12 @@ describe("cardio set text", () => {
 
 describe("cardio graph", () => {
   const days = [
-    day("2026-09-20", [
+    historyDay("2026-09-20", [
       [20, 5],
       [10.5, 8],
     ]),
-    day("2026-09-10", [[25, 4]]),
-    day("2026-09-01", [[null, null]]),
+    historyDay("2026-09-10", [[25, 4]]),
+    historyDay("2026-09-01", [[null, null]]),
   ]
 
   it("offers time and level metrics, Total time first", () => {
@@ -173,7 +144,7 @@ describe("cardio graph", () => {
   })
 
   it("counts an imported set's time_seconds when it has no weight", () => {
-    const d = { date: "2026-09-05", note: "", sets: [set(null, null, 0, { time_seconds: 1530 })] }
+    const d = { date: "2026-09-05", note: "", sets: [historySet(null, null, 0, { time_seconds: 1530 })] }
     expect(cardioDayValue(d, "total_time").value).toBe(25.5)
     expect(cardioDayValue(d, "top_level").value).toBe(0)
   })
@@ -206,11 +177,11 @@ describe("cardio graph", () => {
 
   it("leaves the weight graph exactly as it was", () => {
     const w = [
-      day("2026-09-20", [
+      historyDay("2026-09-20", [
         [100, 5],
         [90, 8],
       ]),
-      day("2026-09-10", [[95, 5]]),
+      historyDay("2026-09-10", [[95, 5]]),
     ]
     expect(graphMetricOptions(false)).toBe(METRIC_OPTIONS)
     expect(defaultGraphMetric(false)).toBe("per_set")
@@ -236,12 +207,12 @@ describe("cardio graph", () => {
 describe("cardio records", () => {
   // Level 5 twice (20:00 and 30:00), level 8 once (10:30), level 4 once (30:00).
   const days = [
-    day("2026-09-20", [
+    historyDay("2026-09-20", [
       [20, 5],
       [10.5, 8],
     ]),
-    day("2026-09-15", [[30, 4]]),
-    day("2026-09-10", [[30, 5]]),
+    historyDay("2026-09-15", [[30, 4]]),
+    historyDay("2026-09-10", [[30, 5]]),
   ]
   const sets = weightRepSets(days)
 
@@ -282,11 +253,11 @@ describe("cardio records", () => {
 
   it("leaves weight records exactly as they were", () => {
     const w = weightRepSets([
-      day("2026-09-20", [
+      historyDay("2026-09-20", [
         [100, 5],
         [90, 8],
       ]),
-      day("2026-09-10", [[105, 5]]),
+      historyDay("2026-09-10", [[105, 5]]),
     ])
     expect(recordSorts(false)).toBe(REP_SORTS)
     for (const s of ["weight", "oneRm", "reps", "recent"] as const) {

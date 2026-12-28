@@ -1,8 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import Link from "next/link"
-import { CalendarDays, ChevronDown, ChevronRight } from "lucide-react"
+import { ChevronDown, ChevronRight } from "lucide-react"
 import {
   topRepRecords,
   topRepRecordsByPosition,
@@ -19,6 +18,7 @@ import {
   setValueText,
 } from "@lift/core/setLogger"
 import { cn } from "@/lib/utils"
+import { CalendarLink, calendarHref } from "@/components/workouts/ExerciseHistory"
 import type { ExerciseHistoryDay } from "@/types"
 
 interface Props {
@@ -117,13 +117,7 @@ export function LastTimePanel({
           />
         </button>
         {last && !positionMode && (
-          <Link
-            href={`/calendar?date=${last.date}`}
-            aria-label="Open this session on the calendar"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-          >
-            <CalendarDays className="size-4" />
-          </Link>
+          <CalendarLink href={calendarHref(last.date)} label="Open this session on the calendar" />
         )}
       </div>
 

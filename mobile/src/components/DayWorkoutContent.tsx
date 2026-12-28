@@ -1,11 +1,8 @@
-import { useEffect, useRef } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import type { WorkoutExercise } from "@lift/core"
-import { queryValue, useWorkoutByDate, useWorkoutApi } from "@lift/engine-client/react"
+import { queryValue, useWorkoutByDate } from "@lift/engine-client/react"
 import { useScreenQueryOptions } from "../engine/screenQuery"
-import { reportWriteError } from "./writeError"
-import { createClaims, runClaimed } from "../state/claims"
-import { Button } from "./Button"
+import { PlannedBanner, usePlannedStart } from "./PlannedBanner"
 import { CategoryPill } from "./CategoryPill"
 import { NotePreview } from "./NotePreview"
 import { SetList } from "./SetList"
@@ -13,7 +10,6 @@ import { isCardioCategory } from "@lift/core/setLogger"
 import { isEmptyExercise, isEmptyWorkoutShell } from "@lift/core/workouts"
 import { pressedStyle } from "../theme/pressable"
 import { line, theme, tint } from "../theme/theme"
-import { todayString } from "../dates"
 
 interface Props {
   date: string
@@ -21,17 +17,10 @@ interface Props {
 }
 
 export function DayWorkoutContent({ date, onPressExercise }: Props) {
-  const api = useWorkoutApi()
-  // One start per workout: the banner stays up until the refresh lands.
-  const startClaims = useRef(createClaims<number>()).current
   // Prepared before a screen above pops back, like the old snapshot read.
   const workoutQuery = useWorkoutByDate(date, useScreenQueryOptions(true))
   const workout = queryValue(workoutQuery, null)
-  // Free the claim once the workout is no longer planned here, so a restore
-  // that puts it back to planned can start it again.
-  useEffect(() => {
-    startClaims.retain((id) => workout?.id === id && workout.status === "planned")
-  }, [workout, startClaims])
+  const handleStart = usePlannedStart(workout)
 
   // Still reading: nothing, not a claim that the day is empty.
   if (workoutQuery.status === "loading") return null
@@ -47,35 +36,9 @@ export function DayWorkoutContent({ date, onPressExercise }: Props) {
     )
   }
 
-  const isFuture = date > todayString()
-
   return (
     <View style={{ gap: theme.spacing[3] }}>
-      {workout.status === "planned" && (
-        <View style={[styles.banner, isFuture ? styles.bannerFuture : styles.bannerToday]}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.bannerTitle}>
-              Planned workout
-            </Text>
-            <Text style={styles.bannerSub}>
-              {isFuture
-                ? "Edit targets now; start when the day arrives."
-                : "Sets shown are targets, not logged yet."}
-            </Text>
-          </View>
-          {!isFuture && (
-            <Button
-              label="Start"
-              onPress={() => {
-                const id = workout.id
-                runClaimed(startClaims, id, () => api.startPlannedWorkout(id)).catch((e: unknown) =>
-                  reportWriteError(e, "Couldn't start workout")
-                )
-              }}
-            />
-          )}
-        </View>
-      )}
+      {workout.status === "planned" && <PlannedBanner date={date} onStart={handleStart} />}
 
       {exercises.length === 0 ? (
         <View style={styles.empty}>
@@ -133,24 +96,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   emptyText: { color: theme.colors.muted, fontSize: theme.fontSize.sm },
-  banner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[3],
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    padding: theme.spacing[4],
-  },
-  bannerToday: {
-    borderColor: theme.colors.primary,
-    backgroundColor: "rgba(0,119,188,0.10)",
-  },
-  bannerFuture: {
-    borderColor: theme.colors.border,
-    backgroundColor: tint(0.02),
-  },
-  bannerTitle: { color: theme.colors.foreground, fontWeight: "700", fontSize: theme.fontSize.sm },
-  bannerSub: { color: theme.colors.muted, fontSize: theme.fontSize.xs },
   exerciseCard: {
     backgroundColor: theme.colors.background,
     borderColor: line(0.18),

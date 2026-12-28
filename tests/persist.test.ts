@@ -620,23 +620,24 @@ describe("configure: user switch", () => {
   })
 })
 
-function deferred() {
-  let resolve!: () => void
-  const promise = new Promise<void>((r) => { resolve = r })
-  return { promise, resolve }
+/** Memory storage whose snapshot writes wait for `release`. */
+function gatedStorage() {
+  const base = memoryStorage()
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const storage: typeof base = { ...base, async writeSnapshot(bytes, stats) {
+    entered.resolve()
+    await release.promise
+    await base.writeSnapshot(bytes, stats)
+  } }
+  return { base, storage, entered, release }
 }
 
 describe("persistence interruption regressions", () => {
   it("a completed bulk import is on disk even when it joins an older save", async () => {
     const { importSnapshotJson } = await import("@lift/core/import")
-    const base = memoryStorage()
-    const entered = deferred()
-    const release = deferred()
-    setStorageFactory(() => ({ ...base, async writeSnapshot(bytes, stats) {
-      entered.resolve()
-      await release.promise
-      await base.writeSnapshot(bytes, stats)
-    } }))
+    const { base, storage, entered, release } = gatedStorage()
+    setStorageFactory(() => storage)
     configure(freshKey())
     loadSnapshot(blankSnapshot())
     const saving = flushNow()
@@ -665,17 +666,8 @@ describe("persistence interruption regressions", () => {
     } finally { log.mockRestore() }
   })
   it("drains edits made during a slow save before resolving", async () => {
-    const base = memoryStorage()
-    const entered = deferred()
-    const release = deferred()
-    setStorageFactory(() => ({
-      ...base,
-      async writeSnapshot(bytes, stats) {
-        entered.resolve()
-        await release.promise
-        await base.writeSnapshot(bytes, stats)
-      },
-    }))
+    const { base, storage, entered, release } = gatedStorage()
+    setStorageFactory(() => storage)
     configure(freshKey())
     loadSnapshot(blankSnapshot())
     M.createExercise({ name: "Before save", category: "back" })
@@ -691,18 +683,9 @@ describe("persistence interruption regressions", () => {
   })
 
   it("does not load a completed restore into a different account", async () => {
-    const base = memoryStorage()
-    const entered = deferred()
-    const release = deferred()
+    const { storage, entered, release } = gatedStorage()
     const oldKey = freshKey()
-    setStorageFactory((key) => key === oldKey ? {
-      ...base,
-      async writeSnapshot(bytes, stats) {
-        entered.resolve()
-        await release.promise
-        await base.writeSnapshot(bytes, stats)
-      },
-    } : storageFor(key))
+    setStorageFactory((key) => key === oldKey ? storage : storageFor(key))
     configure(oldKey)
     const incoming = blankSnapshot()
     incoming.exercises = [exercise(1, "Old account")]
@@ -716,8 +699,8 @@ describe("persistence interruption regressions", () => {
   })
 
   it("rechecks the account after quarantining damaged copies", async () => {
-    const entered = deferred()
-    const release = deferred()
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
     const oldKey = freshKey()
     const incoming = blankSnapshot()
     incoming.exercises = [exercise(1, "Old account")]
@@ -752,18 +735,9 @@ describe("persistence interruption regressions", () => {
 
 describe("sign-out during a save", () => {
   it("waits for the active save and persists newer batched edits before unloading", async () => {
-    const base = memoryStorage()
-    const entered = deferred()
-    const release = deferred()
+    const { base, storage, entered, release } = gatedStorage()
     const key = freshKey()
-    setStorageFactory(() => ({
-      ...base,
-      async writeSnapshot(bytes, stats) {
-        entered.resolve()
-        await release.promise
-        await base.writeSnapshot(bytes, stats)
-      },
-    }))
+    setStorageFactory(() => storage)
     configure(key)
     loadSnapshot(blankSnapshot())
     M.createExercise({ name: "First", category: "back" })

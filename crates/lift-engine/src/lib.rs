@@ -240,60 +240,6 @@ impl Engine {
         self.next_id = prepared.next_id;
         Ok(prepared.receipt)
     }
-    pub fn try_query(&self, q: Query) -> Result<Value, String> {
-        if let Query::HistoryPage {
-            exercise_id,
-            cursor,
-            limit,
-        } = q
-        {
-            #[derive(Serialize, Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Cursor {
-                generation: u64,
-                revision: u64,
-                exercise_id: u64,
-                offset: usize,
-            }
-            let offset = if let Some(cursor) = cursor {
-                if cursor.len() > 512 {
-                    return Err("Invalid history cursor".into());
-                }
-                let cursor: Cursor =
-                    serde_json::from_str(&cursor).map_err(|_| "Invalid history cursor")?;
-                if cursor.generation != self.generation
-                    || cursor.revision != self.revision
-                    || cursor.exercise_id != exercise_id
-                {
-                    return Err("History changed; restart pagination".into());
-                }
-                cursor.offset
-            } else {
-                0
-            };
-            let (total, items) =
-                self.indexes
-                    .history_page(&self.snapshot, exercise_id, offset, limit.clamp(1, 100));
-            let end = offset.saturating_add(items.len());
-            let next_cursor = if end < total {
-                Some(
-                    serde_json::to_string(&Cursor {
-                        generation: self.generation,
-                        revision: self.revision,
-                        exercise_id,
-                        offset: end,
-                    })
-                    .map_err(|e| e.to_string())?,
-                )
-            } else {
-                None
-            };
-            return Ok(
-                json!({"revision":self.revision,"generation":self.generation,"data":{"total":total,"items":items,"next_cursor":next_cursor}}),
-            );
-        }
-        Ok(self.query(q))
-    }
     pub fn query(&self, q: Query) -> Value {
         json!({"revision":self.revision,"generation":self.generation,"data":lift_domain::queries::query(&self.snapshot,&self.indexes,q)})
     }
@@ -490,8 +436,7 @@ pub fn write_set(_engine: &Engine, pending: &Prepared) -> Result<WriteSet, Strin
 pub mod sync;
 
 pub fn import_identity(format: &str, input: &str, replace: bool) -> Value {
-    use sha2::{Digest, Sha256};
-    json!({"op":"import_file","format":format,"replace":replace,"sha256":format!("{:x}",Sha256::digest(input.as_bytes()))})
+    json!({"op":"import_file","format":format,"replace":replace,"sha256":sha256_hex(input.as_bytes())})
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {

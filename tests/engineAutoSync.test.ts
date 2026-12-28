@@ -86,7 +86,6 @@ describe("Sync now", () => {
     expect(h.calls[0].ifMatch).toBe('"local"')
     expect(h.engine.etag).toBe("pushed")
     expect(h.clock.markSynced).toHaveBeenCalled()
-    expect(h.service.getCachedQuota()).toEqual(quota)
   })
 
   it("records a refused push once and returns stale, adopting nothing", async () => {
@@ -101,7 +100,6 @@ describe("Sync now", () => {
     const error = await h.service.syncNow().catch((e) => e)
     expect(error).toBeInstanceOf(SyncQuotaError)
     expect(error.message).toBe("Daily sync limit reached (5/day). Resets at 2026-09-22T00:00:00Z.")
-    expect(h.service.getCachedQuota()?.remaining).toBe(0)
   })
 })
 
@@ -128,7 +126,6 @@ describe("cloud copy", () => {
   it("force push returns the quota from the push reply", async () => {
     const h = harness([remote, ok])
     expect(await h.service.forcePush()).toEqual({ quota })
-    expect(h.service.getCachedQuota()).toEqual(quota)
     expect(h.calls).toHaveLength(2)
   })
 

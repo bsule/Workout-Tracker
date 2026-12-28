@@ -13,6 +13,30 @@ export interface ActionMenuItem {
   onSelect: () => void
 }
 
+/** Open state of a dropdown: a press outside `rootRef` or Escape closes it. */
+export function useMenuState() {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function onDown(e: MouseEvent) {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false)
+    }
+    document.addEventListener("mousedown", onDown)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [open])
+
+  return { open, setOpen, rootRef }
+}
+
 /**
  * A button that opens a short list of actions: the web stand-in for mobile's
  * MenuButton / MenuPopup (which show a system action sheet). `trigger` replaces
@@ -36,24 +60,7 @@ export function ActionMenu({
   className?: string
   triggerClassName?: string
 }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    function onDown(e: MouseEvent) {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false)
-    }
-    document.addEventListener("mousedown", onDown)
-    window.addEventListener("keydown", onKey)
-    return () => {
-      document.removeEventListener("mousedown", onDown)
-      window.removeEventListener("keydown", onKey)
-    }
-  }, [open])
+  const { open, setOpen, rootRef } = useMenuState()
 
   return (
     <div ref={rootRef} className={cn("relative inline-flex", className)}>

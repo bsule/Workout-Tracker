@@ -3,10 +3,8 @@
  * Workouts, sets, exercises, and sync are now driven by the Rust engine (@lift/engine-client).
  */
 import type {
-  CalendarMap,
   Category,
   Exercise,
-  ExerciseHistoryDay,
   Gym,
   UserSettings,
   Workout,
@@ -19,46 +17,34 @@ import * as Q from "./queries"
 import { getState } from "./store"
 
 export {
-  addFlushListener,
   applyPendingOps,
   configure as configureStore,
-  flushNow,
   hydrate as hydrateStore,
-  removeFlushListener,
-  runBatched,
   unload as unloadStore,
 } from "./persist"
 export { SnapshotTooNewError } from "./blob"
 export { getState, useStore, useHydrated, batchMutations } from "./store"
 export {
-  getPlannedWorkoutForToday,
   getPlannedDatesQ,
   getWorkoutByDateQ,
   getWorkoutQ,
   listGymsQ,
   listExercisesQ,
   fuzzyMatch,
-  getExerciseHistoryQ,
   listWorkoutsQ,
   getCalendarQ,
   getDayNoteQ,
 } from "./queries"
 export {
-  addSet,
   startPlannedWorkout,
-  finishWorkout,
   logPlannedSet,
-  recomputeAllPrs,
   deleteWorkout,
   deleteSets,
   createWorkout,
   addExerciseToWorkout,
   setDayNote,
-  setWorkoutNote,
   setExerciseNote,
-  patchWorkout,
 } from "./mutations"
-export { estimateOneRm } from "./materialize"
 export { topRepRecords, topRepRecordsByPosition } from "./records"
 export type { TopRepRecord } from "./records"
 
@@ -114,20 +100,13 @@ export const localApi = {
   },
 
   // exercises
-  listExercises(params?: {
-    category?: Category
-    q?: string
-    sort?: "name" | "last_performed"
-  }): Promise<Exercise[]> {
-    return Promise.resolve(Q.listExercisesQ(params))
-  },
   createExercise(body: {
     name: string
     category: Category
     kind?: import("../types").ExerciseKind
   }): Promise<Exercise> {
     const row = M.createExercise(body)
-    return Promise.resolve(exerciseFromRow(row, row.id, getState().indexes))
+    return Promise.resolve(exerciseFromRow(row))
   },
   patchExercise(
     id: number,
@@ -135,32 +114,22 @@ export const localApi = {
   ): Promise<Exercise> {
     const row = M.patchExercise(id, patch)
     if (!row) return Promise.reject(new Error("Exercise not found"))
-    return Promise.resolve(exerciseFromRow(row, row.id, getState().indexes))
+    return Promise.resolve(exerciseFromRow(row))
   },
   deleteExercise(id: number): Promise<void> {
     M.deleteExercise(id)
     return Promise.resolve()
   },
-  exerciseHistory(id: number): Promise<ExerciseHistoryDay[]> {
-    return Promise.resolve(Q.getExerciseHistoryQ(id))
-  },
 
   // workouts
-  listWorkouts(params?: {
-    date?: string
-    month?: string
-  }): Promise<Workout[]> {
-    return Promise.resolve(Q.listWorkoutsQ(params))
-  },
   getWorkout(id: number): Promise<Workout> {
     const w = Q.getWorkoutQ(id)
     if (!w) return Promise.reject(new Error("Workout not found"))
     return Promise.resolve(w)
   },
   createWorkout(date: string): Promise<Workout> {
-    const { row, merged_into_finished } = M.createWorkout(date)
-    const w = Q.getWorkoutQ(row.id)!
-    return Promise.resolve({ ...w, merged_into_finished })
+    const { row } = M.createWorkout(date)
+    return Promise.resolve(Q.getWorkoutQ(row.id)!)
   },
   patchWorkout(
     id: number,
@@ -186,17 +155,6 @@ export const localApi = {
     M.removeExerciseFromWorkout(workoutId, weId)
     return Promise.resolve()
   },
-  copyFromWorkout(
-    targetId: number,
-    sourceId: number,
-    withSets = false
-  ): Promise<Workout> {
-    M.copyFromWorkout(targetId, sourceId, withSets)
-    const w = Q.getWorkoutQ(targetId)
-    if (!w) return Promise.reject(new Error("Workout not found"))
-    return Promise.resolve(w)
-  },
-
   // sets
   addSet(weId: number, set: M.AddSetInput): Promise<WorkoutSet> {
     const row = M.addSet(weId, set)
@@ -220,9 +178,6 @@ export const localApi = {
   },
 
   // gyms
-  listGyms(): Promise<Gym[]> {
-    return Promise.resolve(Q.listGymsQ())
-  },
   createGym(name: string): Promise<Gym> {
     const row = M.createGym(name)
     return Promise.resolve({ id: row.id, name: row.name })
@@ -234,30 +189,6 @@ export const localApi = {
   renameGym(id: number, name: string): Promise<Gym | null> {
     const row = M.renameGym(id, name)
     return Promise.resolve(row ? { id: row.id, name: row.name } : null)
-  },
-
-  getDayNote(date: string): Promise<string> {
-    return Promise.resolve(Q.getDayNoteQ(date))
-  },
-  setDayNote(date: string, text: string): Promise<void> {
-    M.setDayNote(date, text)
-    return Promise.resolve()
-  },
-  getWorkoutNote(id: number): Promise<string> {
-    return Promise.resolve(Q.getWorkoutQ(id)?.notes ?? "")
-  },
-  setWorkoutNote(id: number, text: string): Promise<void> {
-    M.setWorkoutNote(id, text)
-    return Promise.resolve()
-  },
-  setExerciseNote(weId: number, text: string): Promise<void> {
-    M.setExerciseNote(weId, text)
-    return Promise.resolve()
-  },
-
-  // calendar
-  getCalendar(year: number, month: number): Promise<CalendarMap> {
-    return Promise.resolve(Q.getCalendarQ(year, month))
   },
 
   // prs

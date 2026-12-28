@@ -13,7 +13,6 @@ import {
   configureSyncClock,
   CloudflareTransport,
   formatLastSynced,
-  getLastSyncedAt,
   getSyncClock,
   hasCloudConflict,
   loadSyncClock,
@@ -107,7 +106,7 @@ describe("syncClock", () => {
   it("reads null when the device has never synced", async () => {
     configureSyncClock(memoryClock())
     expect((await loadSyncClock()).lastSyncedAt).toBeNull()
-    expect(getLastSyncedAt()).toBeNull()
+    expect(getSyncClock().lastSyncedAt).toBeNull()
   })
 
   it("loads a stored record and then answers from memory", async () => {
@@ -148,17 +147,17 @@ describe("syncClock", () => {
     })
     expect((await loadSyncClock()).lastSyncedAt).toBeNull()
     expect(() => markSynced(1234)).not.toThrow()
-    expect(getLastSyncedAt()).toBe(1234)
+    expect(getSyncClock().lastSyncedAt).toBe(1234)
   })
 
   it("markSynced writes through and notifies subscribers", async () => {
     const store = memoryClock()
     configureSyncClock(store)
     const seen: (number | null)[] = []
-    const off = subscribeSyncClock(() => seen.push(getLastSyncedAt()))
+    const off = subscribeSyncClock(() => seen.push(getSyncClock().lastSyncedAt))
     markSynced(1700000000000)
     off()
-    expect(getLastSyncedAt()).toBe(1700000000000)
+    expect(getSyncClock().lastSyncedAt).toBe(1700000000000)
     expect(JSON.parse(store.value() ?? "null")).toMatchObject({
       lastSyncedAt: 1700000000000,
     })
@@ -170,7 +169,7 @@ describe("syncClock", () => {
     configureSyncClock(store)
     await loadSyncClock()
     clearSyncClock()
-    expect(getLastSyncedAt()).toBeNull()
+    expect(getSyncClock().lastSyncedAt).toBeNull()
     expect(store.value()).toBeNull()
   })
 })
@@ -199,7 +198,7 @@ describe("markSynced from the sync paths", () => {
     const before = Date.now()
     const result = await autoSync.syncNow()
     expect(result.kind).toBe("pushed")
-    expect(getLastSyncedAt()).toBeGreaterThanOrEqual(before)
+    expect(getSyncClock().lastSyncedAt).toBeGreaterThanOrEqual(before)
   })
 
   it("a stale push leaves the clock alone", async () => {
@@ -209,7 +208,7 @@ describe("markSynced from the sync paths", () => {
     mockFetch(() => new Response(null, { status: 412 }))
     const result = await autoSync.syncNow()
     expect(result.kind).toBe("stale")
-    expect(getLastSyncedAt()).toBeNull()
+    expect(getSyncClock().lastSyncedAt).toBeNull()
   })
 
   it("pulling the cloud copy also counts as synced", async () => {
@@ -226,7 +225,7 @@ describe("markSynced from the sync paths", () => {
         })
     )
     expect(await autoSync.pullAndReplace()).toBe(true)
-    expect(getLastSyncedAt()).not.toBeNull()
+    expect(getSyncClock().lastSyncedAt).not.toBeNull()
   })
 })
 
@@ -253,7 +252,7 @@ describe("maybeAutoSync", () => {
     mockFetch(okPush)
     const r = await autoSync.maybeAutoSync()
     expect(r).toEqual({ kind: "synced" })
-    expect(getLastSyncedAt()).toBeGreaterThan(Date.now() - 5_000)
+    expect(getSyncClock().lastSyncedAt).toBeGreaterThan(Date.now() - 5_000)
   })
 
   it("does nothing when the last sync is under the sync period", async () => {
@@ -275,7 +274,7 @@ describe("maybeAutoSync", () => {
     mockFetch(okPush)
     const r = await autoSync.maybeAutoSync()
     expect(r).toEqual({ kind: "synced" })
-    expect(getLastSyncedAt()).toBeGreaterThan(Date.now() - 5_000)
+    expect(getSyncClock().lastSyncedAt).toBeGreaterThan(Date.now() - 5_000)
     // Next open is no longer due.
     expect(await autoSync.maybeAutoSync()).toEqual({
       kind: "skipped",
@@ -324,7 +323,7 @@ describe("maybeAutoSync", () => {
     const r = await autoSync.maybeAutoSync()
     expect(r).toEqual({ kind: "stale" })
     // Still due: the user resolves the conflict from the Sync screen.
-    expect(getLastSyncedAt()).toBe(Number(stale))
+    expect(getSyncClock().lastSyncedAt).toBe(Number(stale))
     expect(getSyncClock().cloudNewerEtag).toBe("cloud-v2")
   })
 

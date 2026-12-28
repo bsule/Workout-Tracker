@@ -38,14 +38,12 @@ it("updateWorkout sends the patch and reads nothing back", async () => {
   await h.client.close()
 })
 
-it("Start, finish and the session note send one command each and read nothing", async () => {
+it("Start and the session note send one command each and read nothing", async () => {
   const h = harness()
   await h.api.startPlannedWorkout(4)
-  await h.api.finishWorkout(4)
   await h.api.setWorkoutNote(4, "  felt strong ")
   expect(h.commands).toEqual([
     { op: "patch_workout", id: 4, patch: { status: "active", started_at: "2026-12-13T10:00:00.000Z" } },
-    { op: "patch_workout", id: 4, patch: { status: "done", finished_at: "2026-12-13T10:00:00.000Z" } },
     { op: "patch_workout", id: 4, patch: { notes: "felt strong" } },
   ])
   expect(h.reads).toEqual([])

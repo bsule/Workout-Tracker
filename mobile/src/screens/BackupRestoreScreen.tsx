@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   AppState,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native"
@@ -35,6 +34,7 @@ import {
 import { Button } from "../components/Button"
 import { alertOnce, confirmOnce, useConfirmGate } from "../components/confirmOnce"
 import { theme } from "../theme/theme"
+import { dataScreenStyles as styles } from "./dataScreenStyles"
 import { formatTimestamp } from "../format"
 import { Card } from "../components/Card"
 
@@ -493,77 +493,3 @@ function formatRelativeTime(iso: string | null): string {
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr ago`
   return new Date(t).toLocaleString()
 }
-
-const styles = StyleSheet.create({
-  wrap: {
-    padding: theme.spacing[4],
-    gap: theme.spacing[3],
-    paddingBottom: theme.spacing[8],
-  },
-  subtitle: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
-  },
-  section: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.xs,
-    fontWeight: "800",
-    textTransform: "uppercase",
-    letterSpacing: 1.5,
-    marginTop: theme.spacing[3],
-  },
-  rowTitle: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    fontWeight: "600",
-  },
-  help: {
-    color: theme.colors.muted,
-    fontSize: theme.fontSize.xs,
-    lineHeight: 17,
-  },
-  error: {
-    color: theme.colors.destructive,
-    fontSize: theme.fontSize.sm,
-  },
-  actionsRow: {
-    flexDirection: "row",
-    gap: theme.spacing[3],
-  },
-  modeRow: {
-    flexDirection: "row",
-    gap: theme.spacing[3],
-    alignItems: "flex-start",
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing[3],
-  },
-  modeTitle: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.sm,
-    fontWeight: "600",
-    marginBottom: 2,
-  },
-  radio: {
-    marginTop: 3,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: "transparent",
-  },
-  busyOverlay: {
-    alignItems: "center",
-    paddingVertical: theme.spacing[4],
-  },
-  previewBox: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing[3],
-    gap: theme.spacing[2],
-  },
-})

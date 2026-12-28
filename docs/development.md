@@ -94,7 +94,7 @@ cd cloudflare && npm run typecheck
 
 Tests cover core logic, engine clients, account switching, auth response ordering, snapshot worker encoding, local storage and the Worker's conditional write and bounded upload reader. Auth tests control React hooks and HTTP replies; they are not full rendered UI tests. Check web/phone interaction and the deployed Worker by running them.
 
-For desktop performance diagnostics, run `npm run engine:baseline`, `cargo bench -p lift-engine --bench engine_bench`, `cargo bench -p lift-native --bench native_bench`, `cargo bench -p lift-native --bench operations_bench`, `cargo bench -p lift-native --bench stress_bench`, and `npm run engine:encoding-bench`. Raw samples go into ignored `benchmarks/local/`; methodology and measurements are in [scripts/engine/README.md](../scripts/engine/README.md).
+For desktop performance diagnostics, run `npm run engine:baseline`, `cargo bench -p lift-engine --bench engine_bench`, `cargo bench -p lift-native --bench native_bench`, `cargo bench -p lift-native --bench operations_bench`, `cargo bench -p lift-native --bench stress_bench`, and `npm run engine:encoding-bench`. Raw samples go into ignored `benchmarks/local/`; methodology and measurements are in [benchmarks.md](benchmarks.md).
 
 ## Phone builds
 
@@ -125,6 +125,12 @@ README/agent instructions are excluded; Markdown bundled under mobile/shared
 packages is still an app input. A cache miss always falls back to a normal build. Tests still run on
 push independently; cache reuse does not replace them. Artifacts retain their
 original binary contents/version, even when published by a newer docs-only run.
+
+For Release iOS UI/JavaScript changes, the workflow can repack a cached native
+IPA with a fresh bundle, skipping Xcode entirely. Native compatibility is checked
+conservatively, and failed repacks fall back to full builds. See
+[build performance](build-performance.md#javascript-only-ios-repacks) for cache
+scope, validation and measurement limits. The first run seeds the native cache.
 
 Workflow inputs:
 

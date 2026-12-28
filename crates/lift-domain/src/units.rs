@@ -33,6 +33,17 @@ fn js_round(value: f64) -> f64 {
     }
 }
 
+impl WeightUnit {
+    /// "kg" is kilograms; any other label is pounds.
+    pub fn from_label(label: &str) -> Self {
+        if label == "kg" {
+            Self::Kg
+        } else {
+            Self::Lb
+        }
+    }
+}
+
 pub fn from_kg(value: Option<f64>, unit: WeightUnit) -> f64 {
     let value = finite_or_zero(value.unwrap_or(0.0));
     match unit {
@@ -59,13 +70,6 @@ pub fn round_for_display(value: f64) -> f64 {
 pub fn weight_key(value: Option<f64>) -> f64 {
     let value = finite_or_zero(value.unwrap_or(0.0));
     js_round(value * 100.0)
-}
-
-pub fn default_step(unit: WeightUnit) -> f64 {
-    match unit {
-        WeightUnit::Kg => 2.5,
-        WeightUnit::Lb => 5.0,
-    }
 }
 
 #[cfg(test)]

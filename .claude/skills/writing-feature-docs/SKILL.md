@@ -1,130 +1,46 @@
 ---
 name: writing-feature-docs
-description: Use when documenting a feature, module, subsystem, or flow — writing a markdown doc that explains how something works for other engineers. Covers what to include, the required structure (summary + key takeaways first, improvements last), and how to research the feature before writing.
+description: Use when documenting a feature, module, subsystem, or flow in this repo: writing a markdown doc that explains how something works for other engineers. Covers what to include, the default structure (summary and key takeaways first, improvements last), and how to research the feature before writing.
 ---
 
 # Writing Feature Documentation
 
-## Overview
+A feature doc explains how one feature actually works to an engineer who has never seen it. Document the real behavior in the code, not the intended design and not a sales pitch. If the doc disagrees with the code, the doc is wrong.
 
-Feature documentation explains how one feature actually works to an engineer who has never seen it. Document the real behavior in the code — not how you wish it worked, not a sales pitch. If the doc disagrees with the code, the doc is wrong.
+Read the code first and write second. Every claim should be traceable to a file, cited as `path:line`, so readers can verify it and dig further.
 
-**Core principle:** Read the code first, write second. Every claim in the doc must be traceable to a file. Cite files as `path:line` so readers can verify and dig in.
+## Structure
 
-**Every feature doc MUST follow this skeleton, in this order:**
+The default shape puts what a hurried reader needs at the top and the follow-up work at the bottom. Adapt it when a feature needs something different, but keep the summary first.
 
-1. **Summary + Key Takeaways** (at the very top)
-2. **The body** (how it works — the bulk of the doc)
-3. **What Can Be Improved** (at the very end)
+1. **Summary and Key Takeaways.** A reader should learn what the feature does and its most important facts in under a minute.
+   - Summary: two to five sentences. What it is, who uses it, what problem it solves.
+   - Key Takeaways: three to seven bullets a reader must remember even if they read nothing else: the entry point, where the data lives, a critical gotcha, a non-obvious constraint.
+   - Write this section last, once the body exists, but place it first.
+2. **How it works.** The bulk of the doc. Cover what applies:
+   - **Entry points:** screens, routes, hooks or commands that trigger the feature, with `file:line`.
+   - **Data flow:** one full action traced end to end. In this repo that usually means UI → `localApi` (web TypeScript store) or `WorkoutApi` / `EngineDataApi` (Rust engine on mobile, and on web when enabled) → mutation and PR recompute → persistence (crash log and snapshot flush, or SQLite) → sync, if it matters.
+   - **Data model:** the `Snapshot` tables or engine types involved, and whether a schema version or migration is part of the story.
+   - **Key logic and rules:** validation, edge cases, units (metric canonical), dates, per-account storage, anything non-obvious.
+   - **Platform differences:** what differs between web and mobile, and which is the reference (mobile).
+   - **Dependencies:** other modules, native modules, the Worker, settings keys.
+   - **Example:** a concrete walkthrough or payload. One good example beats three vague ones.
 
-## Required Structure
+   Use tables for reference material, numbered lists for sequences, and short prose for the "why".
+3. **What Can Be Improved.** Rough edges noticed while reading the code: limitations, tech debt, performance concerns, missing tests or error handling, open questions. Be specific and cite `file:line`: "`<file>:<line>` rebuilds the history on every render, memoize it" is actionable, "could be cleaner" is not. If the feature is solid, say so and list smaller nice-to-haves rather than inventing problems.
 
-### 1. Summary + Key Takeaways (top of the doc)
+## Researching
 
-Before any detail, a reader must be able to learn what the feature does and the most important facts in under 60 seconds. Put this FIRST, always.
+1. Find the feature's surface: grep for its name and follow imports through screens, `packages/core`, `packages/engine-client` and `crates/` as needed. `CLAUDE.md` gives the map.
+2. Trace one end-to-end path through the actual implementation, noting `file:line` as you go.
+3. Write the body, then the summary, then the improvements.
+4. Reread the doc against the code and drop any claim you cannot point to a line for.
 
-- **Summary:** 2–5 sentences. What is this feature, who uses it, what problem does it solve. Plain language, no jargon dump.
-- **Key Takeaways:** 3–7 bullets. The things a reader must remember even if they read nothing else — the entry point, the data store, a critical gotcha, a security/tenancy rule, a non-obvious constraint.
+## Style
 
-Write this section LAST (after the body), but place it FIRST in the file. You can't summarize what you haven't yet explained.
+- Plain, factual engineering language; no "powerful" or "seamless".
+- No em dashes; use a colon, comma, parentheses or two sentences (the user's preference for all prose in this repo).
 
-### 2. The Body (how it works)
+## Where to save
 
-This is the bulk. Adapt the sub-sections to the feature, but cover:
-
-- **Entry points** — routes, pages, hooks, or commands that trigger the feature. Cite `file:line`.
-- **Data flow** — trace one full request/action end to end: UI → service → repository → DB (and back). Concrete, ordered steps.
-- **Data model** — the tables/collections/types involved and how they relate.
-- **Key logic & rules** — validation, permissions, tenancy scoping, edge cases, money/date handling, anything non-obvious.
-- **External dependencies** — other modules, third-party services, env vars, jobs.
-- **Examples** — a real request/response, a sample payload, or a concrete walkthrough. One good example beats three vague ones.
-
-Use tables for reference material (routes, fields, statuses), numbered lists for sequences, and short prose for the "why."
-
-### 3. What Can Be Improved (end of the doc)
-
-Close every feature doc with a forward-looking section. While reading the code you WILL notice rough edges — capture them here instead of losing them.
-
-- Known limitations, tech debt, TODOs, and hacks you found
-- Performance concerns (N+1 queries, missing indexes, unbounded loops)
-- Missing validation, error handling, or test coverage
-- Refactors or simplifications worth considering
-- Open questions the code couldn't answer
-
-Be specific and cite `file:line`. "Could be cleaner" is useless; "`cases.repository.js:120` runs a query per case in a loop — batch it" is actionable. If the feature is genuinely solid, say so and list smaller nice-to-haves rather than inventing problems.
-
-## Workflow
-
-1. **Find the feature's surface.** Locate routes, pages, services, repositories, and types. Grep for the feature name and follow imports.
-2. **Trace one end-to-end path** through the code, reading the actual implementation. Take notes with `file:line` as you go.
-3. **Write the body** from your notes.
-4. **Write the Summary + Key Takeaways** from the finished body, and place it at the top.
-5. **Write What Can Be Improved** from the rough edges you noticed while tracing.
-6. **Verify** — reread the doc against the code. Delete any claim you can't point to a line for.
-
-## Template
-
-```markdown
-# <Feature Name>
-
-## Summary
-
-<2–5 sentences: what it is, who uses it, what problem it solves.>
-
-## Key Takeaways
-
-- <Entry point / where to start>
-- <Data store / model>
-- <Critical rule or gotcha>
-- <Security / tenancy constraint>
-- <Anything else a reader must not miss>
-
----
-
-## How It Works
-
-### Entry Points
-<routes / pages / hooks, with file:line>
-
-### Data Flow
-1. <step> (`file:line`)
-2. <step> (`file:line`)
-...
-
-### Data Model
-<tables/types and relationships>
-
-### Key Logic & Rules
-<validation, permissions, tenancy, edge cases>
-
-### Dependencies
-<other modules, services, env vars>
-
-### Example
-<concrete request/response or walkthrough>
-
----
-
-## What Can Be Improved
-
-- <limitation / tech debt> (`file:line`)
-- <performance concern> (`file:line`)
-- <missing coverage or refactor idea>
-- <open question>
-```
-
-## Where to Save
-
-Default to `docs/features/<feature-name>.md` unless the user says otherwise. Use kebab-case file names.
-
-## Common Mistakes
-
-| Mistake | Fix |
-|---------|-----|
-| Summary at the bottom or missing | It goes FIRST. Always. |
-| No "What Can Be Improved" section | It goes LAST. Always — find something real. |
-| Claims with no code references | Cite `file:line`; delete unverifiable claims. |
-| Describing intended behavior, not actual | Document what the code does, not the design goal. |
-| Marketing tone ("powerful", "seamless") | Plain, factual engineering language. |
-| Wall of prose | Tables for reference, numbered lists for flows. |
-| Vague improvements ("could be better") | Specific + actionable + `file:line`. |
+`docs/features/<feature-name>.md` (kebab-case) unless the user says otherwise.

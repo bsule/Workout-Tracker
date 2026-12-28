@@ -8,21 +8,20 @@ import {
   getDayNoteQ,
   getPlannedDatesQ,
   getWorkoutByDateQ,
-  setDayNote,
   useHydrated,
   useStore,
 } from "@/lib/store"
-import { labelForDate } from "@lift/core/format"
-import { useAuth } from "@/components/auth/AuthProvider"
+import { queryAt } from "@/lib/store/queryAt"
+import { labelForDate, longDate } from "@lift/core/format"
+import { useRequireUser } from "@/components/auth/AuthProvider"
 import { CalendarMonth } from "@/components/calendar/CalendarMonth"
 import { DayWorkoutContent } from "@/components/day/DayWorkoutContent"
 import { ignorePageShortcut } from "@/components/day/keyboard"
 import { NotePreview } from "@/components/workouts/NotePreview"
-import { NoteSheet } from "@/components/ui/NoteSheet"
+import { useDayNoteSheet } from "@/components/day/useDayNoteSheet"
 import { FullPageLoader } from "@/components/ui/Spinner"
-import { activeDateOrToday, setActiveDate } from "@/lib/activeDate"
+import { activeDateOrToday, DATE_RE, setActiveDate } from "@/lib/activeDate"
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export default function CalendarPage() {
   return (
@@ -33,26 +32,13 @@ export default function CalendarPage() {
 }
 
 function CalendarGate() {
-  const router = useRouter()
-  const { user, loading } = useAuth()
-
-  useEffect(() => {
-    if (!loading && !user) router.replace("/login")
-  }, [user, loading, router])
+  const { user, loading } = useRequireUser()
 
   if (loading || !user) return <FullPageLoader />
   return <CalendarInner />
 }
 
 /** The long date over the day detail: "Monday, May 6", never a year. */
-function niceLongDate(d: string): string {
-  return new Date(d + "T00:00:00").toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  })
-}
-
 /**
  * The calendar, the web copy of mobile's CalendarScreen. A click selects a
  * day and shows it under the grid; "Go to date" opens it in the day view.
@@ -97,24 +83,20 @@ function CalendarInner() {
   const hydrated = useHydrated()
   const snapshot = useStore((s) => s.snapshot)
   const data = useMemo(
-    () => (hydrated ? getCalendarQ(year, month) : {}),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
+    () => (hydrated ? queryAt(snapshot, () => getCalendarQ(year, month)) : {}),
     [hydrated, snapshot, year, month]
   )
   const plannedDates = useMemo(
-    () => (hydrated ? getPlannedDatesQ(year, month) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
+    () => (hydrated ? queryAt(snapshot, () => getPlannedDatesQ(year, month)) : []),
     [hydrated, snapshot, year, month]
   )
   const selectedGym = useMemo(
     () =>
-      hydrated ? getWorkoutByDateQ(selectedDate)?.gym?.trim() || null : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
+      hydrated ? queryAt(snapshot, () => getWorkoutByDateQ(selectedDate))?.gym?.trim() || null : null,
     [hydrated, snapshot, selectedDate]
   )
   const selectedNote = useMemo(
-    () => (hydrated ? getDayNoteQ(selectedDate) : ""),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot is the re-run trigger
+    () => (hydrated ? queryAt(snapshot, () => getDayNoteQ(selectedDate)) : ""),
     [hydrated, snapshot, selectedDate]
   )
 
@@ -136,19 +118,7 @@ function CalendarInner() {
   }
 
   // Day note popup: opens read-only, the note is what you came to read.
-  // Tied to the date it was opened on, so picking another day drops it.
-  const [note, setNote] = useState({
-    date: selectedDate,
-    open: false,
-    mode: "view" as "view" | "edit",
-    draft: "",
-    original: "",
-  })
-  const noteOpen = note.open && note.date === selectedDate
-  function openNoteViewer() {
-    const n = getDayNoteQ(selectedDate)
-    setNote({ date: selectedDate, open: true, mode: "view", draft: n, original: n })
-  }
+  const { openNote, noteSheet } = useDayNoteSheet(selectedDate)
 
   // PageUp / PageDown, and Left / Right when not typing, change the month.
   useEffect(() => {
@@ -183,7 +153,7 @@ function CalendarInner() {
       <div className="flex flex-col gap-3 pt-4 pb-16">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 className="text-base font-bold">{niceLongDate(selectedDate)}</h2>
+            <h2 className="text-base font-bold">{longDate(selectedDate)}</h2>
             {selectedGym && (
               <p className="truncate text-sm text-muted-foreground">
                 📍 {selectedGym}
@@ -192,7 +162,7 @@ function CalendarInner() {
             {!!selectedNote.trim() && (
               <button
                 type="button"
-                onClick={openNoteViewer}
+                onClick={() => openNote("view")}
                 className="min-w-0 py-px text-left transition-opacity hover:opacity-70 active:opacity-55"
                 aria-label="Day note"
               >
@@ -222,18 +192,7 @@ function CalendarInner() {
         <DayWorkoutContent date={selectedDate} />
       </div>
 
-      <NoteSheet
-        open={noteOpen}
-        mode={note.mode}
-        title="Day notes"
-        placeholder="How did today go?"
-        original={note.original}
-        draft={note.draft}
-        onChangeDraft={(draft) => setNote((s) => ({ ...s, draft }))}
-        onEdit={() => setNote((s) => ({ ...s, mode: "edit" }))}
-        onClose={() => setNote((s) => ({ ...s, open: false }))}
-        onSave={() => setDayNote(note.date, note.draft.trim())}
-      />
+      {noteSheet}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { test, expect } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setSnapshot, getState } from '../../packages/core/src/store/store'
+import { markHydrated, getState } from '../../packages/core/src/store/store'
 import { addSet, updateSet, deleteSet, recomputeAllPrs } from '../../packages/core/src/store/mutations'
 import { getCalendarQ, getWorkoutByDateQ } from '../../packages/core/src/store/queries'
 import { predictPrFlags } from '../../packages/core/src/store/prs'
@@ -17,7 +17,7 @@ test('TypeScript operation timings against the Rust fixtures', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'lift-operations-bench-'))
   for (const count of [1_000, 10_000, 100_000, 250_000]) {
     const fixture: Snapshot = JSON.parse(readFileSync(`benchmarks/local/operations-fixture-${count}.json`, 'utf8'))
-    setSnapshot(fixture)
+    markHydrated(fixture)
     const target = fixture.workout_exercises.at(-1)!
     const date = fixture.workouts.at(-1)!.date
     const [year, month] = date.split('-').map(Number)
@@ -47,7 +47,7 @@ test('TypeScript operation timings against the Rust fixtures', async () => {
       const start = performance.now()
       const bytes = readFileSync(path)
       const { snapshot } = await parse(bytes)
-      setSnapshot(snapshot)
+      markHydrated(snapshot)
       record('openPersistedSnapshot', performance.now() - start)
       expect(getState().snapshot.sets.length).toBe(count)
     }

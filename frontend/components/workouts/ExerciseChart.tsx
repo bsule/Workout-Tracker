@@ -19,6 +19,10 @@ import {
   graphValueParts,
   xLabelIndices,
   yAxisScale,
+  chartGeometry,
+  CHART_BOTTOM,
+  CHART_H,
+  CHART_TOP,
   type ChartPoint,
   type GraphMetric,
 } from "@lift/core/exerciseStats"
@@ -236,17 +240,9 @@ function Stat({
   )
 }
 
-// Geometry, from mobile's SvgLineChart.
-const POINT_SPACING = 58
-const INITIAL = 18
-const END = 18
 // The Y axis is 42px wide, enough for every weight tick; a cardio clock past
 // an hour ("1:15:00") widens it, about 6px a character at this size.
 const Y_AXIS_MIN_W = 42
-const CANVAS_H = 220
-const TOP_PAD = 12
-const BOT_PAD = 24
-const DRAW_H = CANVAS_H - TOP_PAD - BOT_PAD
 const BUBBLE_W = 110
 
 /**
@@ -269,7 +265,8 @@ function LineChart({
   peak: number
   ariaLabel: string
 }) {
-  const { ticks: yTickValues, yMin, yMax } = yAxisScale(points.map((p) => p.value))
+  const scale = yAxisScale(points.map((p) => p.value))
+  const yTickValues = scale.ticks
   const tickTexts = yTickValues.map((v) => graphValueParts(v, metric, unit).value)
   const Y_AXIS_W = Math.max(Y_AXIS_MIN_W, ...tickTexts.map((t) => t.length * 6 + 8))
   const wrapRef = useRef<HTMLDivElement | null>(null)
@@ -293,8 +290,7 @@ function LineChart({
     return () => ro.disconnect()
   }, [Y_AXIS_W])
 
-  const naturalW = INITIAL + Math.max(0, points.length - 1) * POINT_SPACING + END
-  const contentW = Math.max(visibleW, naturalW)
+  const { contentW, xFor, yFor, linePath, areaPath, nearestIndex } = chartGeometry(points, scale, visibleW)
 
   // Open scrolled to the newest point, once the width is known.
   useLayoutEffect(() => {
@@ -304,24 +300,6 @@ function LineChart({
     el.scrollLeft = el.scrollWidth
     scrolledToEnd.current = true
   }, [visibleW])
-
-  const xFor = (i: number) => {
-    if (points.length === 1) return contentW / 2
-    return INITIAL + (i * (contentW - INITIAL - END)) / (points.length - 1)
-  }
-  const yFor = (v: number) =>
-    TOP_PAD + (1 - (v - yMin) / (yMax - yMin)) * DRAW_H
-
-  let linePath = ""
-  let areaPath = ""
-  points.forEach((p, i) => {
-    const x = xFor(i)
-    const y = yFor(p.value)
-    linePath += i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`
-    if (i === 0) areaPath += `M ${x} ${TOP_PAD + DRAW_H} L ${x} ${y}`
-    else areaPath += ` L ${x} ${y}`
-    if (i === points.length - 1) areaPath += ` L ${x} ${TOP_PAD + DRAW_H} Z`
-  })
 
   const labelIndices = xLabelIndices(points.length)
   const active = activeIdx != null ? points[activeIdx] : null
@@ -343,22 +321,13 @@ function LineChart({
     userScrollTimer.current = setTimeout(() => {
       userScrollRef.current = false
     }, 150)
-    const centerX = el.scrollLeft + visibleW / 2
-    let closest = 0
-    let minDist = Infinity
-    for (let i = 0; i < points.length; i++) {
-      const d = Math.abs(xFor(i) - centerX)
-      if (d < minDist) {
-        minDist = d
-        closest = i
-      }
-    }
+    const closest = nearestIndex(el.scrollLeft + visibleW / 2)
     if (closest !== activeIdx) setActiveIdx(closest)
   }
 
   return (
     <div ref={wrapRef} className="flex">
-      <svg width={Y_AXIS_W} height={CANVAS_H} className="shrink-0" aria-hidden="true">
+      <svg width={Y_AXIS_W} height={CHART_H} className="shrink-0" aria-hidden="true">
         {yTickValues.map((v, i) => (
           <text
             key={i}
@@ -385,12 +354,12 @@ function LineChart({
       >
         <div
           className="relative"
-          style={{ width: contentW, height: CANVAS_H }}
+          style={{ width: contentW, height: CHART_H }}
           onClick={() => setActiveIdx(null)}
         >
           <svg
             width={contentW}
-            height={CANVAS_H}
+            height={CHART_H}
             role="img"
             aria-label={ariaLabel}
             className="select-none"
@@ -441,7 +410,7 @@ function LineChart({
               <text
                 key={`xl-${i}`}
                 x={xFor(i)}
-                y={CANVAS_H - 6}
+                y={CHART_H - 6}
                 fontSize={10}
                 fontWeight={600}
                 textAnchor="middle"
@@ -455,8 +424,8 @@ function LineChart({
               <line
                 x1={xFor(activeIdx)}
                 x2={xFor(activeIdx)}
-                y1={TOP_PAD}
-                y2={TOP_PAD + DRAW_H}
+                y1={CHART_TOP}
+                y2={CHART_BOTTOM}
                 stroke="currentColor"
                 className="text-foreground"
                 strokeOpacity={0.22}
