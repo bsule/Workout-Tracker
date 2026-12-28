@@ -30,6 +30,9 @@ import {
   type StyleProp,
   type TextStyle,
   type ScrollViewInstance,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  PixelRatio,
 } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import Svg, { Circle, G, Line as SvgLine, Path as SvgPath, Text as SvgText } from "react-native-svg"
@@ -150,9 +153,11 @@ import {
   setNumbersOf,
   showAllRecordsLabel,
   weightRepSets,
-  xLabelIndices,
   yAxisScale,
   chartGeometry,
+  chartSlice,
+  chartTileRange,
+  chartTileWidth,
   CHART_H,
   CHART_TOP,
   CHART_BOTTOM,
@@ -3029,6 +3034,95 @@ export function GraphPanel({
   )
 }
 
+type ChartDrawing = {
+  points: ChartPoint[]
+  peak: number
+  ticks: number[]
+  xFor: (i: number) => number
+  yFor: (v: number) => number
+  onPick: (i: number) => void
+}
+
+/** The part of the chart from `x0` to `x0 + width` as one Svg: the whole chart
+ *  when it is narrow, else one tile of it. Memoized, so dragging the marker and
+ *  scrolling never redraw a mounted tile. */
+const ChartSlice = memo(function ChartSlice({
+  drawing,
+  x0,
+  width,
+  tile = false,
+}: {
+  drawing: ChartDrawing
+  x0: number
+  width: number
+  tile?: boolean
+}) {
+  const { points, peak, ticks, xFor, yFor, onPick } = drawing
+  const { from, to, linePath, areaPath, labels } = chartSlice(points, xFor, yFor, x0, width)
+  return (
+    <Svg width={width} height={CHART_H} style={tile ? { position: "absolute", left: x0, top: 0 } : undefined}>
+      <G>
+        {ticks.map((v, i) => (
+          <SvgLine
+            key={i}
+            x1={0}
+            x2={width}
+            y1={yFor(v)}
+            y2={yFor(v)}
+            stroke={line(0.06)}
+            strokeWidth={1}
+          />
+        ))}
+      </G>
+      <SvgPath
+        d={areaPath}
+        fill={theme.colors.primary}
+        fillOpacity={0.18}
+      />
+      <SvgPath
+        d={linePath}
+        stroke={theme.colors.primary}
+        strokeWidth={2}
+        fill="none"
+      />
+      {points.slice(from, to + 1).map((p, offset) => {
+        const i = from + offset
+        const isPeak = p.value === peak
+        return (
+          <G key={i}>
+            <Circle
+              cx={xFor(i) - x0}
+              cy={yFor(p.value)}
+              r={isPeak ? 5 : 4}
+              fill={isPeak ? theme.colors.secondary : theme.colors.primary}
+            />
+            <Circle
+              cx={xFor(i) - x0}
+              cy={yFor(p.value)}
+              r={22}
+              fill="transparent"
+              onPress={() => onPick(i)}
+            />
+          </G>
+        )
+      })}
+      {labels.map((i) => (
+        <SvgText
+          key={`xl-${i}`}
+          x={xFor(i) - x0}
+          y={CHART_H - 6}
+          fontSize={10}
+          fontWeight="600"
+          textAnchor="middle"
+          fill={theme.colors.muted}
+        >
+          {shortDate(points[i].date)}
+        </SvgText>
+      ))}
+    </Svg>
+  )
+})
+
 /** Radius of the dot that marks the picked point. */
 const ACTIVE_R = 6.5
 
@@ -3044,9 +3138,13 @@ function SvgLineChart({
   peak: number
 }) {
   const screenWidth = Dimensions.get("window").width
+  const tileW = chartTileWidth(PixelRatio.get())
+  const [activeIdx, setActiveIdx] = useState<number | null>(
+    points.length > 0 ? points.length - 1 : null
+  )
   // Everything drawn from the data alone. Dragging only moves the marker, so
   // none of this may be rebuilt then: a long history is hundreds of points.
-  const { axisW, visibleW, contentW, xFor, yFor, nearestIndex, axis, canvas } = useMemo(() => {
+  const { axisW, visibleW, contentW, xFor, yFor, nearestIndex, axis, drawing } = useMemo(() => {
     // Round step, floored yMin, and the ticks: @lift/core/exerciseStats.
     const scale = yAxisScale(points.map((p) => p.value))
     const yTickValues = scale.ticks
@@ -3056,7 +3154,7 @@ function SvgLineChart({
     const axisW = Math.max(42, ...tickTexts.map((t) => t.length * 6 + 8))
 
     const visibleW = screenWidth - theme.spacing[4] * 4 - axisW
-    const { contentW, xFor, yFor, linePath, areaPath, nearestIndex } = chartGeometry(points, scale, visibleW)
+    const { contentW, xFor, yFor, nearestIndex } = chartGeometry(points, scale, visibleW)
 
     const axis = (
       <Svg width={axisW} height={CHART_H}>
@@ -3075,77 +3173,25 @@ function SvgLineChart({
         ))}
       </Svg>
     )
-    const canvas = (
-      <Svg width={contentW} height={CHART_H}>
-        <G>
-          {yTickValues.map((v, i) => (
-            <SvgLine
-              key={i}
-              x1={0}
-              x2={contentW}
-              y1={yFor(v)}
-              y2={yFor(v)}
-              stroke={line(0.06)}
-              strokeWidth={1}
-            />
-          ))}
-        </G>
-        <SvgPath
-          d={areaPath}
-          fill={theme.colors.primary}
-          fillOpacity={0.18}
-        />
-        <SvgPath
-          d={linePath}
-          stroke={theme.colors.primary}
-          strokeWidth={2}
-          fill="none"
-        />
-        {points.map((p, i) => {
-          const isPeak = p.value === peak
-          return (
-            <G key={i}>
-              <Circle
-                cx={xFor(i)}
-                cy={yFor(p.value)}
-                r={isPeak ? 5 : 4}
-                fill={isPeak ? theme.colors.secondary : theme.colors.primary}
-              />
-              <Circle
-                cx={xFor(i)}
-                cy={yFor(p.value)}
-                r={22}
-                fill="transparent"
-                onPress={() => setActiveIdx(i)}
-              />
-            </G>
-          )
-        })}
-        {xLabelIndices(points.length).map((i) => (
-          <SvgText
-            key={`xl-${i}`}
-            x={xFor(i)}
-            y={CHART_H - 6}
-            fontSize={10}
-            fontWeight="600"
-            textAnchor="middle"
-            fill={theme.colors.muted}
-          >
-            {shortDate(points[i].date)}
-          </SvgText>
-        ))}
-      </Svg>
-    )
-    return { axisW, visibleW, contentW, xFor, yFor, nearestIndex, axis, canvas }
+    const drawing: ChartDrawing = { points, peak, ticks: yTickValues, xFor, yFor, onPick: setActiveIdx }
+    return { axisW, visibleW, contentW, xFor, yFor, nearestIndex, axis, drawing }
   }, [points, metric, unit, peak, screenWidth])
 
-  const [activeIdx, setActiveIdx] = useState<number | null>(
-    points.length > 0 ? points.length - 1 : null
-  )
   const active = activeIdx != null ? points[activeIdx] : null
   const activeShown = graphValueParts(active?.value, metric, unit)
   const activeDetail = active ? graphPointDetail(active, metric) : null
   const initialScrollX = Math.max(0, contentW - visibleW)
+  // A chart wider than a tile mounts only the tiles near the scroll position.
+  // `windowX` moves only when that set of tiles changes, not on every event.
+  const tiled = contentW > tileW
+  const [windowX, setWindowX] = useState(initialScrollX)
+  const tiles = chartTileRange(windowX, visibleW, contentW, tileW)
+  const followScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!tiled) return
+    const x = e.nativeEvent.contentOffset.x
+    const next = chartTileRange(x, visibleW, contentW, tileW)
+    if (next.first !== tiles.first || next.last !== tiles.last) setWindowX(x)
+  }
   const scrollRef = useRef<ScrollViewInstance>(null)
   const userDraggingRef = useRef(false)
   useEffect(() => {
@@ -3171,16 +3217,19 @@ function SvgLineChart({
         onScrollBeginDrag={() => {
           userDraggingRef.current = true
         }}
-        onMomentumScrollEnd={() => {
+        onMomentumScrollEnd={(e) => {
+          followScroll(e)
           userDraggingRef.current = false
         }}
-        onScrollEndDrag={() => {
+        onScrollEndDrag={(e) => {
+          followScroll(e)
           // If no momentum follows, ensure flag clears after a tick.
           setTimeout(() => {
             userDraggingRef.current = false
           }, 50)
         }}
         onScroll={(e) => {
+          followScroll(e)
           if (!userDraggingRef.current) return
           const offsetX = e.nativeEvent.contentOffset.x
           const closest = nearestIndex(offsetX + visibleW / 2)
@@ -3191,7 +3240,22 @@ function SvgLineChart({
           onPress={() => setActiveIdx(null)}
           style={{ width: contentW, height: CHART_H }}
         >
-          {canvas}
+          {tiled ? (
+            Array.from({ length: tiles.last - tiles.first + 1 }, (_, k) => {
+              const x0 = (tiles.first + k) * tileW
+              return (
+                <ChartSlice
+                  key={tiles.first + k}
+                  drawing={drawing}
+                  x0={x0}
+                  width={Math.min(tileW, contentW - x0)}
+                  tile
+                />
+              )
+            })
+          ) : (
+            <ChartSlice drawing={drawing} x0={0} width={contentW} />
+          )}
 
           {/* The marker is plain views over the drawing. Inside the Svg, moving
               it would redraw every point. */}
