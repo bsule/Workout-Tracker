@@ -32,6 +32,13 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null
 let pendingRecordingPaused = 0 // refcount; >0 disables crash log appends.
 let consecutiveFlushFailures = 0
 let flushInFlight: Promise<void> | null = null
+// The snapshot object known to be on disk for `storage`, so a flush with
+// nothing new (every tab hide) can skip the encode and write. Null whenever
+// that is not certain: during a write, and after one failed. `appends` catches
+// a log line added since the log was last cleared, which the next save must
+// still clear even when the snapshot is unchanged.
+let onDisk: { storage: BlobStorage; snapshot: Snapshot; appends: number } | null = null
+let pendingAppends = 0
 // A replace (cloud pull, restore) swaps the snapshot out from under the flush
 // path. A flush must not write the outgoing snapshot after the new one lands:
 // one that starts during the replace skips (the replace writes anyway), and
@@ -74,6 +81,7 @@ export function configure(subPath: string) {
   storage = storageFactory(subPath)
   storageKey = subPath
   hydratePromise = null
+  onDisk = null
   if (switching) markUnhydrated()
 }
 
@@ -113,6 +121,7 @@ export async function unload(): Promise<void> {
   storage = null
   storageKey = null
   hydratePromise = null
+  onDisk = null
   markUnhydrated()
   // Let crash-log appends already queued in the adapter land before the lock
   // is released. readPending() waits behind queued writes in every adapter.
@@ -146,6 +155,7 @@ export async function hydrate(): Promise<void> {
     // of the adapter's fallback for a missing file.
     const failed: number[] = []
     let foundBytes = false
+    let loadedCurrent = false
     for (const [i, load] of loaders.entries()) {
       try {
         const bytes = await load()
@@ -154,6 +164,7 @@ export async function hydrate(): Promise<void> {
         const parsed = await parse(bytes)
         snap = parsed.snapshot
         migrated = parsed.migrated
+        loadedCurrent = i === 0
         break
       } catch (e) {
         // A newer build's data is not damaged. Loading an older copy instead
@@ -171,6 +182,7 @@ export async function hydrate(): Promise<void> {
       snap = emptySnapshot(newDeviceId())
     }
 
+    const appends = pendingAppends
     const pending = await s.readPending()
     if (pending.length > 0) {
       snap = applyPendingOps(snap, pending)
@@ -188,6 +200,9 @@ export async function hydrate(): Promise<void> {
     if (s !== storage) return
 
     markHydrated(snap)
+    // Loaded as stored from the current copy: there is nothing to save yet.
+    const asStored = loadedCurrent && !migrated && !repaired && pending.length === 0
+    onDisk = asStored ? { storage: s, snapshot: snap, appends } : null
 
     if (migrated) {
       // Schema bump may have added flags that need a full recompute pass
@@ -231,6 +246,7 @@ export function recordPending(op: unknown) {
   }
   const s = ensureStorage()
   const line = JSON.stringify(op)
+  pendingAppends++
   // Fire-and-forget; ordering preserved because storage adapters serialize.
   s.appendPending(line).catch((e) =>
     console.error("Failed to append pending op", e)
@@ -286,9 +302,17 @@ async function performFlush(): Promise<void> {
     }
     return
   }
-  const { snapshot, hydrated } = getState()
+  const { snapshot, hydrated, local_dirty_since } = getState()
   if (!hydrated) return
   const s = ensureStorage()
+  // Writing the same data again would cost a full encode and make the
+  // "previous" restore point a copy of the current one.
+  if (
+    local_dirty_since == null &&
+    onDisk?.storage === s &&
+    onDisk.snapshot === snapshot &&
+    onDisk.appends === pendingAppends
+  ) return
   const generation = replaceGeneration
   try {
     // Keep draining while edits arrive during I/O. Awaiters (especially bulk
@@ -317,6 +341,7 @@ async function writeUntilCurrent(s: BlobStorage, snapshot: Snapshot, generation:
     // writes in call order, so a replace that started after this point is
     // queued behind this write and wins.
     if (s !== storage || generation !== replaceGeneration) return
+    onDisk = null
     await s.writeSnapshot(bytes, snapshotStats(snapshot))
     // Edits made while the disk write awaited are absent from these bytes.
     // Keep their log (and dirty state) until a later save includes them.
@@ -326,12 +351,14 @@ async function writeUntilCurrent(s: BlobStorage, snapshot: Snapshot, generation:
       snapshot = getState().snapshot
       continue
     }
+    const appends = pendingAppends
     await s.clearPending()
     if (s !== storage || generation !== replaceGeneration) return
     if (getState().snapshot !== snapshot) {
       snapshot = getState().snapshot
       continue
     }
+    onDisk = { storage: s, snapshot, appends }
     clearDirty()
     consecutiveFlushFailures = 0
     return
@@ -380,12 +407,17 @@ export async function replaceSnapshotFromBytes(bytes: Uint8Array): Promise<void>
     }
     // The log holds edits to the outgoing snapshot. Cleared first, so a kill
     // after the write cannot replay them onto the new one at next boot.
+    onDisk = null
+    const appends = pendingAppends
     await s.clearPending()
     await s.writeSnapshot(bytes, snapshotStats(snapshot))
     checkAccount()
     // A cloud copy an older build pushed can carry the duplicate gyms too. The
     // bytes on disk stay as pulled; the next load repairs and saves them.
-    markHydrated(dedupeGyms(snapshot))
+    const loaded = dedupeGyms(snapshot)
+    markHydrated(loaded)
+    // A migrated or repaired copy differs from the bytes just written.
+    if (!migrated && loaded === snapshot) onDisk = { storage: s, snapshot, appends }
     clearDirty()
     consecutiveFlushFailures = 0
     // Same as hydrate(): an older build's PR flags follow older rules, and the
