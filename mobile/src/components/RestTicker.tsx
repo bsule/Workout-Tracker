@@ -54,7 +54,9 @@ export function RestTicker({
   onStop: () => void
   active?: boolean
 }) {
-  const shown = anchorMs != null && elapsedS(anchorMs) <= HIDE_AFTER_S
+  // Read once: the cutoff, the label and the tick must agree on the count.
+  const anchorS = anchorMs == null ? 0 : elapsedS(anchorMs)
+  const shown = anchorMs != null && anchorS <= HIDE_AFTER_S
   // True once the line has fully shut and renders nothing.
   const [closed, setClosed] = useState(!shown)
   // What the label counts from while the line shuts: the last anchor it
@@ -63,14 +65,12 @@ export function RestTicker({
   const lastAnchor = useRef(shown ? anchorMs : null)
   if (shown) lastAnchor.current = anchorMs
 
-  // Re-renders 10x/sec; the displayed value reads Date.now() at render time
-  // (NOT captured state), so any momentary JS-thread stall during a
-  // mutation/persist can only delay the visible second-flip by up to
-  // ~100ms before the next tick re-reads the clock. Keyed on `closed` and
-  // `active` only, so the interval stays alive across anchorMs changes. A
-  // shut line only opens again on a new anchor, which is a prop change, so it
-  // needs no tick; a hidden copy re-renders when it is shown.
-  useTick(!closed && active)
+  // Re-renders only when the count changes, within 100ms of it even after a
+  // JS-thread stall, since the label reads Date.now() at render time. A shut
+  // line only opens again on a new anchor, which is a prop change, so it needs
+  // no tick; a hidden copy re-renders when it is shown.
+  const seconds = shown ? anchorS : lastAnchor.current == null ? 0 : elapsedS(lastAnchor.current)
+  useTick(!closed && active, lastAnchor.current, seconds)
   // `active` as of the previous render, read by the hiding effect below.
   const activeBefore = useRef(active)
 
@@ -222,7 +222,7 @@ export function RestTicker({
   )
 
   if (closed || lastAnchor.current == null) return null
-  const label = formatElapsed(elapsedS(lastAnchor.current))
+  const label = formatElapsed(seconds)
   const color = tint.interpolate({
     inputRange: [0, 1],
     outputRange: [theme.colors.muted, theme.colors.secondary],
