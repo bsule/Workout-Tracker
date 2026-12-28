@@ -16,7 +16,15 @@ const navLinks = [
 ]
 
 export function Navbar() {
-  const pathname = usePathname()
+  return <NavbarView pathname={usePathname()} />
+}
+
+/** The prerendered shell of a dynamic route does not know its path yet. */
+export function NavbarFallback() {
+  return <NavbarView pathname="" />
+}
+
+function NavbarView({ pathname }: { pathname: string }) {
   const { user, loading } = useAuth()
   const confirmLogout = useConfirmLogout()
   const mounted = useIsClient()
