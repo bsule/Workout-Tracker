@@ -94,6 +94,8 @@ Suites for `@lift/engine-client` (the TypeScript side of the Rust engine) and
 the mobile code built on it. They run against fake transports, a fake Wasm
 factory, `fake-indexeddb` and mocked Expo modules; the Rust parity suites are
 under `engine-parity/` and `scripts/engine/`.
+History replies are compared byte for byte with the implementation they replaced
+in `crates/lift-native/tests/history_page.rs` (`cargo test`).
 
 | File | Covers |
 |------|--------|
