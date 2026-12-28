@@ -1,11 +1,14 @@
 name: Tests
 
-# Runs the Vitest suite (tests/) on every push and pull request. It covers
+# Runs the Vitest suite (tests/) on every pull request and on pushes to main and dev. It covers
 # @lift/core, the pure logic under mobile/src, and the web storage adapters;
 # the UI and the Worker have no automated tests (see CLAUDE.md).
 
+# Pushes run only on main and dev. Other branches run through their pull request,
+# so a PR does not queue the scarce macOS runner twice for the same commit.
 on:
   push:
+    branches: [main, dev]
   pull_request:
 
 concurrency:
