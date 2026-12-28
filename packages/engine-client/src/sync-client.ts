@@ -8,7 +8,7 @@ function fingerprint(bytes:Uint8Array):string{
   return bytes.length+':'+Array.from(bytes.subarray(-8),b=>b.toString(16).padStart(2,'0')).join('')
 }
 export interface SyncEngine {
-  syncState?():Promise<Record<string,unknown>>
+  syncState():Promise<Record<string,unknown>>
   prepareUpload(now:string):Promise<UploadSnapshot>
   acknowledgePush(generation:number,revision:number,expectedEtag:string|null,etag:string,now:string):Promise<void>
   replaceSnapshot(bytes:Uint8Array,generation:number,revision:number,etag:string,now:string):Promise<unknown>
@@ -42,8 +42,8 @@ export class EngineSync {
    * unknown is false, which uploads as before. */
   async unchanged(marker:UploadMarker):Promise<boolean>{
     const clean=async()=>{
-      const state=await this.engine.syncState?.()
-      return this.active&&state?.dirty===false&&state.etag===marker.etag
+      const state=await this.engine.syncState()
+      return this.active&&state.dirty===false&&state.etag===marker.etag
     }
     try{
       if(!await clean())return false

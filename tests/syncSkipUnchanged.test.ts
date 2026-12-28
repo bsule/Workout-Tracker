@@ -4,7 +4,7 @@
  * and the engine client (mobile).
  */
 import { createHash } from "node:crypto"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   autoSync,
   clearSyncClock,
@@ -18,7 +18,7 @@ import { addExerciseToWorkout, addSet, createWorkout, setDayNote, updateSet } fr
 import { configure, hydrate, setStorageFactory, unload } from "@lift/core/store/persist"
 import { getState } from "@lift/core/store/store"
 import { EngineSyncService } from "../packages/engine-client/src/auto-sync"
-import { SnapshotHttp } from "../packages/engine-client/src/snapshot-http"
+import { HEAD_TIMEOUT_MS, SnapshotHttp } from "../packages/engine-client/src/snapshot-http"
 import { EngineSync, type SyncEngine, type UploadMarker } from "../packages/engine-client/src/sync-client"
 import { memoryStorage } from "./helpers/store"
 
@@ -27,7 +27,7 @@ function cloud() {
   const c = {
     bytes: null as Uint8Array | null,
     calls: [] as string[],
-    head: "ok" as "ok" | "unsupported" | "offline",
+    head: "ok" as "ok" | "unsupported" | "offline" | "stalled",
     onHead: null as null | (() => void),
     etag: () => (c.bytes ? createHash("md5").update(c.bytes).digest("hex") : null),
     fetch: (async (_url: string, init: RequestInit = {}) => {
@@ -44,6 +44,10 @@ function cloud() {
       if (method === "HEAD") {
         c.onHead?.()
         if (c.head === "offline") throw new TypeError("offline")
+        // Never answers: only the caller's abort ends it.
+        if (c.head === "stalled") {
+          return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new TypeError("aborted"))))
+        }
         if (c.head === "unsupported") return new Response(null, { status: 405 })
       }
       if (!c.bytes) return new Response(null, { status: 204 })
@@ -51,6 +55,25 @@ function cloud() {
     }) as typeof fetch,
   }
   return c
+}
+
+/** Runs `work` against a HEAD that never answers: nothing else may go out
+ * before the timeout, and the sync goes on right after it. */
+async function pastStalledHead(server: ReturnType<typeof cloud>, work: () => Promise<unknown>) {
+  server.head = "stalled"
+  server.calls.length = 0
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  try {
+    const done = work()
+    while (!server.calls.length) await new Promise((r) => setImmediate(r))
+    await vi.advanceTimersByTimeAsync(HEAD_TIMEOUT_MS - 1)
+    expect(server.calls.join(" ")).toBe("HEAD")
+    await vi.advanceTimersByTimeAsync(1)
+    await done
+    return server.calls.join(" ")
+  } finally {
+    vi.useRealTimers()
+  }
 }
 
 describe("web sync", () => {
@@ -139,6 +162,12 @@ describe("web sync", () => {
     await sync()
     server.head = mode
     expect((await sync()).calls).toBe("HEAD PUT")
+  })
+
+  it("gives a stalled HEAD a bounded wait, then does what it did without it", async () => {
+    await sync()
+    expect(await pastStalledHead(server, () => autoSync.syncNow())).toBe("HEAD PUT")
+    expect(await pastStalledHead(server, () => autoSync.forcePush())).toBe("HEAD GET PUT")
   })
 
   it("takes the 412 path when the cloud moved, and uploads when it is empty", async () => {
@@ -240,6 +269,13 @@ describe("engine sync", () => {
     await p.run()
     p.server.head = mode
     expect((await p.run()).calls).toBe("HEAD PUT")
+  })
+
+  it("gives a stalled HEAD a bounded wait, then does what it did without it", async () => {
+    const p = phone()
+    await p.run()
+    expect(await pastStalledHead(p.server, () => p.service.syncNow())).toBe("HEAD PUT")
+    expect(await pastStalledHead(p.server, () => p.service.forcePush())).toBe("HEAD GET PUT")
   })
 
   it("takes the 412 path when the cloud moved", async () => {

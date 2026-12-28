@@ -64,6 +64,10 @@ export interface CloudflareTransportOptions {
   getDeviceId?: () => string | null | Promise<string | null>
 }
 
+/** HEAD only saves an upload, so it gets this long (a cold one takes about
+ * 1.2s on a 400 ms, 400 kbps link) before the sync goes on without it. */
+export const HEAD_TIMEOUT_MS = 3000
+
 export class CloudflareTransport implements SyncTransport {
   private readonly apiBase: string
   private readonly getToken: CloudflareTransportOptions["getToken"]
@@ -131,11 +135,15 @@ export class CloudflareTransport implements SyncTransport {
    */
   async headSnapshot(): Promise<string | null | undefined> {
     const headers = await this.authHeaders()
+    const abort = new AbortController()
+    const stop = () => abort.abort()
+    this.abort.signal.addEventListener("abort", stop)
+    const timer = setTimeout(stop, HEAD_TIMEOUT_MS)
     try {
       const res = await fetch(`${this.apiBase}/sync/snapshot`, {
         method: "HEAD",
         headers,
-        signal: this.abort.signal,
+        signal: abort.signal,
       })
       this.check()
       if (res.status === 204) return null
@@ -145,6 +153,9 @@ export class CloudflareTransport implements SyncTransport {
     } catch {
       this.check()
       return undefined
+    } finally {
+      clearTimeout(timer)
+      this.abort.signal.removeEventListener("abort", stop)
     }
   }
 
