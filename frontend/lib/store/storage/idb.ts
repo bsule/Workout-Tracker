@@ -95,6 +95,11 @@ export class IdbStorage implements BlobStorage {
     return null
   }
 
+  // count() answers without loading the value.
+  async hasSnapshot(): Promise<boolean> {
+    return (await tx<number>("readonly", (s) => s.count(this.snapshotKey()))) > 0
+  }
+
   async writeSnapshot(bytes: Uint8Array): Promise<void> {
     await this.enqueue(() =>
       tx<IDBValidKey>("readwrite", (s) => s.put(bytes, this.snapshotKey()))
