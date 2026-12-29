@@ -25,6 +25,11 @@ private func coded<T>(_ body: () throws -> T) throws -> T {
   do { return try body() } catch { throw engineException(error) }
 }
 
+/// JavaScript passes `file://` URIs; Rust wants plain paths.
+private func localPath(_ path: String) -> String {
+  return path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path
+}
+
 public class LiftEngineModule: Module {
   /// Commands, queries and session changes run in order here.
   private let engineQueue = DispatchQueue(label: "lift.engine", qos: .userInitiated)
@@ -86,13 +91,17 @@ public class LiftEngineModule: Module {
       return ["exportedAt": value.exportedAt as Any, "workoutCount": value.workoutCount, "setCount": value.setCount, "customExerciseCount": value.customExerciseCount, "gymCount": value.gymCount]
     }.runOnQueue(captureQueue)
 
+    AsyncFunction("readDatabaseFile") { (path: String, walPath: String?, now: String) throws -> [String: Any] in
+      let value = try coded { try readDatabaseFile(path: localPath(path), walPath: walPath.map(localPath), now: now) }
+      return ["snapshot": value.snapshot, "json": value.json, "lastWorkoutDate": value.lastWorkoutDate as Any, "workoutCount": value.workoutCount, "setCount": value.setCount, "customExerciseCount": value.customExerciseCount, "gymCount": value.gymCount]
+    }.runOnQueue(captureQueue)
+
     AsyncFunction("open") { (id: String, path: String, deviceId: String, now: String, legacyJson: String) throws -> String in
       guard !self.hasEngine else {
         throw Exception(name: "EngineError", description: "Close the active session first", code: "ERR_ENGINE")
       }
-      let localPath = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path
       return try coded {
-        let engine = try NativeEngine.open(path: localPath, deviceId: deviceId, now: now, legacyJson: legacyJson)
+        let engine = try NativeEngine.open(path: localPath(path), deviceId: deviceId, now: now, legacyJson: legacyJson)
         self.setActive(engine, id)
         return try engine.query(queryJson: "{\"kind\":\"counts\"}")
       }

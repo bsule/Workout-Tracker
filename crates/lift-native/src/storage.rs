@@ -619,6 +619,12 @@ impl Store {
         }
         write_backup(&tx, "current", bytes, &meta.to_string())?;
         tx.commit()?;
+        // Moves committed edits from the -wal file into the main one, so an
+        // `engine.sqlite` copied out of the Files app is complete on its own.
+        // The edits are already safe in the -wal file, so a failure is not one.
+        let _ = self
+            .db
+            .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
         Ok(())
     }
     pub fn restore_points(&self) -> Result<Value> {

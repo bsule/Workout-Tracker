@@ -27,12 +27,24 @@ export function engineErrorCode(e: unknown): string | null {
   return typeof code === 'string' && ENGINE_CODES.has(code) ? code : null
 }
 
+/** An `engine.sqlite` picked from Files: `snapshot` replaces, `json` adds. */
+export interface DatabaseFile {
+  snapshot: Uint8Array
+  json: string
+  /** The last day with a logged set. */
+  lastWorkoutDate: string | null
+  workoutCount: number
+  setCount: number
+  customExerciseCount: number
+  gymCount: number
+}
 interface EngineInfo { protocolVersion: number; engineVersion: string }
 interface NativeModule {
   exportLegacyFitnotes(snapshotJson: string, skeleton: Uint8Array, now: string): Promise<Uint8Array>
   exportLegacyJson(snapshotJson: string, username: string, now: string): Promise<string>
   info(): Promise<EngineInfo>
   describeSnapshot?(bytes: Uint8Array): Promise<PreviewCounts | null>
+  readDatabaseFile?(path: string, walPath: string | null, now: string): Promise<DatabaseFile>
   parseAiPlan(session: string, raw: string): Promise<string>
   exportJson(session: string, username: string, now: string): Promise<string>
   prepareUpload(session: string, now: string): Promise<UploadSnapshot>
@@ -97,6 +109,16 @@ export async function openNativeTransport(session:string,path:string,deviceId:st
 export async function describeSnapshot(bytes: Uint8Array): Promise<PreviewCounts | null> {
   const found = await native?.describeSnapshot?.(bytes)
   return found ? { ...found, exportedAt: found.exportedAt ?? null } : null
+}
+
+/**
+ * Reads a picked database off the JS thread, without an open session and
+ * without writing to the picked files.
+ */
+export async function readDatabaseFile(uri: string, walUri: string | null, now = new Date().toISOString()): Promise<DatabaseFile> {
+  if (!native?.readDatabaseFile) throw new Error('This version of the app cannot read database files. Update the app, then try again.')
+  const file = await native.readDatabaseFile(uri, walUri, now)
+  return { ...file, lastWorkoutDate: file.lastWorkoutDate ?? null }
 }
 
 /** Read-only migration bridge: never opens another authoritative store. */

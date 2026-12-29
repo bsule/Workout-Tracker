@@ -8,6 +8,7 @@ import com.lift.engine.generated.describeSnapshot
 import com.lift.engine.generated.engineInfo
 import com.lift.engine.generated.exportLegacyFitnotes
 import com.lift.engine.generated.exportLegacyJson
+import com.lift.engine.generated.readDatabaseFile
 import expo.modules.kotlin.exception.CodedException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,9 @@ private fun engineException(error: Throwable): CodedException = when (error) {
 /** Runs a bridge call, mapping every error to a coded exception. */
 private inline fun <T> coded(body: () -> T): T =
   try { body() } catch (error: Throwable) { throw engineException(error) }
+
+/** JavaScript passes `file://` URIs; Rust wants plain paths. */
+private fun localPath(path: String): String = if (path.startsWith("file://")) URI(path).path else path
 
 class LiftEngineModule : Module() {
   /** Commands, queries and session changes run in order here. */
@@ -84,11 +88,15 @@ class LiftEngineModule : Module() {
       }
     }.runOnQueue(captureScope)
 
+    AsyncFunction("readDatabaseFile") { path: String, walPath: String?, now: String ->
+      val value = coded { readDatabaseFile(localPath(path), walPath?.let(::localPath), now) }
+      mapOf("snapshot" to value.snapshot, "json" to value.json, "lastWorkoutDate" to value.lastWorkoutDate, "workoutCount" to value.workoutCount.toDouble(), "setCount" to value.setCount.toDouble(), "customExerciseCount" to value.customExerciseCount.toDouble(), "gymCount" to value.gymCount.toDouble())
+    }.runOnQueue(captureScope)
+
     AsyncFunction("open") { id: String, path: String, deviceId: String, now: String, legacyJson: String ->
       if (synchronized(stateLock) { engine != null }) throw CodedException("ERR_ENGINE", "Close the active session first", null)
-      val localPath = if (path.startsWith("file://")) URI(path).path else path
       coded {
-        val opened = NativeEngine.open(localPath, deviceId, now, legacyJson)
+        val opened = NativeEngine.open(localPath(path), deviceId, now, legacyJson)
         setActive(opened, id)
         opened.query("""{"kind":"counts"}""")
       }

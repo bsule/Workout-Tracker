@@ -20,13 +20,16 @@ import {
   type ImportMode,
   type ImportResult,
 } from "@lift/core/import"
+import { readDatabaseFile } from "../../modules/lift-engine"
+import { FILE_HEAD_BYTES, fileKind, pickedImport } from "../import/databaseFile"
+import { restoreFromSnapshot } from "../store/restorePoints"
 import { useAuth } from "../auth/AuthProvider"
 import { useEngineDataApi } from "@lift/engine-client/react"
 import { Button } from "../components/Button"
 import { confirmOnce, useConfirmGate } from "../components/confirmOnce"
 import { theme } from "../theme/theme"
 import { dataScreenStyles } from "./dataScreenStyles"
-import { formatTimestamp } from "../format"
+import { formatTimestamp, recordDate } from "../format"
 import { Card } from "../components/Card"
 
 type PendingImport =
@@ -44,6 +47,25 @@ type PendingImport =
       text: string
       rowCount: number
     }
+  | {
+      kind: "database"
+      /** Adds to the device's data. */
+      text: string
+      /** Replaces it, settings included. */
+      snapshot: Uint8Array
+      withWal: boolean
+      workoutCount: number
+      setCount: number
+      customExerciseCount: number
+      gymCount: number
+      lastWorkoutDate: string | null
+    }
+
+const DETECTED: Record<PendingImport["kind"], string> = {
+  snapshot: "Lift backup detected",
+  database: "Lift database detected",
+  fitnotes: "FitNotes export detected",
+}
 
 export function ImportExportScreen() {
   // One "Replace everything?" at a time: confirming two stacked alerts ran
@@ -129,12 +151,40 @@ export function ImportExportScreen() {
       const res = await DocumentPicker.getDocumentAsync({
         type: ["application/json", "text/csv", "text/comma-separated-values", "*/*"],
         copyToCacheDirectory: true,
-        multiple: false,
+        // engine.sqlite and its -wal file go together.
+        multiple: true,
       })
-      if (res.canceled) return
-      const asset = res.assets?.[0]
-      if (!asset) return
-      const text = await FileSystem.readAsStringAsync(asset.uri)
+      if (res.canceled || !res.assets?.length) return
+      const picked = pickedImport(
+        await Promise.all(
+          res.assets.map(async ({ uri }) => ({
+            uri,
+            kind: fileKind(
+              await FileSystem.readAsStringAsync(uri, {
+                encoding: FileSystem.EncodingType.Base64,
+                position: 0,
+                length: FILE_HEAD_BYTES,
+              })
+            ),
+          }))
+        )
+      )
+      if (picked.kind === "database") {
+        const { json, snapshot, ...summary } = await readDatabaseFile(
+          picked.uri,
+          picked.walUri
+        )
+        setPending({
+          kind: "database",
+          text: json,
+          snapshot,
+          withWal: picked.walUri != null,
+          ...summary,
+        })
+        setMode("merge")
+        return
+      }
+      const text = await FileSystem.readAsStringAsync(picked.uri)
       const looksJson = looksLikeJson(text)
       if (looksJson) {
         const p = previewSnapshotJson(text)
@@ -186,7 +236,7 @@ export function ImportExportScreen() {
       const ok = await confirmOnce(
         confirmGate,
         "Replace everything?",
-        "This removes every workout, exercise, and set currently in the app, then loads the file. Settings are kept. Your current data is saved in Backup & Restore as \"Before last restore\".",
+        `This removes every workout, exercise, and set currently in the app, then loads the file. ${settingsNote(pending)} Your current data is saved in Backup & Restore as "Before last restore".`,
         "Replace"
       )
       if (!ok) return
@@ -194,7 +244,13 @@ export function ImportExportScreen() {
     setBusy("import")
     setError(null)
     try {
-      const format = pending.kind === "snapshot" ? "json" : "csv"
+      if (pending.kind === "database" && mode === "replace") {
+        await restoreFromSnapshot(pending.snapshot)
+        setResult({ imported: pending.setCount, exercisesCreated: [], errors: [] })
+        setPending(null)
+        return
+      }
+      const format = pending.kind === "fitnotes" ? "csv" : "json"
       const receipt = await dataApi.importFile(format, pending.text, mode === "replace")
       setResult(receipt.result as ImportResult)
       setPending(null)
@@ -259,8 +315,8 @@ export function ImportExportScreen() {
         <Text style={styles.section}>Import</Text>
         <Card>
           <Text style={styles.help}>
-            Pick a Lift JSON backup or a FitNotes Android CSV export. The format
-            is detected automatically.
+            Pick a Lift JSON backup, a Lift database (engine.sqlite) or a
+            FitNotes CSV. The format is detected automatically.
           </Text>
           <Button
             label={busy === "pick" ? "Reading…" : "Choose file"}
@@ -272,23 +328,30 @@ export function ImportExportScreen() {
         {pending && (
           <Card>
             <Text style={styles.rowTitle}>
-              {pending.kind === "snapshot"
-                ? "Lift backup detected"
-                : "FitNotes export detected"}
+              {DETECTED[pending.kind]}
             </Text>
-            {pending.kind === "snapshot" ? (
+            {pending.kind !== "fitnotes" ? (
               <Text style={styles.help}>
                 {pending.workoutCount.toLocaleString()} workouts ·{" "}
                 {pending.setCount.toLocaleString()} sets ·{" "}
                 {pending.customExerciseCount.toLocaleString()} custom exercises
                 · {pending.gymCount.toLocaleString()} gyms
-                {pending.exportedAt
+                {pending.kind === "database" && pending.lastWorkoutDate
+                  ? ` · last workout ${recordDate(pending.lastWorkoutDate)}`
+                  : ""}
+                {pending.kind === "snapshot" && pending.exportedAt
                   ? ` · exported ${formatTimestamp(pending.exportedAt)}`
                   : ""}
               </Text>
             ) : (
               <Text style={styles.help}>
                 {pending.rowCount.toLocaleString()} sets ready to import.
+              </Text>
+            )}
+
+            {pending.kind === "database" && !pending.withWal && (
+              <Text style={styles.help}>
+                Last workout missing? Cancel and pick engine.sqlite-wal too.
               </Text>
             )}
 
@@ -302,7 +365,7 @@ export function ImportExportScreen() {
               />
               <ModeRow
                 title="Replace everything"
-                description="Wipes all current workouts, exercises, sets, and PRs. Settings are kept. A recovery copy is saved in Backup & Restore."
+                description={`Wipes all current workouts, exercises, sets, and PRs. ${settingsNote(pending)} A recovery copy is saved in Backup & Restore.`}
                 checked={mode === "replace"}
                 onSelect={() => setMode("replace")}
                 disabled={busy === "import"}
@@ -371,6 +434,13 @@ export function ImportExportScreen() {
       </ScrollView>
     </View>
   )
+}
+
+/** What Replace does to settings. Only a database file carries them. */
+function settingsNote(pending: PendingImport): string {
+  return pending.kind === "database"
+    ? "Settings come from the file too."
+    : "Settings are kept."
 }
 
 function ModeRow({

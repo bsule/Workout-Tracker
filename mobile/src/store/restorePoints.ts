@@ -95,6 +95,23 @@ export async function listRestorePoints(): Promise<RestoreMeta> {
  * changed or more edits landed after this version was read.
  */
 export async function restoreFromSlot(slot: RestorableSlot): Promise<void> {
+  await replaceData((data, generation, revision) => data.restore(slot, generation, revision))
+}
+
+/** Replaces the local data with a snapshot from a file, on the same terms. */
+export async function restoreFromSnapshot(bytes: Uint8Array): Promise<void> {
+  await replaceData((data, generation, revision) =>
+    data.replaceSnapshot(bytes, generation, revision, null, new Date().toISOString())
+  )
+}
+
+async function replaceData(
+  replace: (
+    data: NonNullable<AccountEngineSession["data"]>,
+    generation: number,
+    revision: number
+  ) => Promise<unknown>
+): Promise<void> {
   const session = requireSession()
   // Edits waiting for a save belong to the data being replaced, which the
   // undo slot holds; do not capture them afterwards over the restored data.
@@ -103,5 +120,5 @@ export async function restoreFromSlot(slot: RestorableSlot): Promise<void> {
   if (mobileSessions.session !== session) {
     throw new Error("The account changed during restore. Please try again.")
   }
-  await session.data.restore(slot, generation, revision)
+  await replace(session.data, generation, revision)
 }

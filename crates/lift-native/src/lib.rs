@@ -82,6 +82,63 @@ pub fn describe_snapshot(bytes: Vec<u8>) -> Result<Option<SnapshotSummary>, Engi
     }
 }
 
+/// An `engine.sqlite` picked from Files, in the two forms the import screen
+/// needs: a snapshot to replace the data with, and Lift JSON to add from.
+#[derive(uniffi::Record)]
+pub struct DatabaseFile {
+    pub snapshot: Vec<u8>,
+    pub json: String,
+    /// The last day with a logged set, so an outdated file is easy to spot.
+    pub last_workout_date: Option<String>,
+    pub workout_count: u32,
+    pub set_count: u32,
+    pub custom_exercise_count: u32,
+    pub gym_count: u32,
+}
+
+/// Reads a picked database without opening it as an account store. The
+/// picked files are never written to.
+#[uniffi::export]
+pub fn read_database_file(
+    path: String,
+    wal_path: Option<String>,
+    now: String,
+) -> Result<DatabaseFile, EngineError> {
+    let s = database_file::read(
+        path.as_ref(),
+        wal_path.as_deref().map(std::path::Path::new),
+        &now,
+    )?;
+    let logged: std::collections::HashSet<u64> = s
+        .sets
+        .iter()
+        .filter(|s| !s.is_planned)
+        .map(|s| s.workout_exercise_id)
+        .collect();
+    let trained: std::collections::HashSet<u64> = s
+        .workout_exercises
+        .iter()
+        .filter(|we| logged.contains(&we.id))
+        .map(|we| we.workout_id)
+        .collect();
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    Ok(DatabaseFile {
+        snapshot: lift_codec::encode_snapshot(&s, &now).map_err(Fail::from)?,
+        json: json_text(&lift_codec::export::user_json(&s, "", &now))?,
+        last_workout_date: s
+            .workouts
+            .iter()
+            .filter(|w| trained.contains(&w.id))
+            .map(|w| w.date.clone())
+            .max(),
+        workout_count: count(s.workouts.len()),
+        set_count: count(s.sets.iter().filter(|s| !s.is_planned).count()),
+        custom_exercise_count: count(s.exercises.iter().filter(|e| e.is_custom).count()),
+        gym_count: count(s.gyms.len()),
+    })
+}
+
+mod database_file;
 mod error;
 mod fitnotes_export;
 mod migration;

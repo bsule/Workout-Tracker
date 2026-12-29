@@ -34,6 +34,7 @@ function fakeSession() {
         junk: 1,
       })),
       currentVersion: vi.fn(async () => ({ generation: 1, revision: 9 })),
+      replaceSnapshot: vi.fn(async () => ({ command_id: "f", generation: 2, revision: 10, result: null })),
       restore: vi.fn(async () => ({ command_id: "r", generation: 2, revision: 10, result: null })),
     },
   }
@@ -96,6 +97,15 @@ describe("restore points", () => {
     engine.commit!()
     await rp.restoreFromSlot("bak2")
     expect(engine.session!.data.restore).toHaveBeenCalledWith("bak2", 1, 9)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(engine.session!.data.saveRestorePoint).not.toHaveBeenCalled()
+  })
+
+  it("replaces from a file as a local restore, never as a cloud copy", async () => {
+    engine.commit!()
+    const bytes = new Uint8Array([1])
+    await rp.restoreFromSnapshot(bytes)
+    expect(engine.session!.data.replaceSnapshot).toHaveBeenCalledWith(bytes, 1, 9, null, expect.any(String))
     await vi.advanceTimersByTimeAsync(30_000)
     expect(engine.session!.data.saveRestorePoint).not.toHaveBeenCalled()
   })
