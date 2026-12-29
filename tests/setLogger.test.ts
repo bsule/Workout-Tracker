@@ -97,6 +97,17 @@ describe("seedSetForm", () => {
     ).toEqual({ weight: 20, reps: 5 })
   })
 
+  it("takes a top set already read instead of the history", () => {
+    const top = { weight: 75, reps: 7 }
+    const sets = [set({ id: 1, weight: null, reps: 12 })]
+    expect(
+      seedSetForm({ sets, isPlanned: false, history: [], top, workoutDate: "2026-09-24", isCardio: false })
+    ).toEqual({ weight: 75, reps: 12 })
+    expect(
+      seedSetForm({ sets: [], isPlanned: false, history, top: null, workoutDate: "2026-09-24", isCardio: false })
+    ).toEqual({ weight: 0, reps: 8 })
+  })
+
   it("seeds weight and reps independently", () => {
     const sets = [set({ id: 1, weight: null, reps: 12 })]
     expect(

@@ -146,8 +146,36 @@ export function useExerciseQuery(id: number, options?: QueryOptions): QueryState
   return useQuery<Exercise | null>(`exercise:${id}`, query, options)
 }
 
+/** The cache key and query of one whole-history read. */
+export function historyAllRead(exerciseId: number) {
+  return { key: `history_all:${exerciseId}`, query: { kind: 'history_all', exercise_id: exerciseId } }
+}
+
 /** Every history day for an exercise, newest first (History, Graph, Records). */
 export function useFullExerciseHistory(exerciseId: number, options?: QueryOptions): QueryState<{ total: number; items: ExerciseHistoryDay[] }> {
-  const query = useMemo(() => ({ kind: 'history_all', exercise_id: exerciseId }), [exerciseId])
-  return useQuery<{ total: number; items: ExerciseHistoryDay[] }>(`history_all:${exerciseId}`, query, options)
+  const { key, query } = useMemo(() => historyAllRead(exerciseId), [exerciseId])
+  return useQuery<{ total: number; items: ExerciseHistoryDay[] }>(key, query, options)
+}
+
+/** What the set logger's "Last time" card shows for one day. Weights are kg
+ * (cardio: minutes in `weight`, the level in `reps`). */
+export interface LastTime {
+  /** The newest session before the day, its weight x reps sets. */
+  last: { date: string; sets: { id: number; weight: number; reps: number }[] } | null
+  /** Records over every other day, and the same per set position. */
+  top: { reps: number; weightKg: number; date: string }[]
+  positions: { position: number; records: LastTime['top'] }[]
+  /** The log form's starting values: core's `lastWorkoutTopSet`. */
+  prefill: { weight: number; reps: number } | null
+}
+
+/** The cache key and query of one `LastTime` read, for callers that need the
+ * value outside a render. */
+export function lastTimeRead(exerciseId: number, date: string) {
+  return { key: `last_time:${exerciseId}:${date}`, query: { kind: 'last_time', exercise_id: exerciseId, date } }
+}
+
+export function useLastTime(exerciseId: number, date: string, options?: QueryOptions): QueryState<LastTime> {
+  const { key, query } = useMemo(() => lastTimeRead(exerciseId, date), [exerciseId, date])
+  return useQuery<LastTime>(key, query, options)
 }

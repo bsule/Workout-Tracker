@@ -6,7 +6,13 @@ import {
   View,
 } from "react-native"
 import type { Exercise, ExerciseHistoryDay } from "@lift/core"
-import { queryValue, useExerciseQuery, useFullExerciseHistory } from "@lift/engine-client/react"
+import {
+  historyAllRead,
+  queryValue,
+  useEngineClient,
+  useExerciseQuery,
+  useFullExerciseHistory,
+} from "@lift/engine-client/react"
 import { useStableValue } from "../hooks/useStableValue"
 import { sameHistory } from "../store/sameHistory"
 import { useScreenQueryOptions } from "../engine/screenQuery"
@@ -38,6 +44,10 @@ export function ExerciseDetailScreen({ navigation, route }: any) {
   const exerciseQuery = useExerciseQuery(exerciseId, queryOptions)
   const exercise: Exercise | null = queryValue(exerciseQuery, null)
 
+  // The set logger does not keep the whole history current, so a list kept
+  // from before a workout is dropped: blank for a moment, never the old rows.
+  const client = useEngineClient()
+  useState(() => client.dropStale(historyAllRead(exerciseId).key))
   // The whole history: History, Graph and Records read every day.
   const historyQuery = useFullExerciseHistory(exerciseId, queryOptions)
   // Still reading: blank stats and panels, not a claim that there is no history.

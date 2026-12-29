@@ -22,10 +22,13 @@ const ITEMS_WITHOUT_WORKOUT = ITEMS.filter((it) => it.key !== "workout")
 function SubTabBarImpl<T extends SubTab>({
   tab,
   onChange,
+  onPressIn,
   withWorkout = true,
 }: {
   tab: T
   onChange: (t: T) => void
+  /** The finger is down on a tab: time to start reading what it shows. */
+  onPressIn?: (t: T) => void
   withWorkout?: boolean
 }) {
   const items = withWorkout ? ITEMS : ITEMS_WITHOUT_WORKOUT
@@ -36,6 +39,7 @@ function SubTabBarImpl<T extends SubTab>({
         return (
           <Pressable
             key={it.key}
+            onPressIn={onPressIn && (() => onPressIn(it.key as T))}
             onPress={() => onChange(it.key as T)}
             // Catches the few points above the bar's top border as well; the
             // only thing up there is the scroll view's bottom padding.

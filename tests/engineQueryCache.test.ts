@@ -22,7 +22,7 @@ vi.mock("react", () => ({
     return getSnapshot()
   },
 }))
-const { useEngineQuery, queryValue } = await import("../packages/engine-client/src/react")
+const { useEngineQuery, queryValue, lastTimeRead } = await import("../packages/engine-client/src/react")
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
@@ -211,5 +211,81 @@ describe("useEngineQuery", () => {
     expect(queryValue({ status: "loading" }, [])).toEqual([])
     expect(queryValue({ status: "ready", value: 3, revision: 1 }, 0)).toBe(3)
     expect(() => queryValue({ status: "error", error: new Error("disk") }, [])).toThrow("disk")
+  })
+})
+
+describe("the Last time card's read", () => {
+  const one = lastTimeRead(1, "2026-03-15")
+  const two = lastTimeRead(2, "2026-03-15")
+  const data = (q: any) => `exercise ${q.exercise_id}`
+  const save = { op: "add_set", we_id: 1, input: {} }
+
+  it("is stale after a set or exercise change, not after ones the card does not show", () => {
+    for (const command of [save, { op: "delete_sets", ids: [1] }, { op: "delete_workout", id: 1 }, { op: "patch_exercise", id: 1, patch: {} }]) {
+      expect(isQueryAffected(one.query, command)).toBe(true)
+    }
+    for (const command of [{ op: "update_settings", patch: {} }, { op: "set_exercise_note", we_id: 1, text: "x" }, { op: "set_day_note", date: "2026-03-15", text: "x" }]) {
+      expect(isQueryAffected(one.query, command)).toBe(false)
+    }
+  })
+
+  it("never shows one exercise the result of another's read still in flight", async () => {
+    const t = fakeTransport(data)
+    const client = new EngineClient(t.transport, 1, 1)
+    t.hold(true)
+    const leave = client.subscribe(one.key, one.query, () => {})
+    leave()
+    client.subscribe(two.key, two.query, () => {})
+    expect(client.snapshot(two.key, two.query)).toEqual({ status: "loading" })
+    t.release()
+    await flush()
+    expect(client.snapshot(two.key, two.query)).toMatchObject({ value: "exercise 2" })
+    // The read for the exercise left behind was dropped, not kept.
+    expect(client.snapshot(one.key, one.query)).toEqual({ status: "loading" })
+  })
+
+  it("drops an outdated result nobody shows, and keeps a current or shown one", async () => {
+    const t = fakeTransport(data)
+    const client = new EngineClient(t.transport, 1, 1)
+    const leave = client.subscribe(one.key, one.query, () => {})
+    client.subscribe(two.key, two.query, () => {})
+    await flush()
+    leave()
+    client.dropStale(one.key) // current: kept
+    expect(client.snapshot(one.key, one.query)).toMatchObject({ value: "exercise 1" })
+    t.hold(true)
+    await client.execute("a", save, "now", "today")
+    client.dropStale(two.key) // on screen: kept until the new read lands
+    expect(client.snapshot(two.key, two.query)).toMatchObject({ value: "exercise 2" })
+    client.dropStale(one.key)
+    expect(client.snapshot(one.key, one.query)).toEqual({ status: "loading" })
+    // The press-in read and the tab's subscription share one request.
+    const reads = t.reads.length
+    const pressIn = client.prefetch(one.key, one.query)
+    client.subscribe(one.key, one.query, () => {})
+    expect(t.reads).toHaveLength(reads + 1)
+    t.hold(false)
+    t.release()
+    await pressIn
+    expect(client.snapshot(one.key, one.query)).toMatchObject({ revision: 2 })
+  })
+
+  it("reads once after a held save, delete and save, and again for a stale prefill", async () => {
+    const t = fakeTransport(data)
+    const client = new EngineClient(t.transport, 1, 1)
+    const leave = client.subscribe(one.key, one.query, () => {})
+    await flush()
+    leave() // held: the card stops listening and keeps what it shows
+    await client.execute("a", save, "now", "today")
+    await client.execute("b", { op: "delete_sets", ids: [1] }, "now", "today")
+    await client.execute("c", save, "now", "today")
+    expect(t.reads).toHaveLength(1)
+    expect(client.snapshot(one.key, one.query)).toMatchObject({ status: "ready" })
+    // The logger's prefill and the card's return share one read.
+    const prefill = client.prefetch(one.key, one.query)
+    client.subscribe(one.key, one.query, () => {})
+    await prefill
+    expect(t.reads).toHaveLength(2)
+    expect(client.snapshot(one.key, one.query)).toMatchObject({ revision: 4 })
   })
 })
