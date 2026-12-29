@@ -352,8 +352,10 @@ impl NativeEngine {
         let query = serde_json::from_str(&query_json).map_err(|e| bridge_error(e.to_string()))?;
         let g = self.guard();
         let store = g.as_ref().ok_or_else(closed)?;
-        let value = store.engine.query(query);
-        json_text(&value)
+        store
+            .engine
+            .query_json(query)
+            .map_err(|e| bridge_error(e.to_string()))
     }
 }
 

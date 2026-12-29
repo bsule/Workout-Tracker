@@ -5,6 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Default)]
@@ -333,39 +334,60 @@ impl Indexes {
     }
     /// Select day keys before materializing set DTOs. Paging a long history
     /// must not allocate every historical set merely to return its first page.
-    pub fn history_page(
+    pub fn history_page<'a>(
         &self,
-        s: &Snapshot,
+        s: &'a Snapshot,
         id: u64,
         offset: usize,
         limit: usize,
-    ) -> (usize, Vec<Value>) {
-        let mut dates = std::collections::BTreeSet::new();
-        for i in self.by_exercise.get(&id).into_iter().flatten() {
-            let we = &s.workout_exercises[*i];
-            let Some(w) = self.workouts.get(&we.workout_id).map(|i| &s.workouts[*i]) else {
-                continue;
-            };
-            if w.status != "planned"
-                && self
-                    .sets
+    ) -> (usize, Vec<HistoryDay<'a>>) {
+        // Only each row's workout is read here. Read backwards, the map gives
+        // the newest day first and the rows of one day in table order.
+        let rows: BTreeMap<(&str, Reverse<usize>), &WorkoutExerciseRow> = self
+            .by_exercise
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| {
+                let we = &s.workout_exercises[i];
+                let w = &s.workouts[*self.workouts.get(&we.workout_id)?];
+                (w.status != "planned").then_some(((w.date.as_str(), Reverse(i)), we))
+            })
+            .collect();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .rev()
+            .map(|((date, _), we)| (date, we))
+            .collect();
+        let mut total = 0;
+        let mut items = vec![];
+        for day in rows.chunk_by(|a, b| a.0 == b.0) {
+            let logged = day.iter().any(|(_, we)| {
+                self.sets
                     .get(&we.id)
-                    .is_some_and(|rows| rows.iter().any(|i| !s.sets[*i].is_planned))
-            {
-                dates.insert(w.date.as_str());
+                    .is_some_and(|sets| sets.iter().any(|i| !s.sets[*i].is_planned))
+            });
+            if !logged {
+                continue;
             }
+            if total >= offset && items.len() < limit {
+                items.push(self.history_day(s, day));
+            }
+            total += 1;
         }
-        let total = dates.len();
-        let selected: HashSet<_> = dates.into_iter().rev().skip(offset).take(limit).collect();
-        let mut days: BTreeMap<String, Value> = BTreeMap::new();
-        for i in self.by_exercise.get(&id).into_iter().flatten() {
-            let we = &s.workout_exercises[*i];
-            let Some(w) = self.workouts.get(&we.workout_id).map(|i| &s.workouts[*i]) else {
-                continue;
-            };
-            if w.status == "planned" || !selected.contains(w.date.as_str()) {
-                continue;
-            }
+        (total, items)
+    }
+    fn history_day<'a>(
+        &self,
+        s: &'a Snapshot,
+        rows: &[(&'a str, &'a WorkoutExerciseRow)],
+    ) -> HistoryDay<'a> {
+        let mut day = HistoryDay {
+            date: rows[0].0,
+            note: String::new(),
+            sets: vec![],
+        };
+        for &(_, we) in rows {
             let mut sets = self.sets(s, we.id);
             sets.retain(|s| !s.is_planned);
             sets.sort_by_key(|s| (s.order, s.id));
@@ -373,47 +395,65 @@ impl Indexes {
                 continue;
             }
             let mut position = 0;
-            let rows: Vec<_> = sets
-                .into_iter()
-                .map(|s| {
-                    if s.weight.is_some() && s.reps.is_some() {
-                        position += 1;
-                    }
-                    let mut v = set_view(s);
-                    let obj = v.as_object_mut().unwrap();
-                    obj.remove("created_at");
-                    obj.remove("is_planned");
-                    obj.insert(
-                        "position".into(),
-                        json!(if s.weight.is_some() && s.reps.is_some() {
-                            position
-                        } else {
-                            0
-                        }),
-                    );
-                    obj.insert(
-                        "estimated_one_rm".into(),
-                        json!(estimate_one_rm(s.weight, s.reps)),
-                    );
-                    v
-                })
-                .collect();
-            let day = days
-                .entry(w.date.clone())
-                .or_insert_with(|| json!({"date":w.date,"note":"","sets":[]}));
-            day["sets"].as_array_mut().unwrap().extend(rows);
+            day.sets.extend(sets.into_iter().map(|s| {
+                let weighted = s.weight.is_some() && s.reps.is_some();
+                if weighted {
+                    position += 1;
+                }
+                HistorySet {
+                    id: s.id,
+                    order: s.order,
+                    weight: s.weight,
+                    reps: s.reps,
+                    distance_m: s.distance_m,
+                    distance_unit_display: &s.distance_unit_display,
+                    time_seconds: s.time_seconds,
+                    note: &s.note,
+                    is_pr: s.is_pr,
+                    was_pr: s.was_pr,
+                    is_position_pr: s.is_position_pr,
+                    was_position_pr: s.was_position_pr,
+                    position: if weighted { position } else { 0 },
+                    estimated_one_rm: estimate_one_rm(s.weight, s.reps),
+                }
+            }));
             let note = we.note.trim();
             if !note.is_empty() {
-                let old = day["note"].as_str().unwrap();
-                day["note"] = json!(if old.is_empty() {
-                    note.to_string()
-                } else {
-                    format!("{old} / {note}")
-                });
+                if !day.note.is_empty() {
+                    day.note.push_str(" / ");
+                }
+                day.note.push_str(note);
             }
         }
-        (total, days.into_values().rev().collect())
+        day
     }
+}
+
+/// One day of a history page, serializable straight to JSON text.
+#[derive(Serialize)]
+pub struct HistoryDay<'a> {
+    date: &'a str,
+    note: String,
+    sets: Vec<HistorySet<'a>>,
+}
+
+/// Field order is the reply's key order.
+#[derive(Serialize)]
+struct HistorySet<'a> {
+    id: u64,
+    order: i64,
+    weight: Option<f64>,
+    reps: Option<f64>,
+    distance_m: Option<f64>,
+    distance_unit_display: &'a str,
+    time_seconds: Option<f64>,
+    note: &'a str,
+    is_pr: bool,
+    was_pr: bool,
+    is_position_pr: bool,
+    was_position_pr: bool,
+    position: u32,
+    estimated_one_rm: f64,
 }
 
 #[derive(Serialize)]
@@ -469,6 +509,7 @@ struct WorkoutView<'a> {
 fn exercise_view(e: &ExerciseRow) -> Value {
     json!({"id":e.id,"name":e.name,"category":e.category,"kind":e.kind,"is_custom":e.is_custom})
 }
+#[cfg(test)]
 fn set_view(s: &SetRow) -> Value {
     let mut v = serde_json::to_value(s).unwrap();
     v.as_object_mut().unwrap().remove("workout_exercise_id");

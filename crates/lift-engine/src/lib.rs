@@ -243,6 +243,38 @@ impl Engine {
     pub fn query(&self, q: Query) -> Value {
         json!({"revision":self.revision,"generation":self.generation,"data":lift_domain::queries::query(&self.snapshot,&self.indexes,q)})
     }
+    /// `query` as JSON text. A history page is large, so it is written from
+    /// its typed rows without building a `Value` first.
+    pub fn query_json(&self, q: Query) -> serde_json::Result<String> {
+        #[derive(serde::Serialize)]
+        struct Reply<'a> {
+            revision: u64,
+            generation: u64,
+            data: Page<'a>,
+        }
+        #[derive(serde::Serialize)]
+        struct Page<'a> {
+            total: usize,
+            items: Vec<lift_domain::queries::HistoryDay<'a>>,
+        }
+        match q {
+            Query::History {
+                exercise_id,
+                offset,
+                limit,
+            } => {
+                let (total, items) =
+                    self.indexes
+                        .history_page(&self.snapshot, exercise_id, offset, limit.min(100));
+                serde_json::to_string(&Reply {
+                    revision: self.revision,
+                    generation: self.generation,
+                    data: Page { total, items },
+                })
+            }
+            q => serde_json::to_string(&self.query(q)),
+        }
+    }
 }
 
 #[cfg(test)]
