@@ -266,14 +266,16 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
                 label={busy === "pull-stale" ? "Getting…" : "Get cloud"}
                 onPress={() => void pullCloudOverLocal()}
                 disabled={busy != null}
-                style={{ flex: 1 }}
+                oneLine
+                style={styles.rowButton}
               />
               <Button
                 label={busy === "force-push" ? "Overwriting…" : "Overwrite cloud"}
                 variant="destructive"
                 onPress={confirmOverwriteCloud}
                 disabled={busy != null}
-                style={{ flex: 1 }}
+                oneLine
+                style={styles.rowButton}
               />
             </View>
           </>
@@ -293,13 +295,15 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
           }
           onPress={syncNow}
           disabled={pushDisabled}
-          style={{ flex: 1 }}
+          oneLine
+          style={styles.rowButton}
         />
         <Button
           label={busy === "preview" ? "Loading…" : "Import from cloud"}
           onPress={loadPreview}
           disabled={busy != null}
-          style={{ flex: 1 }}
+          oneLine
+          style={styles.rowButton}
         />
       </View>
 
@@ -326,14 +330,17 @@ function CloudSyncCard({ onError }: { onError: (msg: string | null) => void }) {
           <View style={styles.actionsRow}>
             <Button
               label="Cancel"
-              style={{ flex: 1 }}
+              variant="secondary"
+              oneLine
+              style={styles.rowButton}
               onPress={() => setPreview(null)}
               disabled={busy === "apply"}
             />
             <Button
               label={busy === "apply" ? "Replacing…" : "Replace local"}
               variant="destructive"
-              style={{ flex: 1 }}
+              oneLine
+              style={styles.rowButton}
               onPress={applyPreview}
               disabled={busy === "apply"}
             />

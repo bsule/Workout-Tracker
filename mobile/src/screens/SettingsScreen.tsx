@@ -347,9 +347,14 @@ function ProfileEditorModal({
 
 const styles = StyleSheet.create({
   ...settingsPageStyles,
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: theme.spacing[3],
+  },
   rowLabel: { color: theme.colors.muted, fontSize: theme.fontSize.sm },
-  rowValue: { color: theme.colors.foreground, fontSize: theme.fontSize.base, fontWeight: "600" },
+  rowValue: { flexShrink: 1, color: theme.colors.foreground, fontSize: theme.fontSize.base, fontWeight: "600" },
   rowValueGroup: {
     flexDirection: "row",
     alignItems: "center",

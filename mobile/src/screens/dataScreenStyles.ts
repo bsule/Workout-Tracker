@@ -30,6 +30,12 @@ export const dataScreenStyles = StyleSheet.create({
     flexDirection: "row",
     gap: theme.spacing[3],
   },
+  // One of two buttons in an actionsRow. Less padding than a full-width one,
+  // so "Import from cloud" fits on one line at full size.
+  rowButton: {
+    flex: 1,
+    paddingHorizontal: theme.spacing[2],
+  },
   previewBox: {
     borderWidth: 1,
     borderColor: theme.colors.border,

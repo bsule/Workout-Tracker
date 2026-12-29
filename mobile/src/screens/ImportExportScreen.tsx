@@ -313,6 +313,7 @@ export function ImportExportScreen() {
             <View style={styles.actionsRow}>
               <Button
                 label="Cancel"
+                variant="secondary"
                 style={{ flex: 1 }}
                 onPress={() => setPending(null)}
                 disabled={busy === "import"}

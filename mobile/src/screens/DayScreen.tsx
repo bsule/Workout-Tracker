@@ -1257,12 +1257,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     flexShrink: 1,
+    // Leaves the times beside it their room when the name is long.
+    maxWidth: "55%",
     borderRadius: theme.radius.md,
     paddingHorizontal: 4,
     paddingVertical: 2,
   },
   summaryGymLabel: { fontSize: theme.fontSize.sm },
   summaryGym: {
+    flexShrink: 1,
     color: theme.colors.foreground,
     fontSize: theme.fontSize.sm,
     fontWeight: "600",

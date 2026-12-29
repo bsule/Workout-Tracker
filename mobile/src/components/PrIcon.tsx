@@ -50,6 +50,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#4a90e2",
     paddingHorizontal: 3,
     paddingVertical: 0,
+    // Lets "10PR" and up spill into the row's gap instead of being cut off by
+    // the 28pt slot. Shorter badges keep their size and place.
+    marginRight: -theme.spacing[3],
   },
   positionHistorical: { backgroundColor: theme.colors.prHistorical },
   text: {

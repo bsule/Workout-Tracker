@@ -4856,7 +4856,8 @@ const styles = StyleSheet.create({
   // text that marks a change (ChangedText).
   setWeightBox: { flex: 1 },
   setWeightText: { color: theme.colors.foreground, fontSize: theme.fontSize.lg, fontWeight: "700", textAlign: "center" },
-  setRepsBox: { width: 50 },
+  // Grows for "Lvl 12" or a clock time, which wrapped at a fixed 50.
+  setRepsBox: { minWidth: 50 },
   // The teal copy ChangedText lays over a changed number and fades out.
   changedTint: {
     position: "absolute",
