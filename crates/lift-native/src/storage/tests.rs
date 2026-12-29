@@ -587,3 +587,23 @@ fn verified_pr_flags_survive_reopen_for_the_append_path() {
     lift_domain::prs::recompute(&mut full, None);
     assert_eq!(&full, store.engine.snapshot());
 }
+
+/// Sync skips an upload when the data still encodes to the uploaded bytes, so
+/// an untouched store must encode identically after it is reopened.
+#[test]
+fn acknowledged_data_encodes_identically_after_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lift.db");
+    let path = path.to_str().unwrap();
+    let mut store = Store::open(path, "device".into(), "now".into()).unwrap();
+    store
+        .execute("a".into(), 1, note("kept"), "now".into(), "today".into())
+        .unwrap();
+    let bytes = store.capture().encode("stamp").unwrap();
+    store.acknowledge_push(1, 1, None, "etag", "now").unwrap();
+    drop(store);
+    let store = Store::open(path, "device".into(), "later".into()).unwrap();
+    assert_eq!(store.sync_state["dirty"], false);
+    assert_eq!(store.sync_state["etag"], "etag");
+    assert_eq!(store.capture().encode("stamp").unwrap(), bytes);
+}

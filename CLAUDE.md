@@ -126,6 +126,8 @@ That one clock drives two things: the "last synced" label, and `maybeAutoSync()`
 
 A push whose upload landed but whose reply was lost (iOS suspending the app mid-request) used to come back as a false 412 on the next retry. Each push now carries a per-install id (`?device=`, from `createDeviceIdSource` in `sync/deviceId.ts`, kept in AsyncStorage / localStorage outside the `Snapshot`, so a pull cannot copy another device's id), and the worker accepts a refused push when the cloud holds only that device's own writes since the push's base (`cloudflare/src/sync/ownWrite.ts`). It is a query parameter on purpose: a new header would fail the browser's CORS preflight against a worker that does not allow it. Apps that send no id get the old behavior.
 
+A normal sync uploads nothing (HEAD only) when the data still encodes to the last upload's bytes and the cloud etag is unchanged (`unchanged` in engine `sync-client.ts`, `unchangedSince` in `autoSync.ts`); the marker is `uploaded` in the sync clock. Pass it to `markSynced` only when the cloud holds bytes this device encoded: any other call clears it, which is the safe default.
+
 The R2 etag is an opaque version cookie; treat it as such. The blob the worker stores is byte-identical to the local snapshot — clients diff/merge by full replace, not field-level.
 
 ### Mobile engine (Rust)

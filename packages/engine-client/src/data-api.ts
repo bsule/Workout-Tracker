@@ -50,6 +50,7 @@ export class EngineDataApi implements SyncEngine {
   // Captures read a copy of the committed data, so they wait for earlier
   // writes but never make a later set save wait behind their compression.
   prepareUpload(now:string){return this.client.observe(()=>this.data.prepareUpload(now))}
+  syncState(){return this.client.effect(()=>this.data.syncState())}
   acknowledgePush(generation:number,revision:number,expectedEtag:string|null,etag:string,now:string){return this.client.effect(()=>this.data.acknowledgePush(generation,revision,expectedEtag,etag,now))}
   /** Skipped when nothing was committed since this session's last one. */
   saveRestorePoint(){

@@ -67,6 +67,7 @@ export const mobileSync = new EngineSyncService({
     lastSyncedAt: () => getSyncClock().lastSyncedAt,
     hasConflict: hasCloudConflict,
     markSynced,
+    uploaded: () => getSyncClock().uploaded,
     markCloudNewer,
   },
   async describe(bytes) {

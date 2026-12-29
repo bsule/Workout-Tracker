@@ -12,6 +12,9 @@ export class SyncQuotaError extends Error {
     this.name = 'SyncQuotaError'
   }
 }
+/** HEAD only saves an upload, so it gets this long (a cold one takes about
+ * 1.2s on a 400 ms, 400 kbps link) before the sync goes on without it. */
+export const HEAD_TIMEOUT_MS = 3000
 const unquote = (etag: string) => etag.replace(/^"|"$/g, '')
 export class SnapshotHttp {
   constructor(private apiBase:string,private token:string,private request:typeof fetch=(...args)=>fetch(...args)){}
@@ -24,6 +27,22 @@ export class SnapshotHttp {
     const etag=unquote(response.headers.get('etag')??'')
     if(!etag)throw new Error('Snapshot response has no ETag.')
     return {bytes:new Uint8Array(await response.arrayBuffer()),etag}
+  }
+  /** The cloud's version without downloading it: null when it is empty,
+   * undefined when HEAD does not answer. */
+  async head(signal?:AbortSignal):Promise<string|null|undefined>{
+    const abort=new AbortController(),stop=()=>abort.abort()
+    signal?.addEventListener('abort',stop)
+    if(signal?.aborted)stop()
+    const timer=setTimeout(stop,HEAD_TIMEOUT_MS)
+    try{
+      const response=await this.request(this.url('/sync/snapshot'),{method:'HEAD',headers:this.headers(),signal:abort.signal})
+      if(response.status===204)return null
+      const etag=response.ok?response.headers.get('etag'):null
+      // A weak tag cannot be used in If-Match.
+      return etag&&!etag.startsWith('W/')?unquote(etag):undefined
+    }catch{return undefined}
+    finally{clearTimeout(timer);signal?.removeEventListener('abort',stop)}
   }
   async push(bytes:Uint8Array,etag:string|null,deviceId:string,signal?:AbortSignal):Promise<{etag:string;quota:SyncQuota|null}>{
     const headers=this.headers();headers.set('Content-Type','application/octet-stream')
