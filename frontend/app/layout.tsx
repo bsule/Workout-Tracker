@@ -1,7 +1,9 @@
 import type { Metadata } from "next"
 import { Inter, Archivo_Black, JetBrains_Mono } from "next/font/google"
 import "./globals.css"
-import { Navbar } from "@/components/layout/Navbar"
+import { Navbar, NavbarFallback } from "@/components/layout/Navbar"
+import { PrefetchShells } from "@/components/layout/PrefetchShells"
+import { FullPageLoader } from "@/components/ui/Spinner"
 import { AuthProvider } from "@/components/auth/AuthProvider"
 import { ConfirmDialogProvider } from "@/components/ui/ConfirmDialog"
 import { CategoryStylesProvider } from "@/components/categories/CategoryStylesProvider"
@@ -10,7 +12,9 @@ import { StoreOwner } from "@/components/store/StoreOwner"
 import { StoreProvider } from "@/components/store/StoreProvider"
 import { CloudConflictPrompt } from "@/components/sync/CloudConflictPrompt"
 import { ThemeProvider, themeBootstrapScript } from "@/components/settings/ThemeProvider"
+import { resumeRetryScript } from "@/lib/resumeRetry"
 import Script from "next/script"
+import { Suspense } from "react"
 
 const inter = Inter({
   variable: "--font-sans",
@@ -53,6 +57,11 @@ export default function RootLayout({
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: themeBootstrapScript }}
         />
+        <Script
+          id="resume-retry"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: resumeRetryScript }}
+        />
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ThemeProvider>
@@ -62,8 +71,13 @@ export default function RootLayout({
                 <SettingsProvider>
                   <CategoryStylesProvider>
                     <ConfirmDialogProvider>
-                      <Navbar />
-                      <main className="flex-1">{children}</main>
+                      <Suspense fallback={<NavbarFallback />}>
+                        <Navbar />
+                      </Suspense>
+                      <main className="flex-1">
+                        <Suspense fallback={<FullPageLoader />}>{children}</Suspense>
+                      </main>
+                      <PrefetchShells />
                       {/* Asks once when a push was refused as out of date. */}
                       <CloudConflictPrompt />
                     </ConfirmDialogProvider>
