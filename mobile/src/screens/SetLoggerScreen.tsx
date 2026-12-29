@@ -819,8 +819,13 @@ export function SetLoggerScreen({ route, navigation }: any) {
     active: queryOptions.active !== false && !historyHeld,
     enabled: tab === "workout" && firstPaintDone && showLastTime && exerciseId != null,
   })
-  // Null while reading: the card draws nothing rather than "no history".
-  const lastTime = useStableValue(queryValue(lastTimeQuery, null), sameLastTime)
+  // Null while reading: the card draws nothing rather than "no history". A
+  // failed read does the same instead of throwing (queryValue): the prefill
+  // shares this entry, and neither is worth the whole logger.
+  const lastTime = useStableValue(
+    lastTimeQuery.status === "ready" ? lastTimeQuery.value : null,
+    sameLastTime
+  )
   const rawHistory: ExerciseHistoryDay[] =
     exerciseId != null && needsHistory
       ? queryValue(historyQuery, null)?.items ?? EMPTY_HISTORY
@@ -1156,15 +1161,22 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // The History, Graph and Summary tabs read the whole history, which the
   // workout tab does not keep current. The read starts as the finger lands, so
   // it is usually there by the time the tap switches tabs, and a list a save
-  // has outdated is dropped rather than shown.
+  // has outdated is dropped rather than shown. Going back to the workout tab
+  // catches the card up the same way, after an older day was edited from one of
+  // them; its old rows stay until then, so it does not blank after every save.
+  const lastTimeDate = tab !== "workout" && showLastTime ? workout?.date : undefined
   const readHistoryFor = useCallback(
     (next: SubTab) => {
+      if (next === "workout" && exerciseId != null && lastTimeDate != null) {
+        const card = lastTimeRead(exerciseId, lastTimeDate)
+        void client.prefetch(card.key, card.query)
+      }
       if (exerciseId == null || (next !== "history" && next !== "graph" && next !== "summary")) return
       const { key, query } = historyAllRead(exerciseId)
       client.dropStale(key)
       void client.prefetch(key, query)
     },
-    [client, exerciseId]
+    [client, exerciseId, lastTimeDate]
   )
   // Also reads for a tap with no press-in (VoiceOver) and for "Show more".
   const selectTab = useCallback(
