@@ -370,6 +370,101 @@ export function chartGeometry(
   return { contentW, xFor, yFor, linePath, areaPath, nearestIndex }
 }
 
+// The chart is as wide as its history, and react-native-svg draws each <Svg>
+// into one bitmap of its full size. So the mobile chart cuts the strip into
+// tiles and mounts only the ones near the visible window.
+
+/** The preferred tile width in points. */
+export const CHART_TILE_W = 384
+/** How far a dot's touch circle (radius 22) or a line's miter reaches from
+ *  its point, with a little room. */
+const POINT_REACH = 24
+/** How far a date label reaches to each side of its point. */
+const LABEL_REACH = 40
+
+/** A tile width near `CHART_TILE_W` that is a whole number of points (the Svg
+ *  view truncates its width) and of device pixels (no seams between tiles). */
+export function chartTileWidth(pixelRatio: number): number {
+  for (let w = CHART_TILE_W; w > CHART_TILE_W / 2; w--) {
+    if (Math.abs(w * pixelRatio - Math.round(w * pixelRatio)) < 0.001) return w
+  }
+  return CHART_TILE_W
+}
+
+/** The tiles to mount at `scrollX`: those within two tiles of the visible
+ *  window, and three more on the side the chart is moving to (`direction`, the
+ *  sign of the last scroll step), so a fling has drawn content to move into. */
+export function chartTileRange(
+  scrollX: number,
+  visibleW: number,
+  contentW: number,
+  tileW: number,
+  direction = 0
+): { first: number; last: number } {
+  const x = Math.min(Math.max(0, scrollX), Math.max(0, contentW - visibleW))
+  const before = (direction < 0 ? 5 : 2) * tileW
+  const after = (direction > 0 ? 5 : 2) * tileW
+  return {
+    first: Math.max(0, Math.floor((x - before) / tileW)),
+    last: Math.min(
+      Math.ceil(contentW / tileW) - 1,
+      Math.floor((x + visibleW + after) / tileW)
+    ),
+  }
+}
+
+/** The indices of the tiles to mount: `range`, and with `keepStart` also those
+ *  under the first window of the strip. Android can draw a horizontal
+ *  ScrollView at offset 0 for a frame before its `contentOffset` applies. */
+export function chartTileIndices(
+  range: { first: number; last: number },
+  visibleW: number,
+  tileW: number,
+  keepStart: boolean
+): number[] {
+  const indices: number[] = []
+  const head = keepStart ? Math.min(range.first - 1, Math.floor(visibleW / tileW)) : -1
+  for (let i = 0; i <= head; i++) indices.push(i)
+  for (let i = range.first; i <= range.last; i++) indices.push(i)
+  return indices
+}
+
+/** What the strip from `x0` to `x0 + width` draws: the points `from`..`to`
+ *  (those that reach into it, and one more each side so the line and the area
+ *  cross its edges) and the date labels that reach into it. `linePath` and
+ *  `areaPath` are relative to `x0`. */
+export function chartSlice(
+  points: readonly { value: number }[],
+  xFor: (i: number) => number,
+  yFor: (v: number) => number,
+  x0: number,
+  width: number
+) {
+  const end = points.length - 1
+  let from = 0
+  while (from < end && xFor(from + 1) < x0 - POINT_REACH) from++
+  let to = from
+  while (to < end && xFor(to) <= x0 + width + POINT_REACH) to++
+
+  let linePath = ""
+  let areaPath = ""
+  for (let i = from; i <= to; i++) {
+    const x = xFor(i) - x0
+    const y = yFor(points[i].value)
+    linePath += i === from ? `M ${x} ${y}` : ` L ${x} ${y}`
+    if (i === from) areaPath += `M ${x} ${CHART_BOTTOM} L ${x} ${y}`
+    else areaPath += ` L ${x} ${y}`
+    if (i === to) areaPath += ` L ${x} ${CHART_BOTTOM} Z`
+  }
+
+  const labels = xLabelIndices(points.length).filter((i) => {
+    const x = xFor(i)
+    return x >= x0 - LABEL_REACH && x <= x0 + width + LABEL_REACH
+  })
+
+  return { from, to, linePath, areaPath, labels }
+}
+
 /** Which points get an x-axis date label: up to 5, spread evenly, always the
  *  first and the last. */
 export function xLabelIndices(count: number): number[] {

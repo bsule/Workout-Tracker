@@ -4,6 +4,10 @@ import {
   CHART_TOP,
   chartGeometry,
   chartPoints,
+  chartSlice,
+  chartTileIndices,
+  chartTileRange,
+  chartTileWidth,
   dayValueKg,
   fmtMetric,
   graphEmptyMessage,
@@ -232,5 +236,113 @@ describe("chartGeometry", () => {
     expect(g.nearestIndex(84)).toBe(0)
     expect(g.nearestIndex(85)).toBe(1)
     expect(g.nearestIndex(999)).toBe(2)
+  })
+})
+
+describe("chart tiles", () => {
+  // A fixed seed, so a failure repeats.
+  let seed = 7
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+
+  const RATIOS = [1, 1.3312, 1.5, 2, 2.625, 2.75, 2.8125, 3, 3.5]
+  const chart = (n: number, visibleW: number) => {
+    const points = Array.from({ length: n }, () => ({ value: 20 + Math.floor(rnd() * 200) }))
+    const scale = yAxisScale(points.map((p) => p.value))
+    return { points, ...chartGeometry(points, scale, visibleW) }
+  }
+
+  it("is whole points, and whole pixels on real screen densities", () => {
+    for (const ratio of RATIOS) {
+      const w = chartTileWidth(ratio)
+      expect(Number.isInteger(w)).toBe(true)
+      // 1.3312 (tvdpi) has no such width near 384, and keeps 384.
+      if (ratio !== 1.3312) expect(w * ratio).toBeCloseTo(Math.round(w * ratio), 6)
+    }
+  })
+
+  it("draws the whole chart as chartGeometry does", () => {
+    for (const n of [1, 2, 5, 6]) {
+      const c = chart(n, 320.5)
+      const slice = chartSlice(c.points, c.xFor, c.yFor, 0, c.contentW)
+      expect(slice).toMatchObject({ from: 0, to: n - 1, labels: xLabelIndices(n) })
+      expect(slice.linePath).toBe(c.linePath)
+      expect(slice.areaPath).toBe(c.areaPath)
+    }
+  })
+
+  it("has tiles under offset 0 too while the chart has not moved on Android", () => {
+    for (const visibleW of [296, 384, 900]) {
+      for (const n of [8, 20, 600]) {
+        const c = chart(n, visibleW)
+        const tileW = 384
+        const range = chartTileRange(c.contentW - visibleW, visibleW, c.contentW, tileW)
+        const mounted = chartTileIndices(range, visibleW, tileW, true)
+        expect(new Set(mounted).size).toBe(mounted.length)
+        // Both the window a native view may open on and the one asked for.
+        for (const x of [0, c.contentW - visibleW]) {
+          for (let px = x; px < x + visibleW; px += 8) expect(mounted).toContain(Math.floor(px / tileW))
+        }
+        expect(mounted.length).toBeLessThanOrEqual(range.last - range.first + 1 + Math.floor(visibleW / tileW) + 1)
+        expect(mounted.every((t) => t * tileW < c.contentW)).toBe(true)
+        expect(chartTileIndices(range, visibleW, tileW, false)[0]).toBe(range.first)
+      }
+    }
+  })
+
+  it("mounts tiles that hold everything a visible pixel shows, at any offset", () => {
+    for (let run = 0; run < 400; run++) {
+      const n = 1 + Math.floor(rnd() ** 2 * (run % 50 === 0 ? 3000 : 300))
+      const visibleW = 200 + rnd() * 1200
+      const tileW = chartTileWidth(RATIOS[run % RATIOS.length])
+      const c = chart(n, visibleW)
+      const end = c.contentW - visibleW
+      // Past both ends too: iOS rubber-bands.
+      const scrollX = run % 5 === 0 ? end : -100 + rnd() * (end + 200)
+      const x = Math.min(Math.max(0, scrollX), end)
+      const direction = (run % 3) - 1
+      const { first, last } = chartTileRange(scrollX, visibleW, c.contentW, tileW, direction)
+
+      // No gap in the window, nor two tiles' width to either side of it.
+      // Five tiles' width on the side the chart is moving to.
+      const before = (direction < 0 ? 5 : 2) * tileW
+      const after = (direction > 0 ? 5 : 2) * tileW
+      expect(first * tileW).toBeLessThanOrEqual(Math.max(0, x - before))
+      expect((last + 1) * tileW).toBeGreaterThanOrEqual(Math.min(c.contentW, x + visibleW + after))
+      expect(last * tileW).toBeLessThan(c.contentW)
+      // The ceiling on what is mounted, however long the history.
+      const span = direction ? 7 : 4
+      expect(last - first + 1).toBeLessThanOrEqual(Math.ceil((visibleW + span * tileW) / tileW) + 1)
+
+      const labelled = xLabelIndices(n)
+      for (let t = first; t <= last; t++) {
+        const x0 = t * tileW
+        const x1 = Math.min(x0 + tileW, c.contentW)
+        const slice = chartSlice(c.points, c.xFor, c.yFor, x0, x1 - x0)
+        const touches = (a: number, b: number) => b >= x0 && a <= x1
+        const problems: string[] = []
+        for (let i = 0; i < n; i++) {
+          const px = c.xFor(i)
+          const drawn = i >= slice.from && i <= slice.to
+          // The dot's touch circle.
+          if (touches(px - 22, px + 22) && !drawn) problems.push(`point ${i}`)
+          // The segment to the next point, with its miter.
+          if (i + 1 < n && touches(px - 4, c.xFor(i + 1) + 4) && !(drawn && i + 1 <= slice.to))
+            problems.push(`segment ${i}`)
+          // A date label is under 70 wide.
+          if (labelled.includes(i) && touches(px - 35, px + 35) && !slice.labels.includes(i))
+            problems.push(`label ${i}`)
+        }
+        expect(problems).toEqual([])
+        // A tile's own work does not grow with the history.
+        expect(slice.to - slice.from).toBeLessThanOrEqual(Math.ceil((tileW + 48) / 58) + 2)
+
+        const at = (i: number) => `${c.xFor(i) - x0} ${c.yFor(c.points[i].value)}`
+        const ids = Array.from({ length: slice.to - slice.from + 1 }, (_, k) => slice.from + k)
+        expect(slice.linePath).toBe(`M ${ids.map(at).join(" L ")}`)
+        expect(slice.areaPath).toBe(
+          `M ${c.xFor(slice.from) - x0} ${CHART_BOTTOM} L ${ids.map(at).join(" L ")} L ${c.xFor(slice.to) - x0} ${CHART_BOTTOM} Z`
+        )
+      }
+    }
   })
 })
