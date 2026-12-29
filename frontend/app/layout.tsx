@@ -12,6 +12,7 @@ import { StoreOwner } from "@/components/store/StoreOwner"
 import { StoreProvider } from "@/components/store/StoreProvider"
 import { CloudConflictPrompt } from "@/components/sync/CloudConflictPrompt"
 import { ThemeProvider, themeBootstrapScript } from "@/components/settings/ThemeProvider"
+import { resumeRetryScript } from "@/lib/resumeRetry"
 import Script from "next/script"
 import { Suspense } from "react"
 
@@ -55,6 +56,11 @@ export default function RootLayout({
           id="theme-bootstrap"
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: themeBootstrapScript }}
+        />
+        <Script
+          id="resume-retry"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: resumeRetryScript }}
         />
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
