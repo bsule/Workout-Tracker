@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
+import { watchElapsed } from "@lift/core/format"
 
-/** Re-render every `ms` while `running`, for a value read from Date.now(). */
-export function useTick(running: boolean, ms = 100) {
+/** While `running`, re-render when the whole seconds since `anchorMs` stop
+ *  being `shownS`, the count this render put on screen. */
+export function useTick(running: boolean, anchorMs: number | null, shownS: number) {
   const [, force] = useState(0)
   useEffect(() => {
-    if (!running) return
-    const id = setInterval(() => force((c) => c + 1), ms)
-    return () => clearInterval(id)
-  }, [running, ms])
+    if (!running || anchorMs == null) return
+    return watchElapsed(anchorMs, shownS, () => force((c) => c + 1))
+  }, [running, anchorMs, shownS])
 }

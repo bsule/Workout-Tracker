@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, useState } from "react"
 import { ActionMenu } from "@/components/ui/ActionMenu"
-import { TICKER_HIDE_AFTER_S, elapsedS, formatElapsed } from "@lift/core/format"
+import {
+  TICKER_HIDE_AFTER_S,
+  elapsedS,
+  formatElapsed,
+  watchElapsed,
+} from "@lift/core/format"
 import { cn } from "@/lib/utils"
 
 /** How long "0s" stays teal after a reset before settling back to muted. */
@@ -27,7 +32,9 @@ export function RestTicker({
   onStop: () => void
 }) {
   const [, force] = useState(0)
-  const shown = anchorMs != null && elapsedS(anchorMs) <= TICKER_HIDE_AFTER_S
+  // Read once: the cutoff, the label and the tick must agree on the count.
+  const anchorS = anchorMs == null ? 0 : elapsedS(anchorMs)
+  const shown = anchorMs != null && anchorS <= TICKER_HIDE_AFTER_S
   // While collapsing, keep counting from the last anchor it showed: a newly
   // handed-over older anchor would flash its time on the way out.
   const [lastAnchor, setLastAnchor] = useState<number | null>(shown ? anchorMs : null)
@@ -35,11 +42,11 @@ export function RestTicker({
   const [tinted, setTinted] = useState(false)
   const tintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  const seconds = shown ? anchorS : lastAnchor == null ? 0 : elapsedS(lastAnchor)
   useEffect(() => {
-    if (!shown) return
-    const id = setInterval(() => force((c) => c + 1), 250)
-    return () => clearInterval(id)
-  }, [shown])
+    if (!shown || lastAnchor == null) return
+    return watchElapsed(lastAnchor, seconds, () => force((c) => c + 1))
+  }, [shown, lastAnchor, seconds])
 
   useEffect(
     () => () => {
@@ -56,7 +63,7 @@ export function RestTicker({
   }
 
   if (lastAnchor == null) return null
-  const label = formatElapsed(elapsedS(lastAnchor))
+  const label = formatElapsed(seconds)
 
   return (
     // Only the collapse animates: a new anchor opens the line at rest, like

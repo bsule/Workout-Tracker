@@ -174,6 +174,36 @@ export function elapsedS(anchorMs: number, nowMs: number = Date.now()): number {
   return Math.max(0, Math.floor((nowMs - anchorMs) / 1000))
 }
 
+/**
+ * Calls `onChange` once each time elapsedS(anchorMs) moves off the value on
+ * screen (`shownS`). Each timeout aims just after the next whole second, read
+ * from Date.now(), so it cannot drift, and one held up by a busy thread fires
+ * as soon as it is free. No wait is longer than 1s, so a changed device clock
+ * shows within a second. Returns the stop function.
+ */
+export function watchElapsed(
+  anchorMs: number,
+  shownS: number,
+  onChange: () => void
+): () => void {
+  let timer: ReturnType<typeof setTimeout>
+  const aim = () => {
+    const age = Date.now() - anchorMs
+    const toNextSecond = age < 0 ? 1000 - age : 1000 - (age % 1000)
+    timer = setTimeout(() => {
+      // A timeout that fires a hair early reads the old second and re-aims.
+      const s = elapsedS(anchorMs)
+      const changed = s !== shownS
+      shownS = s
+      // Aim first: the redraw may stop this watch, and must clear the next one.
+      aim()
+      if (changed) onChange()
+    }, Math.min(toNextSecond + 1, 1000))
+  }
+  aim()
+  return () => clearTimeout(timer)
+}
+
 /** The "since last set" ticker's count: "45s", then "2m 5s". */
 export function formatElapsed(elapsed: number): string {
   if (elapsed < 60) return `${elapsed}s`
