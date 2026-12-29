@@ -507,15 +507,11 @@ export function setDayNote(date: string, text: string): void {
 export function recomputeAllPrs(): { recomputed: number } {
   let count = 0
   applyMutation((snap) => {
-    let next = snap
     const exerciseIds = new Set(
       snap.workout_exercises.map((we) => we.exercise_id)
     )
-    for (const id of exerciseIds) {
-      next = recomputePrsForExercise(next, id)
-    }
     count = exerciseIds.size
-    return next
+    return recomputePrsForExercises(snap, exerciseIds)
   })
   recordPending({ op: "recompute_prs" })
   return { recomputed: count }

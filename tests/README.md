@@ -29,6 +29,7 @@ live under `mobile/src`; they import those by relative path.
 | `prs.test.ts` | PR / historical-PR / position-PR computation, and live flags matching a from-scratch pass after edits, deletes and sets logged on a past day |
 | `predictPrFlags.test.ts` | the set logger's tap-time PR preview (`predictPrFlags` in `prs.ts`) matches the flags the store saves, over a random run of sets and over bursts of sets tapped before any is written (a fast double tap on Save), and a tie with an earlier set is never a record |
 | `prsParity.test.ts` | randomized parity check: the incremental PR scan vs. pairwise rules |
+| `importLookups.test.ts` | randomized parity with plain scans: where the FitNotes CSV and JSON importers put exercise rows and sets (Merge and Replace, planned sets, repeated exercises in a day), and the multi-exercise PR pass against pairwise rules (orphan rows, rows kept by identity and order) |
 | `deleteSets.test.ts` | batched multi-set delete: one notification, records promoted |
 | `fitnotesCsv.test.ts` | FitNotes CSV import (incl. synthetic sample in `fixtures/`, built-in exercise names, kind mismatch with a built-in, deleted exercises, spacing and Unicode forms) |
 | `export.test.ts` | CSV/JSON exporters (JSON includes `day_notes`) |
