@@ -138,10 +138,12 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
+          # No --configuration-cache: the Expo project runs node while it is configured,
+          # which that option forbids, so Gradle fails after building everything.
           ./gradlew ":app:assemble${{ inputs.variant }}" \
             -PreactNativeArchitectures="$LIFT_ANDROID_ABIS" \
             '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' \
-            --build-cache --configuration-cache --parallel --max-workers=2 --console=plain
+            --build-cache --parallel --max-workers=2 --console=plain
 
       - name: Package APK
         if: steps.app-cache.outputs.cache-hit != 'true'
