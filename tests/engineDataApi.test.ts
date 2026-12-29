@@ -37,3 +37,22 @@ it('repeated close waits for the same native teardown',async()=>{
   await Promise.resolve();expect(transport.close).toHaveBeenCalledOnce()
   resolve();await Promise.all([first,second])
 })
+
+it('restores only the copy the user agreed to, even when a save moves the slots meanwhile',async()=>{
+  const transport:EngineTransport={query:async()=>({generation:1,revision:3,data:null}),execute:async()=>{throw Error('unused')},close:async()=>{}}
+  const client=new EngineClient(transport,1,3)
+  let savedAt='2026-01-01T10:00:00Z'
+  const replaceSnapshot=vi.fn(async()=>({command_id:'r',generation:2,revision:4,result:null}))
+  const data={
+    // The save lands while the bytes are being read.
+    backupBytes:vi.fn(async()=>{savedAt='2026-01-01T10:05:00Z';return new Uint8Array([1])}),
+    restorePoints:vi.fn(async()=>({bak:{savedAt}})),
+    replaceSnapshot,
+  } as unknown as DataTransport
+  const api=new EngineDataApi(client,data,'test')
+  await expect(api.restore('bak',1,3,'2026-01-01T10:00:00Z')).rejects.toThrow('restore points just changed')
+  expect(replaceSnapshot).not.toHaveBeenCalled()
+  await api.restore('bak',1,3,'2026-01-01T10:05:00Z')
+  expect(replaceSnapshot).toHaveBeenCalledOnce()
+  await client.close()
+})

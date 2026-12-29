@@ -11,7 +11,7 @@ const native = vi.hoisted(() => ({
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => native.module }))
 
 const base64 = (...bytes: number[]) => Buffer.from(bytes).toString("base64")
-const file = (uri: string, kind: FileKind) => ({ uri, kind })
+const file = (uri: string, kind: FileKind, name = uri) => ({ uri, name, kind })
 
 describe("fileKind", () => {
   it("knows a database, its -wal file in both byte orders, and anything else", () => {
@@ -43,15 +43,48 @@ describe("pickedImport", () => {
   })
 
   it("refuses a -wal file alone and any other mix", () => {
-    expect(() => pickedImport([file("w", "wal")])).toThrow("together with its engine.sqlite-wal")
+    expect(() => pickedImport([file("w", "wal")])).toThrow("only works together with the database")
     for (const mix of [
       [file("a", "text"), file("b", "text")],
-      [file("a", "database"), file("b", "database")],
       [file("a", "database"), file("b", "text")],
       [file("a", "database"), file("w", "wal"), file("v", "wal")],
     ]) {
       expect(() => pickedImport(mix)).toThrow("Pick one file")
     }
+  })
+})
+
+describe("a pick with both of Lift's databases in the folder", () => {
+  const main = file("m", "database", "engine.sqlite")
+  const backups = file("b", "database", "engine.sqlite.backups")
+
+  it("asks for one at a time", () => {
+    expect(() => pickedImport([main, backups])).toThrow("one at a time")
+  })
+
+  it("refuses the other database's -wal file, but not a renamed copy", () => {
+    const mainWal = file("w", "wal", "engine.sqlite-wal")
+    const backupsWal = file("v", "wal", "engine.sqlite.backups-wal")
+    expect(pickedImport([main, mainWal])).toMatchObject({ uri: "m", walUri: "w" })
+    expect(pickedImport([backups, backupsWal])).toMatchObject({ uri: "b", walUri: "v" })
+    expect(() => pickedImport([main, backupsWal])).toThrow("Pick engine.sqlite-wal with engine.sqlite")
+    expect(() => pickedImport([backups, mainWal])).toThrow("belongs to another file")
+    expect(pickedImport([file("c", "database", "copy 2.sqlite"), mainWal])).toMatchObject({ walUri: "w" })
+  })
+})
+
+describe("listBackupsFile", () => {
+  it("fills in a missing time and passes null through", async () => {
+    const { listBackupsFile } = await import("../mobile/modules/lift-engine")
+    const module = native.module as Record<string, unknown>
+    module.listBackupsFile = async () => [{ slot: "bak", workoutCount: 1, setCount: 2 }]
+    expect(await listBackupsFile("file:///b", null)).toEqual([
+      { slot: "bak", savedAt: null, workoutCount: 1, setCount: 2 },
+    ])
+    module.listBackupsFile = async () => null
+    expect(await listBackupsFile("file:///b", null)).toBeNull()
+    delete module.listBackupsFile
+    await expect(listBackupsFile("file:///b", null)).rejects.toThrow("Update the app")
   })
 })
 
@@ -70,6 +103,14 @@ describe("readDatabaseFile", () => {
       lastWorkoutDate: null,
     })
     expect(native.module.readDatabaseFile).toHaveBeenCalledWith("file:///a", "file:///w", "now")
+  })
+
+  it("shows the engine's message without Expo's wrapping", async () => {
+    const { readDatabaseFile } = await import("../mobile/modules/lift-engine")
+    native.module.readDatabaseFile = async () => {
+      throw new Error("Calling the 'readDatabaseFile' function has failed\n→ Caused by: This file is not a Lift database.")
+    }
+    await expect(readDatabaseFile("file:///a", null)).rejects.toThrow(/^This file is not a Lift database\.$/)
   })
 
   it("asks for an update when the installed build cannot read databases", async () => {

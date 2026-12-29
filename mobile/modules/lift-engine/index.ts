@@ -27,7 +27,7 @@ export function engineErrorCode(e: unknown): string | null {
   return typeof code === 'string' && ENGINE_CODES.has(code) ? code : null
 }
 
-/** An `engine.sqlite` picked from Files: `snapshot` replaces, `json` adds. */
+/** Data from a picked file: `snapshot` replaces, `json` adds. */
 export interface DatabaseFile {
   snapshot: Uint8Array
   json: string
@@ -38,6 +38,13 @@ export interface DatabaseFile {
   customExerciseCount: number
   gymCount: number
 }
+/** One copy inside a picked `engine.sqlite.backups`. */
+export interface BackupCopy {
+  slot: string
+  savedAt: string | null
+  workoutCount: number
+  setCount: number
+}
 interface EngineInfo { protocolVersion: number; engineVersion: string }
 interface NativeModule {
   exportLegacyFitnotes(snapshotJson: string, skeleton: Uint8Array, now: string): Promise<Uint8Array>
@@ -45,6 +52,8 @@ interface NativeModule {
   info(): Promise<EngineInfo>
   describeSnapshot?(bytes: Uint8Array): Promise<PreviewCounts | null>
   readDatabaseFile?(path: string, walPath: string | null, now: string): Promise<DatabaseFile>
+  listBackupsFile?(path: string, walPath: string | null): Promise<BackupCopy[] | null>
+  readBackupsFile?(path: string, walPath: string | null, slot: string, now: string): Promise<DatabaseFile>
   parseAiPlan(session: string, raw: string): Promise<string>
   exportJson(session: string, username: string, now: string): Promise<string>
   prepareUpload(session: string, now: string): Promise<UploadSnapshot>
@@ -116,8 +125,34 @@ export async function describeSnapshot(bytes: Uint8Array): Promise<PreviewCounts
  * without writing to the picked files.
  */
 export async function readDatabaseFile(uri: string, walUri: string | null, now = new Date().toISOString()): Promise<DatabaseFile> {
-  if (!native?.readDatabaseFile) throw new Error('This version of the app cannot read database files. Update the app, then try again.')
-  const file = await native.readDatabaseFile(uri, walUri, now)
+  if (!native?.readDatabaseFile) throw new Error(NO_DATABASE_FILES)
+  const file = await forUser(native.readDatabaseFile(uri, walUri, now))
+  return { ...file, lastWorkoutDate: file.lastWorkoutDate ?? null }
+}
+/** These messages are written for the user. Expo puts "Calling the 'x' function
+ * has failed" and an arrow in front of them; this takes that off again. */
+async function forUser<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call
+  } catch (e) {
+    if (e instanceof Error) e.message = e.message.split('Caused by: ').pop()!
+    throw e
+  }
+}
+const NO_DATABASE_FILES = 'This version of the app cannot read database files. Update the app, then try again.'
+
+/** The copies in a picked `engine.sqlite.backups`, newest first. Null when it
+ * is some other database, which `readDatabaseFile` reads or explains. */
+export async function listBackupsFile(uri: string, walUri: string | null): Promise<BackupCopy[] | null> {
+  if (!native?.listBackupsFile) throw new Error(NO_DATABASE_FILES)
+  const copies = await forUser(native.listBackupsFile(uri, walUri))
+  return copies?.map((c) => ({ ...c, savedAt: c.savedAt ?? null })) ?? null
+}
+
+/** One copy from a picked `engine.sqlite.backups`. */
+export async function readBackupsFile(uri: string, walUri: string | null, slot: string, now = new Date().toISOString()): Promise<DatabaseFile> {
+  if (!native?.readBackupsFile) throw new Error(NO_DATABASE_FILES)
+  const file = await forUser(native.readBackupsFile(uri, walUri, slot, now))
   return { ...file, lastWorkoutDate: file.lastWorkoutDate ?? null }
 }
 

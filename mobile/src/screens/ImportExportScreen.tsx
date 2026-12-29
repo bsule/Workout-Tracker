@@ -20,8 +20,19 @@ import {
   type ImportMode,
   type ImportResult,
 } from "@lift/core/import"
-import { readDatabaseFile } from "../../modules/lift-engine"
-import { FILE_HEAD_BYTES, fileKind, pickedImport } from "../import/databaseFile"
+import {
+  listBackupsFile,
+  readBackupsFile,
+  readDatabaseFile,
+  type BackupCopy,
+  type DatabaseFile,
+} from "../../modules/lift-engine"
+import {
+  backupCopyLabel,
+  FILE_HEAD_BYTES,
+  fileKind,
+  pickedImport,
+} from "../import/databaseFile"
 import { restoreFromSnapshot } from "../store/restorePoints"
 import { useAuth } from "../auth/AuthProvider"
 import { useEngineDataApi } from "@lift/engine-client/react"
@@ -53,13 +64,23 @@ type PendingImport =
       text: string
       /** Replaces it, settings included. */
       snapshot: Uint8Array
-      withWal: boolean
+      /** The copy's time, for one out of a backups file. */
+      savedAt: string | null
+      /** Newer sets may be in a -wal file that was not picked. */
+      mayMissSets: boolean
       workoutCount: number
       setCount: number
       customExerciseCount: number
       gymCount: number
       lastWorkoutDate: string | null
     }
+
+/** A picked engine.sqlite.backups, until the user chooses one of its copies. */
+interface PickedBackups {
+  uri: string
+  walUri: string | null
+  copies: BackupCopy[]
+}
 
 const DETECTED: Record<PendingImport["kind"], string> = {
   snapshot: "Lift backup detected",
@@ -78,6 +99,7 @@ export function ImportExportScreen() {
     null | "json" | "fitnotesdb" | "pick" | "import"
   >(null)
   const [pending, setPending] = useState<PendingImport | null>(null)
+  const [backups, setBackups] = useState<PickedBackups | null>(null)
   const [mode, setMode] = useState<ImportMode>("merge")
   const [result, setResult] = useState<ImportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -143,6 +165,30 @@ export function ImportExportScreen() {
     }
   }
 
+  function previewDatabase(
+    { json, snapshot, ...summary }: DatabaseFile,
+    source: { savedAt: string | null; mayMissSets: boolean }
+  ) {
+    setPending({ kind: "database", text: json, snapshot, ...source, ...summary })
+    setMode("merge")
+  }
+
+  async function pickCopy(from: PickedBackups, copy: BackupCopy) {
+    setBusy("pick")
+    setError(null)
+    try {
+      previewDatabase(await readBackupsFile(from.uri, from.walUri, copy.slot), {
+        savedAt: copy.savedAt,
+        mayMissSets: false,
+      })
+      setBackups(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read file.")
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function pickAndPreview() {
     setBusy("pick")
     setError(null)
@@ -151,14 +197,18 @@ export function ImportExportScreen() {
       const res = await DocumentPicker.getDocumentAsync({
         type: ["application/json", "text/csv", "text/comma-separated-values", "*/*"],
         copyToCacheDirectory: true,
-        // engine.sqlite and its -wal file go together.
+        // A database and its -wal file go together.
         multiple: true,
       })
       if (res.canceled || !res.assets?.length) return
+      // What the last pick showed must not stay up beside a new one's error.
+      setPending(null)
+      setBackups(null)
       const picked = pickedImport(
         await Promise.all(
-          res.assets.map(async ({ uri }) => ({
+          res.assets.map(async ({ uri, name }) => ({
             uri,
+            name,
             kind: fileKind(
               await FileSystem.readAsStringAsync(uri, {
                 encoding: FileSystem.EncodingType.Base64,
@@ -170,18 +220,14 @@ export function ImportExportScreen() {
         )
       )
       if (picked.kind === "database") {
-        const { json, snapshot, ...summary } = await readDatabaseFile(
-          picked.uri,
-          picked.walUri
-        )
-        setPending({
-          kind: "database",
-          text: json,
-          snapshot,
-          withWal: picked.walUri != null,
-          ...summary,
-        })
-        setMode("merge")
+        const { uri, walUri } = picked
+        const copies = await listBackupsFile(uri, walUri)
+        if (copies) setBackups({ uri, walUri, copies })
+        else
+          previewDatabase(await readDatabaseFile(uri, walUri), {
+            savedAt: null,
+            mayMissSets: walUri == null,
+          })
         return
       }
       const text = await FileSystem.readAsStringAsync(picked.uri)
@@ -236,7 +282,7 @@ export function ImportExportScreen() {
       const ok = await confirmOnce(
         confirmGate,
         "Replace everything?",
-        `This removes every workout, exercise, and set currently in the app, then loads the file. ${settingsNote(pending)} Your current data is saved in Backup & Restore as "Before last restore".`,
+        `This removes every workout, exercise, and set currently in the app, then loads the file. ${settingsNote(pending)} You can undo this in Backup & Restore.`,
         "Replace"
       )
       if (!ok) return
@@ -315,8 +361,8 @@ export function ImportExportScreen() {
         <Text style={styles.section}>Import</Text>
         <Card>
           <Text style={styles.help}>
-            Pick a Lift JSON backup, a Lift database (engine.sqlite) or a
-            FitNotes CSV. The format is detected automatically.
+            Pick a Lift JSON backup, a FitNotes CSV, engine.sqlite or
+            engine.sqlite.backups. The format is detected automatically.
           </Text>
           <Button
             label={busy === "pick" ? "Reading…" : "Choose file"}
@@ -324,6 +370,29 @@ export function ImportExportScreen() {
             disabled={importDisabled}
           />
         </Card>
+
+        {backups && (
+          <Card>
+            <Text style={styles.rowTitle}>Choose a backup</Text>
+            <View style={{ gap: theme.spacing[2] }}>
+              {backups.copies.map((copy) => (
+                <ModeRow
+                  key={copy.slot}
+                  title={copy.savedAt ? formatTimestamp(copy.savedAt) : "Unknown date"}
+                  description={`${copy.workoutCount.toLocaleString()} workouts · ${copy.setCount.toLocaleString()} sets · ${backupCopyLabel(copy.slot)}`}
+                  onSelect={() => void pickCopy(backups, copy)}
+                  disabled={busy != null}
+                />
+              ))}
+            </View>
+            <Button
+              label="Cancel"
+              variant="secondary"
+              onPress={() => setBackups(null)}
+              disabled={busy != null}
+            />
+          </Card>
+        )}
 
         {pending && (
           <Card>
@@ -339,6 +408,9 @@ export function ImportExportScreen() {
                 {pending.kind === "database" && pending.lastWorkoutDate
                   ? ` · last workout ${recordDate(pending.lastWorkoutDate)}`
                   : ""}
+                {pending.kind === "database" && pending.savedAt
+                  ? ` · saved ${formatTimestamp(pending.savedAt)}`
+                  : ""}
                 {pending.kind === "snapshot" && pending.exportedAt
                   ? ` · exported ${formatTimestamp(pending.exportedAt)}`
                   : ""}
@@ -349,7 +421,7 @@ export function ImportExportScreen() {
               </Text>
             )}
 
-            {pending.kind === "database" && !pending.withWal && (
+            {pending.kind === "database" && pending.mayMissSets && (
               <Text style={styles.help}>
                 Last workout missing? Cancel and pick engine.sqlite-wal too.
               </Text>
@@ -453,7 +525,8 @@ function ModeRow({
 }: {
   title: string
   description: string
-  checked: boolean
+  /** Leave out for a row that acts at once and has no radio button. */
+  checked?: boolean
   onSelect: () => void
   disabled: boolean
   destructive?: boolean
@@ -473,19 +546,21 @@ function ModeRow({
         disabled && { opacity: 0.6 },
       ]}
     >
-      <View
-        style={[
-          styles.radio,
-          checked && {
-            backgroundColor: destructive
-              ? theme.colors.destructive
-              : theme.colors.foreground,
-            borderColor: destructive
-              ? theme.colors.destructive
-              : theme.colors.foreground,
-          },
-        ]}
-      />
+      {checked != null && (
+        <View
+          style={[
+            styles.radio,
+            checked && {
+              backgroundColor: destructive
+                ? theme.colors.destructive
+                : theme.colors.foreground,
+              borderColor: destructive
+                ? theme.colors.destructive
+                : theme.colors.foreground,
+            },
+          ]}
+        />
+      )}
       <View style={{ flex: 1 }}>
         <Text style={styles.modeTitle}>{title}</Text>
         <Text style={styles.help}>{description}</Text>

@@ -374,6 +374,17 @@ fn carry_restore_points(backups: &rusqlite::Connection, dir: &Path) -> Result<()
     Ok(())
 }
 
+/// The data in one restore point, checked as a restore would need it.
+pub fn readable(bytes: &[u8]) -> Result<Snapshot> {
+    let (mut snapshot, migrated) = lift_codec::decode_snapshot(bytes, MAX_EXPANDED)?;
+    if migrated {
+        lift_domain::prs::recompute(&mut snapshot, None);
+    }
+    lift_domain::model::repair(&mut snapshot);
+    lift_domain::model::validate(&snapshot)?;
+    Ok(snapshot)
+}
+
 /// Replaces a damaged database with the newest readable restore point.
 /// The damaged files are kept as `<db>.corrupt`. With no readable restore
 /// point nothing changes and the error says so.
@@ -386,7 +397,7 @@ pub fn recover_from_backups(target: &Path, device: &str, now: &str) -> Result<()
         ));
     }
     let backups = open_backups(&backups_file).map_err(|e| Fail::corrupt(e.message))?;
-    for slot in ["current", "bak", "bak2", "undo"] {
+    for slot in ["current", "bak", "next", "bak2", "undo"] {
         let bytes: Option<Vec<u8>> = backups
             .query_row("SELECT bytes FROM backups WHERE slot=?", [slot], |r| {
                 r.get(0)
@@ -394,18 +405,11 @@ pub fn recover_from_backups(target: &Path, device: &str, now: &str) -> Result<()
             .optional()
             .unwrap_or(None);
         let Some(bytes) = bytes else { continue };
-        let (mut snapshot, migrated) = match lift_codec::decode_snapshot(&bytes, MAX_EXPANDED) {
+        let snapshot = match readable(&bytes) {
             Ok(v) => v,
-            Err(e @ lift_codec::CodecError::TooNew(_)) => return Err(e.into()),
+            Err(f) if f.kind == Kind::TooNew => return Err(f),
             Err(_) => continue,
         };
-        if migrated {
-            lift_domain::prs::recompute(&mut snapshot, None);
-        }
-        lift_domain::model::repair(&mut snapshot);
-        if lift_domain::model::validate(&snapshot).is_err() {
-            continue;
-        }
         drop(backups);
         // Built in full before the damaged file moves: a kill or a full disk
         // while building must not leave the account with no database, which

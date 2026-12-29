@@ -21,6 +21,7 @@ import {
   addRestorePointListener,
   listRestorePoints,
   restoreFromSlot,
+  saveRestorePointNow,
   type RestorableSlot,
   type RestoreMeta,
   type SlotInfo,
@@ -360,7 +361,7 @@ const RESTORE_SLOTS: { slot: RestorableSlot; title: string; help: string }[] = [
   {
     slot: "bak2",
     title: "Daily restore point",
-    help: "Held for at least a day, then moves forward on the next save.",
+    help: "An older copy, at least a day old once you have used Lift for a day.",
   },
   {
     slot: "undo",
@@ -387,7 +388,15 @@ function RestorePointsCard({ onError }: { onError: (msg: string | null) => void 
   // Saves happen while the user is elsewhere; refresh on every visit. A save
   // also moves the copies while this screen is open (30 seconds after an
   // edit, and when the app goes to the background), so refresh on those too.
-  useFocusEffect(reload)
+  // Edits still waiting for their save are saved first, so the list is settled
+  // and "Last save" is the data from before them.
+  useFocusEffect(
+    useCallback(() => {
+      void saveRestorePointNow()
+        .catch(() => {})
+        .then(reload)
+    }, [reload])
+  )
   useEffect(() => {
     const offFlush = addRestorePointListener(reload)
     const sub = AppState.addEventListener("change", (s) => {
@@ -413,19 +422,19 @@ function RestorePointsCard({ onError }: { onError: (msg: string | null) => void 
         {
           text: "Restore",
           style: "destructive",
-          onPress: () => void runRestore(slot),
+          onPress: () => void runRestore(slot, point.savedAt),
         },
       ],
       { cancelable: true }
     )
   }
 
-  async function runRestore(slot: RestorableSlot) {
+  async function runRestore(slot: RestorableSlot, savedAt: string) {
     setBusy(slot)
     setInfo(null)
     onError(null)
     try {
-      await restoreFromSlot(slot)
+      await restoreFromSlot(slot, savedAt)
       setInfo("Restored.")
     } catch (e) {
       onError(e instanceof Error ? e.message : "Restore failed.")

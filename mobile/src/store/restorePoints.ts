@@ -1,7 +1,8 @@
 /**
  * Local restore points, kept by the engine next to the account's data:
- * `current` (the last save), `bak` (the save before it), `bak2` (moved
- * forward only once it is a day old) and `undo` (the data the last restore or
+ * `current` (the last save), `bak` (the save before it), `bak2` (the daily
+ * copy, replaced only by one that is itself a day old; `next` holds that one
+ * until then) and `undo` (the data the last restore or
  * cloud pull replaced; a second restore with no edits in between keeps it).
  *
  * A save is a restore point capture. Like the old 30 second snapshot flush,
@@ -61,7 +62,13 @@ export async function saveRestorePointNow(): Promise<void> {
   pendingFor = null
   // Edits of an account that has since closed belong to its own last save.
   if (!session?.data || mobileSessions.session !== session) return
-  await session.data.saveRestorePoint()
+  try {
+    await session.data.saveRestorePoint()
+  } catch (e) {
+    // Still unsaved: the next edit, or leaving the app, tries again.
+    if (mobileSessions.session === session) pendingFor ??= session
+    throw e
+  }
   for (const listener of listeners) listener()
 }
 
@@ -90,12 +97,13 @@ export async function listRestorePoints(): Promise<RestoreMeta> {
 }
 
 /**
- * Replaces the local data with one restore point. The engine keeps the data
- * it replaces in the undo slot, and refuses the restore if the account
- * changed or more edits landed after this version was read.
+ * Replaces the local data with one restore point, the one saved at `savedAt`.
+ * The engine keeps the data it replaces in the undo slot, and refuses the
+ * restore if the account changed or more edits landed after this version was
+ * read.
  */
-export async function restoreFromSlot(slot: RestorableSlot): Promise<void> {
-  await replaceData((data, generation, revision) => data.restore(slot, generation, revision))
+export async function restoreFromSlot(slot: RestorableSlot, savedAt: string): Promise<void> {
+  await replaceData((data, generation, revision) => data.restore(slot, generation, revision, savedAt))
 }
 
 /** Replaces the local data with a snapshot from a file, on the same terms. */

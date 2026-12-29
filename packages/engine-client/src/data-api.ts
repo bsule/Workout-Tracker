@@ -39,11 +39,18 @@ export class EngineDataApi implements SyncEngine {
   }
   /** The committed version once every accepted write has landed. */
   currentVersion(){return this.client.effect(version=>Promise.resolve(version))}
-  async restore(slot:string,generation:number,revision:number){
+  /** `savedAt` is the copy the user agreed to. A save moves the copies along,
+   * so the slot may hold another one by now. */
+  async restore(slot:string,generation:number,revision:number,savedAt?:string){
     return this.client.commit(async version=>{
       if(version.generation!==generation||version.revision!==revision)throw new Error('Local data changed; review the restore point again.')
       const bytes=await this.data.backupBytes(slot)
       if(!bytes)throw new Error('Restore point no longer exists.')
+      if(savedAt!==undefined){
+        // Read after the bytes: a save landing in between is then refused too.
+        const point=(await this.data.restorePoints())[slot] as {savedAt?:unknown}|undefined
+        if(point?.savedAt!==savedAt)throw new Error('The restore points just changed. Check the list and try again.')
+      }
       return this.data.replaceSnapshot(bytes,generation,revision,null,this.clock().toISOString())
     })
   }

@@ -28,7 +28,7 @@ export function LocalRestorePoints({ disabled = false, onBusyChange }: { disable
     return subscribeRestorePoints(() => { void refresh() })
   }, [refresh])
 
-  async function restore(slot: RestoreSlot) {
+  async function restore(slot: RestoreSlot, savedAt: string) {
     if (disabled || busy) return
     setBusy(slot)
     onBusyChange?.(true)
@@ -36,7 +36,7 @@ export function LocalRestorePoints({ disabled = false, onBusyChange }: { disable
       if (!await confirm({ title: `Restore ${labels[slot].toLowerCase()}?`, message: "This replaces the workouts on this browser. An undo copy is kept in local restore points.", confirmLabel: "Restore" })) return
       setError(null)
       setStatus(null)
-      await restoreFromSlot(slot)
+      await restoreFromSlot(slot, savedAt)
       setStatus("Restored local copy.")
       await refresh()
     } catch (e) { setError(e instanceof Error ? e.message : "Restore failed.") }
@@ -58,7 +58,7 @@ export function LocalRestorePoints({ disabled = false, onBusyChange }: { disable
                 <p className="text-xs text-muted-foreground">{formatTimestamp(point.savedAt)}</p>
                 <p className="text-xs text-muted-foreground">{point.workouts.toLocaleString()} workouts · {point.sets.toLocaleString()} sets</p>
               </div>
-              <Button variant="outline" disabled={disabled || busy !== null} onClick={() => void restore(slot)}>{busy === slot ? "Restoring…" : "Restore"}</Button>
+              <Button variant="outline" disabled={disabled || busy !== null} onClick={() => void restore(slot, point.savedAt)}>{busy === slot ? "Restoring…" : "Restore"}</Button>
             </div>
           )
         })}

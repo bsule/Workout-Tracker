@@ -117,6 +117,10 @@ pub struct ReplaceStart {
     pub remote_etag: Option<String>,
     /// Data to keep in the undo slot; None keeps the current undo copy.
     pub undo: Option<Capture>,
+    /// The incoming bytes are the undo copy itself.
+    is_undo: bool,
+    /// The data being replaced is an unedited copy, not the user's own.
+    live_is_copy: bool,
 }
 pub struct ReplaceReady {
     start: ReplaceStart,
@@ -508,10 +512,14 @@ impl Store {
         if remote_etag.as_deref().is_some_and(str::is_empty) {
             return Err("Missing remote ETag".into());
         }
-        // A second local restore with no edits in between keeps the undo
-        // copy from before the first one.
-        let keep_undo = remote_etag.is_none()
-            && self.sync_state["last_restore_revision"].as_u64() == Some(self.engine.revision);
+        // The undo slot must never swap the user's own data for a copy. So a
+        // second local restore with no edits in between keeps the slot: the
+        // data it replaces came from a copy. An undo swaps the live data and
+        // the slot, and which of the two is a copy swaps with them.
+        let at = |key: &str| self.sync_state[key].as_u64() == Some(self.engine.revision);
+        let is_undo = remote_etag.is_none() && self.backup_bytes("undo")?.as_deref() == Some(bytes);
+        let live_is_copy = at("last_restore_revision") && !at("own_data_revision");
+        let keep_undo = remote_etag.is_none() && !is_undo && live_is_copy && !self.undo_is_copy();
         Ok(Err(ReplaceStart {
             id,
             payload,
@@ -519,7 +527,12 @@ impl Store {
             revision: expected_revision,
             remote_etag,
             undo: (!keep_undo).then(|| self.capture()),
+            is_undo,
+            live_is_copy,
         }))
+    }
+    fn undo_is_copy(&self) -> bool {
+        self.sync_state["undo_is_copy"] == true
     }
     pub fn finish_replace(&mut self, ready: ReplaceReady, now: &str) -> Result<Receipt> {
         let ReplaceReady {
@@ -541,6 +554,16 @@ impl Store {
         } else {
             json!(pending.receipt.revision)
         };
+        // An undo brought the user's own data back, unless the slot held a copy.
+        let own_data = start.is_undo && !self.undo_is_copy();
+        sync["own_data_revision"] = if own_data {
+            json!(pending.receipt.revision)
+        } else {
+            Value::Null
+        };
+        if undo.is_some() {
+            sync["undo_is_copy"] = json!(start.live_is_copy);
+        }
         if let Some(etag) = start.remote_etag {
             sync["etag"] = json!(etag);
             sync["dirty"] = json!(false);
@@ -549,10 +572,21 @@ impl Store {
         } else {
             sync["dirty"] = json!(true);
         }
-        if let Some((bytes, metadata)) = undo {
-            write_backup(&self.backups, "undo", &bytes, &metadata.to_string())?;
+        let save_undo = |backups: &Connection| match &undo {
+            Some((bytes, metadata)) => write_backup(backups, "undo", bytes, &metadata.to_string()),
+            None => Ok(()),
+        };
+        if !own_data {
+            save_undo(&self.backups)?;
+            return self.commit_with(pending, sync);
         }
-        self.commit_with(pending, sync)
+        // The slot may hold the only copy of the data coming back, so it is
+        // overwritten once that data is in place, not before.
+        let receipt = self.commit_with(pending, sync)?;
+        if let Err(e) = save_undo(&self.backups) {
+            eprintln!("undo copy not saved: {e}");
+        }
+        Ok(receipt)
     }
     #[cfg(test)]
     pub fn replace_snapshot(
@@ -577,11 +611,15 @@ impl Store {
         let bytes = capture.encode(now)?;
         self.write_restore_point(&bytes, capture.metadata(now), now)
     }
-    /// Rotates the restore points: current moves to the previous slot, and
-    /// the previous one to the daily slot once that is a day old. Right after
-    /// a restore the daily slot is held, so the restore's own copy cannot
-    /// push a fresh file into it.
+    /// Rotates the restore points: current moves to the previous slot, and the
+    /// newest older copy that is a day old moves to the daily slot. A mistake can
+    /// reach `current` and `bak` within a minute, so the daily slot never takes
+    /// a fresh copy: `next` holds one aside until it is a day old. The daily
+    /// copy is then one to two days old for someone who saves all the time.
+    /// The save right after a restore holds both, so the restored data itself
+    /// does not push the copy the user went back to out of its slot.
     pub fn write_restore_point(&mut self, bytes: &[u8], meta: Value, now: &str) -> Result<()> {
+        const DAY: i64 = 86_400_000;
         let time = lift_domain::prs::timestamp_checked(now).ok_or("Invalid restore point time")?;
         let hold_daily =
             self.sync_state["last_restore_revision"].as_u64() == Some(self.engine.revision);
@@ -599,19 +637,41 @@ impl Store {
         };
         let current = read("current")?;
         let previous = read("bak")?;
-        let daily = read("bak2")?;
-        let daily_old = daily
-            .as_ref()
-            .and_then(|(_, s)| serde_json::from_str::<Value>(s).ok())
-            .and_then(|v| {
-                v["savedAt"]
-                    .as_str()
-                    .and_then(lift_domain::prs::timestamp_checked)
-            })
-            .is_none_or(|t| time.saturating_sub(t) >= 86_400_000);
-        if !hold_daily && current.is_some() && daily_old {
-            if let Some((bytes, meta)) = &previous {
+        if !hold_daily {
+            let next = read("next")?;
+            let daily = read("bak2")?;
+            // An unreadable time counts as very old.
+            let saved = |copy: &(Vec<u8>, String)| {
+                serde_json::from_str::<Value>(&copy.1)
+                    .ok()
+                    .and_then(|v| {
+                        v["savedAt"]
+                            .as_str()
+                            .and_then(lift_domain::prs::timestamp_checked)
+                    })
+                    .unwrap_or(i64::MIN)
+            };
+            let day_old = |copy: &&(Vec<u8>, String)| time.saturating_sub(saved(copy)) >= DAY;
+            // Newest first. `current` moves to `bak` now, so its turn comes on
+            // a later save. With no daily copy yet, any older one will do.
+            let ripe = [&previous, &next]
+                .into_iter()
+                .flatten()
+                .find(day_old)
+                .or(previous.as_ref().filter(|_| daily.is_none()));
+            // A copy from the future was saved while the clock was wrong.
+            let moves = |copy: &(Vec<u8>, String)| {
+                daily
+                    .as_ref()
+                    .is_none_or(|d| saved(d) > time || saved(copy) > saved(d))
+            };
+            if let Some((bytes, meta)) = ripe.filter(|c| moves(c)) {
                 write_backup(&tx, "bak2", bytes, meta)?;
+            }
+            if let Some((bytes, meta)) = &current {
+                if next.as_ref().is_none_or(|n| day_old(&n) || saved(n) > time) {
+                    write_backup(&tx, "next", bytes, meta)?;
+                }
             }
         }
         if let Some((bytes, meta)) = &current {
@@ -619,12 +679,13 @@ impl Store {
         }
         write_backup(&tx, "current", bytes, &meta.to_string())?;
         tx.commit()?;
-        // Moves committed edits from the -wal file into the main one, so an
-        // `engine.sqlite` copied out of the Files app is complete on its own.
-        // The edits are already safe in the -wal file, so a failure is not one.
-        let _ = self
-            .db
-            .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
+        // Moves committed edits from the -wal files into the main ones, so an
+        // `engine.sqlite` or `engine.sqlite.backups` copied out of the Files
+        // app is complete on its own. The edits are already safe in the -wal
+        // files, so a failure is not one.
+        for db in [&self.db, &self.backups] {
+            let _ = db.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
+        }
         Ok(())
     }
     pub fn restore_points(&self) -> Result<Value> {

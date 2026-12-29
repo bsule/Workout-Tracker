@@ -30,6 +30,10 @@ private func localPath(_ path: String) -> String {
   return path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path
 }
 
+private func dictionary(_ value: DatabaseFile) -> [String: Any] {
+  return ["snapshot": value.snapshot, "json": value.json, "lastWorkoutDate": value.lastWorkoutDate as Any, "workoutCount": value.workoutCount, "setCount": value.setCount, "customExerciseCount": value.customExerciseCount, "gymCount": value.gymCount]
+}
+
 public class LiftEngineModule: Module {
   /// Commands, queries and session changes run in order here.
   private let engineQueue = DispatchQueue(label: "lift.engine", qos: .userInitiated)
@@ -92,8 +96,16 @@ public class LiftEngineModule: Module {
     }.runOnQueue(captureQueue)
 
     AsyncFunction("readDatabaseFile") { (path: String, walPath: String?, now: String) throws -> [String: Any] in
-      let value = try coded { try readDatabaseFile(path: localPath(path), walPath: walPath.map(localPath), now: now) }
-      return ["snapshot": value.snapshot, "json": value.json, "lastWorkoutDate": value.lastWorkoutDate as Any, "workoutCount": value.workoutCount, "setCount": value.setCount, "customExerciseCount": value.customExerciseCount, "gymCount": value.gymCount]
+      return dictionary(try coded { try readDatabaseFile(path: localPath(path), walPath: walPath.map(localPath), now: now) })
+    }.runOnQueue(captureQueue)
+
+    AsyncFunction("listBackupsFile") { (path: String, walPath: String?) throws -> [[String: Any]]? in
+      let copies = try coded { try listBackupsFile(path: localPath(path), walPath: walPath.map(localPath)) }
+      return copies?.map { ["slot": $0.slot, "savedAt": $0.savedAt as Any, "workoutCount": $0.workoutCount, "setCount": $0.setCount] }
+    }.runOnQueue(captureQueue)
+
+    AsyncFunction("readBackupsFile") { (path: String, walPath: String?, slot: String, now: String) throws -> [String: Any] in
+      return dictionary(try coded { try readBackupsFile(path: localPath(path), walPath: walPath.map(localPath), slot: slot, now: now) })
     }.runOnQueue(captureQueue)
 
     AsyncFunction("open") { (id: String, path: String, deviceId: String, now: String, legacyJson: String) throws -> String in

@@ -74,6 +74,16 @@ describe("restore point captures", () => {
     expect(engine.session!.data.saveRestorePoint).toHaveBeenCalledOnce()
   })
 
+  it("tries a failed save again when the app next leaves the foreground", async () => {
+    engine.session!.data.saveRestorePoint.mockRejectedValueOnce(new Error("disk full"))
+    engine.commit!()
+    await expect(rp.saveRestorePointNow()).rejects.toThrow("disk full")
+    await rp.saveRestorePointNow()
+    expect(engine.session!.data.saveRestorePoint).toHaveBeenCalledTimes(2)
+    await rp.saveRestorePointNow()
+    expect(engine.session!.data.saveRestorePoint).toHaveBeenCalledTimes(2)
+  })
+
   it("never saves an edit of one account into the next", async () => {
     const first = engine.session!
     engine.commit!()
@@ -95,8 +105,8 @@ describe("restore points", () => {
 
   it("restores against the committed version and drops a waiting capture", async () => {
     engine.commit!()
-    await rp.restoreFromSlot("bak2")
-    expect(engine.session!.data.restore).toHaveBeenCalledWith("bak2", 1, 9)
+    await rp.restoreFromSlot("bak2", "2026-09-20T07:00:00Z")
+    expect(engine.session!.data.restore).toHaveBeenCalledWith("bak2", 1, 9, "2026-09-20T07:00:00Z")
     await vi.advanceTimersByTimeAsync(30_000)
     expect(engine.session!.data.saveRestorePoint).not.toHaveBeenCalled()
   })
@@ -114,7 +124,7 @@ describe("restore points", () => {
     const first = engine.session!
     let release!: (v: { generation: number; revision: number }) => void
     first.data.currentVersion.mockImplementation(() => new Promise((r) => (release = r)))
-    const restoring = rp.restoreFromSlot("bak")
+    const restoring = rp.restoreFromSlot("bak", "2026-09-21T07:00:00Z")
     engine.session = fakeSession()
     release({ generation: 1, revision: 9 })
     await expect(restoring).rejects.toThrow("account changed")

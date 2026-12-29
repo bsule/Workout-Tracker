@@ -66,7 +66,7 @@ fn edits_still_in_the_wal_need_the_wal_file() {
         store.engine.snapshot()
     );
     let alone = read(&db, None, NOW).unwrap_err();
-    assert!(alone.message.contains("engine.sqlite-wal"), "{alone}");
+    assert!(alone.message.contains("-wal file"), "{alone}");
 }
 
 #[test]
@@ -109,11 +109,6 @@ fn refuses_files_that_are_not_a_readable_lift_database() {
     let mut store = open(&path);
     log(&mut store, 1);
     drop(store);
-    let backups = backups_path(path.to_str().unwrap());
-    assert!(fails(Path::new(&backups))
-        .message
-        .contains("restore points"));
-
     let version = |n: i64| {
         Connection::open(&path)
             .unwrap()
@@ -141,6 +136,82 @@ fn refuses_files_that_are_not_a_readable_lift_database() {
         .execute_batch(&format!("CREATE TABLE records(x);CREATE TABLE meta(id);CREATE TABLE receipts(x);PRAGMA user_version={DB_VERSION};"))
         .unwrap();
     assert_eq!(fails(&dir.path().join("cleared")).message, DAMAGED);
+}
+
+#[test]
+fn lists_and_reads_the_copies_in_a_backups_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("engine.sqlite");
+    let mut store = open(&path);
+    for day in 1..=3 {
+        log(&mut store, day);
+        store
+            .save_restore_point(&format!("2026-01-0{day}T20:00:00Z"))
+            .unwrap();
+    }
+    let before = store.capture().encode(NOW).unwrap();
+    store.replace_snapshot(&before, 1, 3, None, NOW).unwrap();
+
+    // Copied while the app is open, without its -wal file.
+    let file = PathBuf::from(backups_path(path.to_str().unwrap()));
+    let copies = tempfile::tempdir().unwrap();
+    let (alone, log_file) = picked(&file, copies.path());
+    let list = |wal: Option<&Path>| -> Vec<(String, u32)> {
+        let wal = wal.map(|w| w.to_str().unwrap().to_string());
+        crate::list_backups_file(alone.to_str().unwrap().into(), wal)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.slot, c.workout_count))
+            .collect()
+    };
+    let slots = |v: &[(&str, u32)]| -> Vec<(String, u32)> {
+        v.iter().map(|(s, n)| (s.to_string(), *n)).collect()
+    };
+    // `next` holds the same save as `bak`, so it is not listed twice.
+    assert_eq!(
+        list(None),
+        slots(&[("current", 3), ("bak", 2), ("bak2", 1)])
+    );
+    // The undo copy was written after the last save.
+    assert_eq!(
+        list(Some(&log_file)),
+        slots(&[("undo", 3), ("current", 3), ("bak", 2), ("bak2", 1)])
+    );
+
+    let read_slot = |slot: &str| {
+        crate::read_backups_file(
+            alone.to_str().unwrap().into(),
+            None,
+            slot.into(),
+            NOW.into(),
+        )
+    };
+    let daily = read_slot("bak2").unwrap();
+    assert_eq!(daily.last_workout_date.as_deref(), Some("2026-01-01"));
+    assert!(read_slot("undo").is_err());
+
+    // One damaged copy does not hide the others.
+    Connection::open(&alone)
+        .unwrap()
+        .execute_batch("UPDATE backups SET bytes=x'00' WHERE slot='current';")
+        .unwrap();
+    assert_eq!(list(None)[0].0, "bak");
+
+    // An engine database is not a backups file, and the other way around.
+    drop(store);
+    assert!(backups(&path, None).unwrap().is_none());
+    assert_eq!(read(&alone, None, NOW).unwrap_err().message, NOT_LIFT);
+}
+
+#[test]
+fn a_backups_file_without_copies_says_what_to_do() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("engine.sqlite");
+    drop(open(&path));
+    let file = PathBuf::from(backups_path(path.to_str().unwrap()));
+    let empty = backups(&file, None).err().unwrap();
+    assert!(empty.message.contains("-wal file"), "{empty}");
 }
 
 #[test]

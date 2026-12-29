@@ -23,15 +23,26 @@ export async function saveRecoveryCopy() {
 
 export async function listRestorePoints() { return active().list() }
 
-export async function restoreFromSlot(slot: RestoreSlot) {
+/** Restores the copy in `slot`. `savedAt` is the one the user agreed to: a save
+ * moves the copies along, so the slot may hold another one by now. */
+export async function restoreFromSlot(slot: RestoreSlot, savedAt?: string) {
   const storage = active()
-  const bytes = await storage.readSlot(slot)
-  if (!bytes) throw new Error("That restore point no longer exists.")
-  const { migrated } = await parse(bytes)
+  const point = await storage.readPoint(slot)
+  if (!point) throw new Error("That restore point no longer exists.")
+  if (savedAt !== undefined && point.stats.savedAt !== savedAt) {
+    throw new Error("The restore points just changed. Check the list and try again.")
+  }
+  const { migrated } = await parse(point.bytes)
   if (active() !== storage) throw new Error("The account changed. Please try again.")
-  // Keep the original undo across repeated restores, including Undo itself.
-  await storage.restoring(() => replaceSnapshotFromBytes(bytes), getState().snapshot === lastRestored)
+  // The undo slot must never swap the user's own data for a copy. So a restore
+  // right after another one keeps the slot: the data it replaces came from a
+  // copy. An undo swaps the live data and the slot, and which of the two is a
+  // copy swaps with them. Same rule as mobile (crates/lift-native/src/storage.rs).
+  const liveIsCopy = getState().snapshot === lastRestored
+  const ownData = slot === "undo" && !storage.undoIsCopy
+  const undoMode = ownData ? "swap" : slot !== "undo" && liveIsCopy && !storage.undoIsCopy ? "keep" : "save"
+  await storage.restoring(() => replaceSnapshotFromBytes(point.bytes), undoMode, liveIsCopy)
   if (active() !== storage) throw new Error("The account changed. Please try again.")
   if (migrated) recomputeAllPrs()
-  lastRestored = getState().snapshot
+  lastRestored = ownData ? null : getState().snapshot
 }

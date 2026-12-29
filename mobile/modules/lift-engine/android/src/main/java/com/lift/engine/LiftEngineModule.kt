@@ -3,11 +3,14 @@ package com.lift.engine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import com.lift.engine.generated.EngineException
+import com.lift.engine.generated.DatabaseFile
 import com.lift.engine.generated.NativeEngine
 import com.lift.engine.generated.describeSnapshot
 import com.lift.engine.generated.engineInfo
 import com.lift.engine.generated.exportLegacyFitnotes
 import com.lift.engine.generated.exportLegacyJson
+import com.lift.engine.generated.listBackupsFile
+import com.lift.engine.generated.readBackupsFile
 import com.lift.engine.generated.readDatabaseFile
 import expo.modules.kotlin.exception.CodedException
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +40,9 @@ private inline fun <T> coded(body: () -> T): T =
 
 /** JavaScript passes `file://` URIs; Rust wants plain paths. */
 private fun localPath(path: String): String = if (path.startsWith("file://")) URI(path).path else path
+
+private fun toMap(value: DatabaseFile): Map<String, Any?> =
+  mapOf("snapshot" to value.snapshot, "json" to value.json, "lastWorkoutDate" to value.lastWorkoutDate, "workoutCount" to value.workoutCount.toDouble(), "setCount" to value.setCount.toDouble(), "customExerciseCount" to value.customExerciseCount.toDouble(), "gymCount" to value.gymCount.toDouble())
 
 class LiftEngineModule : Module() {
   /** Commands, queries and session changes run in order here. */
@@ -89,8 +95,15 @@ class LiftEngineModule : Module() {
     }.runOnQueue(captureScope)
 
     AsyncFunction("readDatabaseFile") { path: String, walPath: String?, now: String ->
-      val value = coded { readDatabaseFile(localPath(path), walPath?.let(::localPath), now) }
-      mapOf("snapshot" to value.snapshot, "json" to value.json, "lastWorkoutDate" to value.lastWorkoutDate, "workoutCount" to value.workoutCount.toDouble(), "setCount" to value.setCount.toDouble(), "customExerciseCount" to value.customExerciseCount.toDouble(), "gymCount" to value.gymCount.toDouble())
+      toMap(coded { readDatabaseFile(localPath(path), walPath?.let(::localPath), now) })
+    }.runOnQueue(captureScope)
+    AsyncFunction("listBackupsFile") { path: String, walPath: String? ->
+      coded { listBackupsFile(localPath(path), walPath?.let(::localPath)) }?.map {
+        mapOf("slot" to it.slot, "savedAt" to it.savedAt, "workoutCount" to it.workoutCount.toDouble(), "setCount" to it.setCount.toDouble())
+      }
+    }.runOnQueue(captureScope)
+    AsyncFunction("readBackupsFile") { path: String, walPath: String?, slot: String, now: String ->
+      toMap(coded { readBackupsFile(localPath(path), walPath?.let(::localPath), slot, now) })
     }.runOnQueue(captureScope)
 
     AsyncFunction("open") { id: String, path: String, deviceId: String, now: String, legacyJson: String ->

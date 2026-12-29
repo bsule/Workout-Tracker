@@ -82,7 +82,7 @@ pub fn describe_snapshot(bytes: Vec<u8>) -> Result<Option<SnapshotSummary>, Engi
     }
 }
 
-/// An `engine.sqlite` picked from Files, in the two forms the import screen
+/// Data from a file picked in Files, in the two forms the import screen
 /// needs: a snapshot to replace the data with, and Lift JSON to add from.
 #[derive(uniffi::Record)]
 pub struct DatabaseFile {
@@ -96,7 +96,7 @@ pub struct DatabaseFile {
     pub gym_count: u32,
 }
 
-/// Reads a picked database without opening it as an account store. The
+/// Reads a picked `engine.sqlite` without opening it as an account store. The
 /// picked files are never written to.
 #[uniffi::export]
 pub fn read_database_file(
@@ -104,11 +104,64 @@ pub fn read_database_file(
     wal_path: Option<String>,
     now: String,
 ) -> Result<DatabaseFile, EngineError> {
-    let s = database_file::read(
-        path.as_ref(),
-        wal_path.as_deref().map(std::path::Path::new),
-        &now,
-    )?;
+    let wal = wal_path.as_deref().map(std::path::Path::new);
+    database_contents(&database_file::read(path.as_ref(), wal, &now)?, &now)
+}
+
+/// One copy inside a picked `engine.sqlite.backups`.
+#[derive(uniffi::Record)]
+pub struct BackupCopy {
+    pub slot: String,
+    pub saved_at: Option<String>,
+    pub workout_count: u32,
+    pub set_count: u32,
+}
+
+/// The readable copies in a picked restore points file, newest first, or None
+/// when the file is some other database.
+#[uniffi::export]
+pub fn list_backups_file(
+    path: String,
+    wal_path: Option<String>,
+) -> Result<Option<Vec<BackupCopy>>, EngineError> {
+    let wal = wal_path.as_deref().map(std::path::Path::new);
+    Ok(database_file::backups(path.as_ref(), wal)?.map(|copies| {
+        copies
+            .into_iter()
+            .map(|c| BackupCopy {
+                workout_count: count(c.snapshot.workouts.len()),
+                set_count: count(c.snapshot.sets.iter().filter(|s| !s.is_planned).count()),
+                slot: c.slot,
+                saved_at: c.saved_at,
+            })
+            .collect()
+    }))
+}
+
+/// One copy from a picked restore points file, ready to import.
+#[uniffi::export]
+pub fn read_backups_file(
+    path: String,
+    wal_path: Option<String>,
+    slot: String,
+    now: String,
+) -> Result<DatabaseFile, EngineError> {
+    let wal = wal_path.as_deref().map(std::path::Path::new);
+    let copy = database_file::backups(path.as_ref(), wal)?
+        .into_iter()
+        .flatten()
+        .find(|c| c.slot == slot)
+        .ok_or_else(|| bridge_error("This copy is no longer in the file.".into()))?;
+    database_contents(&copy.snapshot, &now)
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+fn database_contents(
+    s: &lift_domain::model::Snapshot,
+    now: &str,
+) -> Result<DatabaseFile, EngineError> {
     let logged: std::collections::HashSet<u64> = s
         .sets
         .iter()
@@ -121,10 +174,9 @@ pub fn read_database_file(
         .filter(|we| logged.contains(&we.id))
         .map(|we| we.workout_id)
         .collect();
-    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     Ok(DatabaseFile {
-        snapshot: lift_codec::encode_snapshot(&s, &now).map_err(Fail::from)?,
-        json: json_text(&lift_codec::export::user_json(&s, "", &now))?,
+        snapshot: lift_codec::encode_snapshot(s, now).map_err(Fail::from)?,
+        json: json_text(&lift_codec::export::user_json(s, "", now))?,
         last_workout_date: s
             .workouts
             .iter()

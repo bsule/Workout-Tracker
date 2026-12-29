@@ -95,11 +95,16 @@ fn remote_adoption_local_restore_undo_and_stale_retries() {
     assert_eq!(store.sync_state["dirty"], true);
     assert_eq!(store.sync_state["etag"], "etag-1");
     assert_eq!(store.engine.snapshot().day_notes[0].text, "new");
-    let stable_undo = store.backup_bytes("undo").unwrap().unwrap();
+    // The undo swapped the two, and a restore after it saves the user's data.
+    let undo_note = |store: &Store| {
+        let bytes = store.backup_bytes("undo").unwrap().unwrap();
+        lift_codec::decode(&bytes, 1024 * 1024).unwrap().0["day_notes"][0]["text"].clone()
+    };
+    assert_eq!(undo_note(&store), "original");
     store
         .replace_snapshot(&undo, 3, 4, None, "restore-again")
         .unwrap();
-    assert_eq!(store.backup_bytes("undo").unwrap().unwrap(), stable_undo);
+    assert_eq!(undo_note(&store), "new");
     // A command committed before the replacements still returns its receipt.
     assert_eq!(
         store
@@ -137,6 +142,62 @@ fn remote_adoption_local_restore_undo_and_stale_retries() {
     assert_eq!(store.engine.revision, 5);
     assert_eq!(store.sync_state["etag"], "etag-1");
     assert_eq!(store.sync_state["dirty"], true);
+}
+
+/// After an undo the user is back on their own data, so the next restore must
+/// save it. Trying one copy after another keeps the data from before the first.
+#[test]
+fn undoing_a_restore_never_costs_the_data_it_brought_back() {
+    let mut store = memory();
+    let text = |store: &Store| store.engine.snapshot().day_notes[0].text.clone();
+    let undo_text = |store: &Store| {
+        let bytes = store.backup_bytes("undo").unwrap().unwrap();
+        crate::migration::readable(&bytes).unwrap().day_notes[0]
+            .text
+            .clone()
+    };
+    let mut copies = vec![];
+    for (i, name) in ["file a", "file b", "mine"].into_iter().enumerate() {
+        store
+            .execute(format!("n{i}"), 1, note(name), "now".into(), "today".into())
+            .unwrap();
+        copies.push(store.capture().encode("now").unwrap());
+    }
+    let replace = |store: &mut Store, bytes: &[u8]| {
+        let (generation, revision) = (store.engine.generation, store.engine.revision);
+        store
+            .replace_snapshot(bytes, generation, revision, None, "now")
+            .unwrap();
+    };
+    replace(&mut store, &copies[0]);
+    replace(&mut store, &copies[1]);
+    assert_eq!(undo_text(&store), "mine");
+
+    let undo = store.backup_bytes("undo").unwrap().unwrap();
+    replace(&mut store, &undo);
+    assert_eq!(text(&store), "mine");
+    replace(&mut store, &copies[0]);
+    assert_eq!(undo_text(&store), "mine");
+
+    // A failed undo keeps the only copy of the data it was bringing back.
+    let undo = store.backup_bytes("undo").unwrap().unwrap();
+    store.db().execute_batch("CREATE TRIGGER fail_commit BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'injected failure'); END;").unwrap();
+    let (generation, revision) = (store.engine.generation, store.engine.revision);
+    assert!(store
+        .replace_snapshot(&undo, generation, revision, None, "now")
+        .is_err());
+    assert_eq!(undo_text(&store), "mine");
+    store
+        .db()
+        .execute_batch("DROP TRIGGER fail_commit;")
+        .unwrap();
+
+    // Undo twice goes back and forth.
+    for expected in ["mine", "file a", "mine"] {
+        let undo = store.backup_bytes("undo").unwrap().unwrap();
+        replace(&mut store, &undo);
+        assert_eq!(text(&store), expected);
+    }
 }
 
 #[test]
@@ -233,12 +294,64 @@ fn daily_copy_keeps_its_age_while_previous_moves() {
     let meta = store.restore_points().unwrap();
     assert_eq!(meta["bak"]["savedAt"], "2026-01-01T02:00:00Z");
     assert_eq!(meta["bak2"]["savedAt"], "2026-01-01T00:00:00Z");
+    // A day later the newest copy that is a day old by then takes over. The
+    // 02:00 and 03:00 copies are not, so the daily one stays.
     store.save_restore_point("2026-01-02T00:00:00Z").unwrap();
     assert_eq!(
         store.restore_points().unwrap()["bak2"]["savedAt"],
-        "2026-01-01T02:00:00Z"
+        "2026-01-01T00:00:00Z"
+    );
+    // After a week away the last state before the break is still at hand, as
+    // the previous copy first and then as the daily one.
+    store.save_restore_point("2026-01-09T00:00:00Z").unwrap();
+    assert_eq!(
+        store.restore_points().unwrap()["bak"]["savedAt"],
+        "2026-01-02T00:00:00Z"
+    );
+    store.save_restore_point("2026-01-09T00:01:00Z").unwrap();
+    assert_eq!(
+        store.restore_points().unwrap()["bak2"]["savedAt"],
+        "2026-01-02T00:00:00Z"
+    );
+    // A copy stamped by a clock that ran years ahead does not block the slot.
+    store.save_restore_point("2040-01-01T00:00:00Z").unwrap();
+    store.save_restore_point("2040-01-03T00:00:00Z").unwrap();
+    for day in 10..14 {
+        store
+            .save_restore_point(&format!("2026-01-{day}T00:00:00Z"))
+            .unwrap();
+    }
+    assert_eq!(
+        store.restore_points().unwrap()["bak2"]["savedAt"],
+        "2026-01-11T00:00:00Z"
     );
     assert!(store.save_restore_point("invalid").is_err());
+}
+
+/// Someone saving every 10 minutes for five days always has a copy that is
+/// at least a day old, and never one more than two days old.
+#[test]
+fn a_day_old_copy_always_exists_after_the_first_day() {
+    let mut store = memory();
+    let start = lift_domain::prs::timestamp_checked("2026-01-01T00:00:00Z").unwrap();
+    let hour = 3_600_000;
+    for step in 0..(5 * 24 * 6) {
+        let now = start + step * hour / 6;
+        store
+            .save_restore_point(&lift_domain::prs::iso_from_ms(now).unwrap())
+            .unwrap();
+        if now - start < 25 * hour {
+            continue;
+        }
+        let meta = store.restore_points().unwrap();
+        let saved = meta["bak2"]["savedAt"].as_str().unwrap();
+        let age = now - lift_domain::prs::timestamp_checked(saved).unwrap();
+        assert!(
+            (24 * hour..=49 * hour).contains(&age),
+            "daily copy is {} minutes old",
+            age / 60_000
+        );
+    }
 }
 
 #[test]
@@ -606,4 +719,61 @@ fn acknowledged_data_encodes_identically_after_reopen() {
     assert_eq!(store.sync_state["dirty"], false);
     assert_eq!(store.sync_state["etag"], "etag");
     assert_eq!(store.capture().encode("stamp").unwrap(), bytes);
+}
+
+/// Whatever order restores, undos and edits come in, the data the user last
+/// worked on or went back to is live or in the undo slot.
+#[test]
+fn no_order_of_restores_and_undos_loses_the_users_newest_data() {
+    // Every sequence of five steps: edit, restore a, restore b, undo.
+    for sequence in 0..4usize.pow(5) {
+        let mut store = memory();
+        let mut copies = vec![];
+        for name in ["copy a", "copy b", "mine"] {
+            store
+                .execute(name.into(), 1, note(name), "now".into(), "today".into())
+                .unwrap();
+            copies.push(store.capture().encode("now").unwrap());
+        }
+        let mut mine = "mine".to_string();
+        let mut steps = vec![];
+        for i in 0..5u32 {
+            let step = sequence / 4usize.pow(i) % 4;
+            steps.push(["edit", "restore a", "restore b", "undo"][step]);
+            let generation = store.engine.generation;
+            if step == 0 {
+                mine = format!("edit {i}");
+                store
+                    .execute(
+                        mine.clone(),
+                        generation,
+                        note(&mine),
+                        "now".into(),
+                        "today".into(),
+                    )
+                    .unwrap();
+                continue;
+            }
+            let bytes = match step {
+                3 => store.backup_bytes("undo").unwrap(),
+                n => Some(copies[n - 1].clone()),
+            };
+            let Some(bytes) = bytes else { continue };
+            let revision = store.engine.revision;
+            store
+                .replace_snapshot(&bytes, generation, revision, None, "now")
+                .unwrap();
+            let live = &store.engine.snapshot().day_notes[0].text;
+            // Going back to their own older data makes that the one to keep.
+            if step == 3 && !live.starts_with("copy") {
+                mine = live.clone();
+            }
+            let undo = store.backup_bytes("undo").unwrap().unwrap();
+            let undo = &crate::migration::readable(&undo).unwrap().day_notes[0].text;
+            assert!(
+                live == &mine || undo == &mine,
+                "{mine} is gone after {steps:?}: live {live}, undo {undo}"
+            );
+        }
+    }
 }

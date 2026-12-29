@@ -11,7 +11,33 @@ interface RecoveryData {
   current?: SnapshotStats
   previous?: RestorePoint
   daily?: RestorePoint
+  /** Hidden: held aside until it is old enough for the daily slot. */
+  next?: RestorePoint
   undo?: RestorePoint
+}
+
+const DAY = 86_400_000
+/** Newest first: the order a damaged snapshot is recovered in. */
+const RECOVERY_ORDER = ["previous", "next", "daily", "undo"] as const
+
+/**
+ * The copies after `old` stops being the current save. A mistake can reach the
+ * current and previous copies within a minute, so the daily slot only takes a
+ * copy that is itself a day old; `next` holds one aside until then. The same
+ * rule as mobile's `write_restore_point` (crates/lift-native/src/storage.rs).
+ */
+function rotate(data: RecoveryData, old: RestorePoint, now: number): RecoveryData {
+  // An unreadable time counts as very old.
+  const saved = (copy: RestorePoint) => Date.parse(copy.stats.savedAt) || 0
+  const dayOld = (copy: RestorePoint) => now - saved(copy) >= DAY
+  const { previous, next, daily } = data
+  const out = { ...data, previous: old }
+  // With no daily copy yet, any older one will do.
+  const ripe = [previous, next].find((copy) => copy && dayOld(copy)) ?? (daily ? undefined : previous ?? old)
+  // A copy from the future was saved while the clock was wrong.
+  if (ripe && (!daily || saved(daily) > now || saved(ripe) > saved(daily))) out.daily = ripe
+  if (!next || dayOld(next) || saved(next) > now) out.next = old
+  return out
 }
 
 const listeners = new Set<() => void>()
@@ -55,6 +81,12 @@ async function access<T>(path: string, update: ((data: RecoveryData) => Recovery
   })
 }
 
+/** What a restore does with the undo slot. `save`: the replaced data goes in.
+ * `keep`: it stays, for restores in a row. `swap`: the undo copy itself is
+ * coming back and may exist nowhere else, so the slot is overwritten only once
+ * that data is in place. */
+export type UndoMode = "save" | "keep" | "swap"
+
 /** Wraps either OPFS or IDB; recovery records always use transactional IDB.
  * The editor's lifetime Web Lock covers both stores. Copies are committed
  * before changing the main snapshot, including before destructive replaces. */
@@ -62,7 +94,11 @@ export class RecoveryStorage implements BlobStorage {
   private queue: Promise<unknown> = Promise.resolve()
   private skipRotation = false
   private holdingDaily = false
-  private preserveUndo = false
+  private undoMode: UndoMode = "save"
+  private replaced: RestorePoint | null = null
+  private liveIsCopy = false
+  /** The undo slot holds an unedited copy, not the user's own data. */
+  undoIsCopy = false
 
   constructor(private readonly path: string, private readonly base: BlobStorage) {}
 
@@ -87,34 +123,64 @@ export class RecoveryStorage implements BlobStorage {
   }
 
   readSlot(slot: RestoreSlot): Promise<Uint8Array | null> {
-    return this.enqueue(() => access(this.path, null, (data) => data[slot]?.bytes ?? null))
+    return this.readPoint(slot).then((point) => point?.bytes ?? null)
+  }
+
+  readPoint(slot: (typeof RECOVERY_ORDER)[number]): Promise<RestorePoint | null> {
+    return this.enqueue(() => access(this.path, null, (data) => data[slot] ?? null))
   }
 
   saveUndo(bytes: Uint8Array, stats: SnapshotStats): Promise<void> {
-    return this.enqueue(() => access(this.path, (data) => ({ ...data, undo: { bytes, stats } }), () => undefined))
+    const isCopy = this.liveIsCopy
+    return this.enqueue(async () => {
+      await access(this.path, (data) => ({ ...data, undo: { bytes, stats } }), () => undefined)
+      this.undoIsCopy = isCopy
+    })
   }
 
   beforeReplace(bytes: Uint8Array, stats: SnapshotStats): Promise<void> {
-    return this.preserveUndo ? Promise.resolve() : this.saveUndo(bytes, stats)
+    if (this.undoMode === "save") return this.saveUndo(bytes, stats)
+    if (this.undoMode === "swap") this.replaced = { bytes, stats }
+    return Promise.resolve()
   }
 
-  async restoring<T>(fn: () => Promise<T>, preserveUndo = false): Promise<T> {
+  async restoring<T>(fn: () => Promise<T>, undoMode: UndoMode = "save", liveIsCopy = false): Promise<T> {
     this.holdingDaily = true
-    this.preserveUndo = preserveUndo
-    try { return await fn() }
-    finally { this.holdingDaily = false; this.preserveUndo = false }
+    this.liveIsCopy = liveIsCopy
+    this.undoMode = undoMode
+    this.replaced = null
+    try {
+      const result = await fn()
+      const replaced = this.takeReplaced()
+      if (replaced) {
+        // The restore itself is done, so failing here must not report it as failed.
+        await this.saveUndo(replaced.bytes, replaced.stats)
+          .catch((error) => console.error("Undo copy not saved", error))
+      }
+      return result
+    } finally {
+      this.holdingDaily = false
+      this.liveIsCopy = false
+      this.undoMode = "save"
+      this.replaced = null
+    }
+  }
+
+  private takeReplaced() {
+    const { replaced } = this
+    this.replaced = null
+    return replaced
   }
 
   snapshotCandidates() {
-    return [() => this.readSnapshot(), ...(["previous", "daily", "undo"] as const).map((slot) => () => this.readSlot(slot))]
+    return [() => this.readSnapshot(), ...RECOVERY_ORDER.map((slot) => async () => (await this.readPoint(slot))?.bytes ?? null)]
   }
 
   async discardSnapshotCopies(indexes: number[]) {
     if (indexes.includes(0)) this.skipRotation = true
-    const slots = ["previous", "daily", "undo"] as const
     await this.enqueue(() => access(this.path, (data) => {
       const next = { ...data }
-      for (const index of indexes) if (index > 0) delete next[slots[index - 1]]
+      for (const index of indexes) if (index > 0) delete next[RECOVERY_ORDER[index - 1]]
       return next
     }, () => undefined))
   }
@@ -133,15 +199,9 @@ export class RecoveryStorage implements BlobStorage {
       const currentStats = stats ?? snapshotStats((await parse(bytes)).snapshot)
       const holdingDaily = this.holdingDaily
       await access(this.path, (data) => {
-        const next = { ...data }
-        if (old && oldStats) {
-          const previous = { bytes: old, stats: oldStats }
-          next.previous = previous
-          if (!holdingDaily && (!data.daily || Date.now() - Date.parse(data.daily.stats.savedAt) >= 86_400_000)) {
-            next.daily = previous
-          }
-        }
-        return next
+        if (!old || !oldStats) return data
+        const point = { bytes: old, stats: oldStats }
+        return holdingDaily ? { ...data, previous: point } : rotate(data, point, Date.now())
       }, () => undefined)
       await this.base.writeSnapshot(bytes, stats)
       await access(this.path, (data) => ({ ...data, current: currentStats }), () => undefined)
