@@ -81,6 +81,11 @@ public class LiftEngineModule: Module {
       return try coded { try exportLegacyJson(snapshotJson: snapshotJson, username: username, now: now) }
     }.runOnQueue(captureQueue)
 
+    AsyncFunction("describeSnapshot") { (bytes: Data) throws -> [String: Any]? in
+      guard let value = try coded({ try describeSnapshot(bytes: bytes) }) else { return nil }
+      return ["exportedAt": value.exportedAt as Any, "workoutCount": value.workoutCount, "setCount": value.setCount, "customExerciseCount": value.customExerciseCount, "gymCount": value.gymCount]
+    }.runOnQueue(captureQueue)
+
     AsyncFunction("open") { (id: String, path: String, deviceId: String, now: String, legacyJson: String) throws -> String in
       guard !self.hasEngine else {
         throw Exception(name: "EngineError", description: "Close the active session first", code: "ERR_ENGINE")
