@@ -23,6 +23,13 @@ func nextFrame() async { try? await Task.sleep(for: .seconds(0.03)) }
 /// List that can come before the slide ends.
 func slideEnd() async { try? await Task.sleep(for: .seconds(slideDuration + 0.02)) }
 
+extension AnyTransition {
+  /// A page comes in from the right and leaves the same way.
+  static func page(_ slide: Animation?) -> AnyTransition {
+    slide == nil ? .identity : .move(edge: .trailing)
+  }
+}
+
 extension View {
   /// A page under the one on top: set back to the left, and out of reach.
   func coveredPage(_ covered: Bool, width: CGFloat) -> some View {
@@ -153,7 +160,7 @@ struct CategoryPill: View {
 /// A count-up the system ticks by itself, in the Live Activity's type.
 struct RestTime: View {
   let timer: PhoneState.RestTimer
-  var size: CGFloat = 26
+  let size: CGFloat
   var isLive = true
   @Environment(\.theme) private var theme
 
@@ -168,6 +175,9 @@ struct RestTime: View {
       .font(.system(size: size, weight: .bold, design: .rounded))
       .monospacedDigit()
       .foregroundStyle(theme.foreground)
+      // Or a page sliding back in shows the old time fading over the new one.
+      .contentTransition(.identity)
+      .animation(nil, value: isLive)
   }
 }
 
@@ -180,9 +190,20 @@ struct Screen<Content: View>: View {
     ScrollView {
       VStack(spacing: 8) { content }
         .padding(.horizontal, 4)
-        .padding(.bottom, 12)
+        // Lifts the last line out of the screen's round corners.
+        .padding(.bottom, 28)
     }
     .modifier(ScreenFrame(title: title))
+  }
+}
+
+/// The title of the page on top. All pages are in one navigation page, which
+/// would otherwise keep the title of the first.
+struct PageTitle: PreferenceKey {
+  static let defaultValue = ""
+  static func reduce(value: inout String, nextValue: () -> String) {
+    let next = nextValue()
+    if !next.isEmpty { value = next }
   }
 }
 
@@ -192,9 +213,7 @@ struct ScreenFrame: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .navigationTitle {
-        Text(title).foregroundStyle(Color(hex: "#f5f5f5"))
-      }
+      .preference(key: PageTitle.self, value: title)
       .background(alignment: .center) { ScreenBackground() }
       // watchOS always draws the clock in white. In light mode the bar stays
       // dark, or the time could not be read.

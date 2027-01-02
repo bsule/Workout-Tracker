@@ -20,6 +20,8 @@ final class WatchStore: NSObject, ObservableObject {
   private(set) var exerciseSearch = ExerciseSearch([])
   @Published private(set) var waiting: [Entry] = []
   @Published private(set) var day: DayView?
+  /// Something has waited for the phone long enough to tell the user.
+  @Published private(set) var phoneIsLate = false
   /// A set the phone could not save, to tell the user about once.
   @Published var problem: String?
   /// Seconds of rest before a buzz. 0 is off.
@@ -30,6 +32,7 @@ final class WatchStore: NSObject, ObservableObject {
   private var scheduledFor: Double?
   private var expiry: Task<Void, Never>?
   private var expiresAt: Double?
+  private var lateCheck: Task<Void, Never>?
   private lazy var lastFace = FaceData.load()
 
   private override init() {
@@ -49,6 +52,9 @@ final class WatchStore: NSObject, ObservableObject {
   /// The signed-in account's waiting entries. Another account's stay queued
   /// until it signs in again.
   var waitingHere: [Entry] { waiting.filter { $0.account == state?.account } }
+
+  /// Of those, the sets and changes to sets, which the user is told about.
+  var waitingSets: [Entry] { waitingHere.filter { $0.kind != .reset && $0.kind != .stop } }
 
   func category(_ id: String) -> PhoneState.Category? { state?.categories.first { $0.id == id } }
 
@@ -190,6 +196,7 @@ final class WatchStore: NSObject, ObservableObject {
   /// Rebuilds the day, then the watch face circle and the buzz if they changed.
   func refresh() {
     let now = Date()
+    checkLate(now: now)
     guard let state, state.account != nil else {
       if day != nil { day = nil }
       updateFace(nil)
@@ -202,6 +209,24 @@ final class WatchStore: NSObject, ObservableObject {
     updateFace(next)
     schedule(next.timer)
     scheduleExpiry(next.timer?.endsAt, now: now)
+  }
+
+  /// Refreshes again when the next waiting entry becomes late.
+  private func checkLate(now: Date) {
+    let nowMs = now.timeIntervalSince1970 * 1000
+    let sets = state?.account == nil ? [] : waitingSets
+    let late = sets.contains { $0.isLate(nowMs) }
+    if late != phoneIsLate { phoneIsLate = late }
+
+    lateCheck?.cancel()
+    lateCheck = nil
+    guard let next = sets.filter({ !$0.isLate(nowMs) }).map(\.at).min() else { return }
+    let wait = (next + Entry.lateAfterMs - nowMs) / 1000 + 0.1
+    lateCheck = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(wait))
+      guard !Task.isCancelled else { return }
+      self?.refresh()
+    }
   }
 
   private func scheduleExpiry(_ end: Double?, now: Date) {

@@ -39,19 +39,16 @@ private struct ExerciseLogger: View {
   @State private var values: SetValues
   /// The set that is fading out. It leaves the store when that has played.
   @State private var leaving: Leaving?
-  /// Each deleted set leaves a blank row at the end, so a List scrolled to its
-  /// end does not jump. New sets use them up.
-  @State private var blankRows = 0
-  @State private var rowTops = RowTops()
+  @State private var position = ListPosition()
+  /// How far all rows are moved down while one goes away. A List scrolled to its
+  /// end drops in one frame when it gets shorter, so the rows slide there first.
+  @State private var endDrop: CGFloat = 0
   /// The set just saved, fading in.
   @State private var entering: String?
   /// The store's timer, kept until its line has faded out.
   @State private var shownTimer = WatchStore.shared.day?.timer
   /// The timer line is hidden, with everything below moved up over its place.
   @State private var timerLineClosed = false
-  /// The line leaves a blank row too, from the first time it closes.
-  @State private var timerLeftBlank = false
-  private let timerLineStep = TimerLine.height + 6
 
   init(exercise: DayView.Exercise, path: Binding<[Route]>, editing: Binding<DayView.Row?>) {
     self.exercise = exercise
@@ -67,7 +64,7 @@ private struct ExerciseLogger: View {
   }
 
   private var exerciseId: Int { exercise.id }
-  private var timerLineShift: CGFloat { timerLineClosed ? -timerLineStep : 0 }
+  private var timerLineShift: CGFloat { timerLineClosed ? -TimerLine.step : 0 }
 
   /// No screen on top, so the crown belongs to the form.
   private var inFront: Bool {
@@ -83,7 +80,7 @@ private struct ExerciseLogger: View {
         if let editing {
           EditSetScreen(exercise: exercise, row: editing, onClose: closeEditor)
             .accessibilityAction(.escape, closeEditor)
-            .transition(slideAnimation == nil ? .identity : .move(edge: .trailing))
+            .transition(.page(slideAnimation))
             .zIndex(1)
         }
       }
@@ -103,12 +100,13 @@ private struct ExerciseLogger: View {
             .padding(.bottom, 6)
           if let timer = shownTimer {
             TimerLine(timer: timer, isLive: inFront) { path.append(.timer) }
-              .padding(.bottom, 6)
+              .padding(.bottom, TimerLine.gap)
               .opacity(timerLineClosed ? 0 : 1)
           }
           // In this row, not its own: a List stops drawing a row pushed off screen.
           LastTimeButton { path.append(.history(exerciseId)) }
             .padding(.top, 3)
+            .overlay(alignment: .bottom) { if exercise.rows.isEmpty { noteBelow } }
             .offset(y: timerLineShift)
         }
         let leavingIndex = exercise.rows.firstIndex { $0.id == leaving?.id }
@@ -125,26 +123,52 @@ private struct ExerciseLogger: View {
           .animation(slideAnimation == nil ? nil : .easeOut(duration: 0.12), value: leaving)
           // Moves as one piece, or the old number trails behind its row.
           .geometryGroup()
+          .overlay(alignment: .bottom) {
+            if index == exercise.rows.count - 1 {
+              noteBelow.offset(y: noteShift(at: row.id))
+            }
+          }
           .offset(y: timerLineShift - (movesUp ? leaving?.step ?? 0 : 0))
           .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-            rowTops.byId[row.id] = $0
+            position.rowTops[row.id] = $0
           }
-          .onDisappear { rowTops.byId[row.id] = nil }
+          .onDisappear { position.rowTops[row.id] = nil }
         }
-        // As tall as a set: the List guesses a new blank row's height from it.
-        WaitingNote().frame(maxWidth: .infinity, minHeight: SetRow.height, alignment: .top)
-          .offset(y: timerLineShift - (leaving?.step ?? 0) - (entering == nil ? 0 : SetRow.usualStep))
-        ForEach(0..<(blankRows + (timerLeftBlank ? 1 : 0)), id: \.self) { _ in
-          Color.clear.frame(height: SetRow.height).accessibilityHidden(true)
-        }
+        // A List may leave out its last row until that has been on screen. Better
+        // this one than a set.
+        Color.clear.frame(height: 1)
       }
+      // Every row, not the List: that would move its top edge too.
+      .geometryGroup()
+      .offset(y: endDrop)
       .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
       .listRowBackground(Color.clear)
     }
     .listStyle(.plain)
+    // Lifts the last set out of the screen's round corners.
+    .safeAreaPadding(.bottom, 44 + SetRow.usualStep)
+    // One row taller than the screen: a List draws no rows past its edge, so the
+    // next set would pop in after a delete.
+    .padding(.bottom, -SetRow.usualStep)
     .scrollIndicators(.hidden, axes: .vertical)
     .environment(\.defaultMinListRowHeight, 0)
+    .modifier(RoomBelow { position.roomBelow = $0 })
     .onChange(of: store.day?.timer) { _, timer in showTimer(timer) }
+  }
+
+  /// The waiting note, in the space below the row it is laid over. Not a row of
+  /// its own, which the List could leave out.
+  private var noteBelow: some View {
+    WaitingNote()
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.top, 4)
+      .frame(height: 0, alignment: .top)
+  }
+
+  /// Keeps the note below the sets that stay, while the last one comes or goes.
+  private func noteShift(at id: String) -> CGFloat {
+    if let leaving, leaving.id == id { return -leaving.step }
+    return entering == id ? -SetRow.usualStep : 0
   }
 
   /// A List shows a row resizing in one frame. So the line's place opens or
@@ -168,14 +192,17 @@ private struct ExerciseLogger: View {
         // A delete ends the timer in an update with animations off: wait it out.
         await nextFrame()
         guard store.day?.timer == nil else { return }
-        withAnimation(slideAnimation) { timerLineClosed = true }
+        withAnimation(slideAnimation) {
+          timerLineClosed = true
+          endDrop = position.drop(afterLosing: TimerLine.step)
+        }
         await slideEnd()
         // A set saved meanwhile has started a new rest.
         guard store.day?.timer == nil else { return }
         withoutAnimation {
           shownTimer = nil
           timerLineClosed = false
-          timerLeftBlank = true
+          endDrop = 0
         }
       }
     }
@@ -187,14 +214,16 @@ private struct ExerciseLogger: View {
     guard leaving == nil else { return }
     guard let slideAnimation else { return store.deleteSet(row, of: exercise) }
     withAnimation(slideAnimation) {
-      leaving = Leaving(id: row.id, step: rowTops.step(at: row.id, in: exercise.rows))
+      let step = position.step(at: row.id, in: exercise.rows)
+      leaving = Leaving(id: row.id, step: step)
+      endDrop = position.drop(afterLosing: step)
     }
     Task { @MainActor in
       await slideEnd()
       withoutAnimation {
         store.deleteSet(row, of: exercise)
         leaving = nil
-        blankRows += 1
+        endDrop = 0
       }
     }
   }
@@ -206,9 +235,8 @@ private struct ExerciseLogger: View {
     guard let saved = store.day?.exercises.first(where: { $0.id == exerciseId }) else { return }
 
     // A planned set is already on screen, so only a new one fades in.
-    if !fillsPlanned {
-      blankRows = max(0, blankRows - 1)
-      if let new = saved.rows.first(where: { !before.contains($0.id) }) { fadeIn(new.id) }
+    if !fillsPlanned, let new = saved.rows.first(where: { !before.contains($0.id) }) {
+      fadeIn(new.id)
     }
     // With more planned sets left, the form moves on to the next one.
     if saved.rows.contains(where: \.planned) { values.fill(saved.form) }
@@ -224,24 +252,53 @@ private struct ExerciseLogger: View {
   }
 }
 
-/// Where each set is on screen. Not observed: it changes on every scroll.
-private final class RowTops {
-  var byId: [String: CGFloat] = [:]
+/// Where the List and its sets are. Not observed: it changes on every scroll.
+private final class ListPosition {
+  /// The top of each set on screen, by its id.
+  var rowTops: [String: CGFloat] = [:]
+  /// How much further down the List can scroll. Nil before watchOS 11.
+  var roomBelow: CGFloat?
+
+  /// How far the List drops when it gets this much shorter.
+  func drop(afterLosing height: CGFloat) -> CGFloat {
+    roomBelow.map { max(0, height - max(0, $0)) } ?? 0
+  }
 
   /// From one row to the next. The List adds its own spacing, so measure it
   /// next to the given row.
   func step(at id: String, in rows: [DayView.Row]) -> CGFloat {
     guard rows.count > 1, let index = rows.firstIndex(where: { $0.id == id }),
       case let first = min(index, rows.count - 2),
-      let top = byId[rows[first].id], let next = byId[rows[first + 1].id], next > top
+      let top = rowTops[rows[first].id], let next = rowTops[rows[first + 1].id], next > top
     else { return SetRow.usualStep }
     return next - top
+  }
+}
+
+/// Reports how much further down the List can scroll.
+private struct RoomBelow: ViewModifier {
+  let onChange: (CGFloat) -> Void
+
+  func body(content: Content) -> some View {
+    if #available(watchOS 11, *) {
+      content.onScrollGeometryChange(for: CGFloat.self) { list in
+        list.contentSize.height + list.contentInsets.bottom - list.contentOffset.y
+          - list.containerSize.height
+      } action: { _, room in
+        onChange(room)
+      }
+    } else {
+      content
+    }
   }
 }
 
 /// The time since the last set, under the form. Opens Rest.
 private struct TimerLine: View {
   static let height: CGFloat = 32
+  static let gap: CGFloat = 6
+  /// How far what is below moves when the line opens or closes.
+  static let step = height + gap
   let timer: PhoneState.RestTimer
   let isLive: Bool
   let onOpen: () -> Void

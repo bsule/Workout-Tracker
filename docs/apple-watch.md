@@ -53,6 +53,8 @@ data.
 - A set goes on the watch's own queue first and shows at once. It leaves the
   queue when a later state says the phone saved it. Resends are harmless: the
   phone recognises a set by its tap time.
+- The phone often confirms in a moment, so the "waiting for your iPhone" note and
+  the dimmed set only show after 10 seconds without an answer.
 - An edit or a delete names its set by that tap time. If it reaches the phone
   before the set does, it waits for the set, for up to a day.
 - iOS can receive a set while the phone app is closed without running its

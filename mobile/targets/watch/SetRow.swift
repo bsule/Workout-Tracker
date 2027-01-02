@@ -17,7 +17,7 @@ struct SetRow: View {
     if row.planned {
       line
     } else {
-      SetActionTray(isEditing: isEditing) { line } onEdit: { onEdit() } onDelete: { onDelete() }
+      SetActionTray(isEditing: isEditing, content: { line }, onEdit: onEdit, onDelete: onDelete)
     }
   }
 

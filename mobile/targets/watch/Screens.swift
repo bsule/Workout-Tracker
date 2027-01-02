@@ -40,6 +40,7 @@ struct RootView: View {
   @Environment(\.watchSlideAnimation) private var slideAnimation
   @State private var path: [Route] = []
   @State private var editing: DayView.Row?
+  @State private var title = ""
 
   var body: some View {
     NavigationStack {
@@ -49,6 +50,10 @@ struct RootView: View {
         } else {
           ConnectScreen()
         }
+      }
+      .onPreferenceChange(PageTitle.self) { title = $0 }
+      .navigationTitle {
+        Text(title).foregroundStyle(Color(hex: "#f5f5f5"))
       }
       .toolbar {
         if !path.isEmpty {
@@ -79,7 +84,7 @@ struct RootView: View {
           destination(route)
             .coveredPage(index < path.count - 1, width: width)
             .accessibilityAction(.escape, goBack)
-            .transition(slideAnimation == nil ? .identity : .move(edge: .trailing))
+            .transition(.page(slideAnimation))
             .zIndex(Double(index + 1))
         }
       }
@@ -244,17 +249,18 @@ struct ExerciseCard: View {
   }
 }
 
-/// Sets and changes of this account the phone has not confirmed.
+/// Sets and changes of this account the phone has not confirmed for a while.
 struct WaitingNote: View {
   @EnvironmentObject private var store: WatchStore
   @Environment(\.watchSlideAnimation) private var slideAnimation
 
   var body: some View {
-    let waiting = store.waitingHere.filter { $0.kind != .reset && $0.kind != .stop }
+    let waiting = store.phoneIsLate ? store.waitingSets : []
     VStack(spacing: 0) {
       if !waiting.isEmpty {
         let what = waiting.allSatisfy { $0.kind == .set } ? "set" : "change"
         Note("\(waiting.count) \(what)\(waiting.count == 1 ? "" : "s") waiting for your iPhone", size: 11)
+          .padding(.horizontal, 10)
           .transition(.opacity)
       }
     }

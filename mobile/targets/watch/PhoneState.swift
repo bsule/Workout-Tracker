@@ -156,6 +156,12 @@ struct Entry: Codable, Equatable, Identifiable {
   var weight: Double?
   var unit: String?
   var reps: Int?
+
+  /// The phone often confirms in a moment, so the watch only shows an entry as
+  /// waiting after this long.
+  static let lateAfterMs = 10_000.0
+
+  func isLate(_ nowMs: Double) -> Bool { nowMs - at >= Self.lateAfterMs }
 }
 
 /// The day as the watch shows it: the phone's last state with the waiting
@@ -170,7 +176,7 @@ struct DayView: Equatable {
     var reps: Int
     var planned: Bool
     var pr: Bool
-    /// Not saved on the phone yet.
+    /// Not saved on the phone yet, for long enough to show it.
     var waiting: Bool
   }
 
@@ -250,7 +256,7 @@ struct DayView: Equatable {
           list[e].rows[r].weight = weight
           list[e].rows[r].reps = reps
           list[e].rows[r].pr = false
-          list[e].rows[r].waiting = true
+          list[e].rows[r].waiting = entry.isLate(nowMs)
           list[e].seedForm()
         }
         continue
@@ -260,7 +266,7 @@ struct DayView: Equatable {
       else { continue }
       let row = Row(
         id: Self.rowId(entry.at), at: entry.at, setId: nil, weight: weight, reps: reps,
-        planned: false, pr: false, waiting: true)
+        planned: false, pr: false, waiting: entry.isLate(nowMs))
       let index: Int
       if let found = list.firstIndex(where: { $0.id == id }) {
         index = found
