@@ -35,20 +35,6 @@ async function exportAndOpen(snap: ReturnType<typeof blankSnapshot>) {
 const appleMidnight = (date: string) => (Date.parse(`${date}T00:00:00Z`) - Date.UTC(2001, 0, 1)) / 1000
 
 describe("buildFitnotesDb", () => {
-  it("exports sets logged on a built-in exercise", async () => {
-    // Built-ins live in SEED_EXERCISES, not snap.exercises, until edited.
-    const bench = SEED_EXERCISES.find((e) => e.name === "Bench Press")!
-    const snap = blankSnapshot()
-    snap.workouts = [workout(1, "2026-10-28")]
-    snap.workout_exercises = [we(10, 1, bench.id)]
-    snap.sets = [set(100, 10, { weight: 80, reps: 8 }), set(101, 10, { weight: 80, reps: 7 })]
-
-    const out = await exportAndOpen(snap)
-    expect(out.count("ZWORKOUTEXERCISE")).toBe(1)
-    expect(out.count("ZWORKOUTSET")).toBe(2)
-    expect(out.names()).toEqual(["Bench Press"])
-  })
-
   it("exports cardio minutes as time, not as weight", async () => {
     const cardio = SEED_EXERCISES.find((e) => e.category === "cardio")!
     const snap = blankSnapshot()
@@ -65,15 +51,21 @@ describe("buildFitnotesDb", () => {
   })
 
   it("exports built-in and custom exercises side by side", async () => {
+    // Built-ins live in SEED_EXERCISES, not snap.exercises, until edited.
     const squat = SEED_EXERCISES.find((e) => e.name === "Back Squat")!
     const snap = blankSnapshot()
     snap.exercises = [exercise(5001, "Zercher Squat", "legs")]
     snap.workouts = [workout(1, "2026-10-28")]
     snap.workout_exercises = [we(10, 1, squat.id, 0), we(11, 1, 5001, 1)]
-    snap.sets = [set(100, 10, { weight: 100, reps: 5 }), set(101, 11, { weight: 60, reps: 8 })]
+    snap.sets = [
+      set(100, 10, { weight: 100, reps: 5 }),
+      set(101, 10, { weight: 100, reps: 4, order: 1 }),
+      set(102, 11, { weight: 60, reps: 8 }),
+    ]
 
     const out = await exportAndOpen(snap)
-    expect(out.count("ZWORKOUTSET")).toBe(2)
+    expect(out.count("ZWORKOUTEXERCISE")).toBe(2)
+    expect(out.count("ZWORKOUTSET")).toBe(3)
     expect(out.names()).toEqual(["Back Squat", "Zercher Squat"])
   })
 

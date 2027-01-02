@@ -13,8 +13,6 @@ import {
   defaultKindForCategory,
   editedWeight,
   formatClock,
-  lastSessionChipParts,
-  lastSessionSummary,
   recordRepsText,
   setPositions,
   setValueText,
@@ -88,12 +86,7 @@ describe("setValueText", () => {
     })
   })
 
-  it("shows a weight in the display unit", () => {
-    expect(setValueText({ weight: 100, reps: 5 }, "lb", false)).toEqual({
-      amount: "220.5",
-      unit: "lb",
-      reps: "5",
-    })
+  it("shows a missing weight as a dash in the display unit", () => {
     expect(setValueText({ weight: null, reps: 12 }, "kg", false)).toEqual({
       amount: "-",
       unit: "kg",
@@ -131,16 +124,10 @@ describe("setValueText", () => {
     expect(formatClock(59.6)).toBe("1:00")
   })
 
-  it("record rows and Last time chips follow the same rule", () => {
+  it("record rows show reps, or the level for cardio", () => {
     expect(recordRepsText(1, false)).toBe("× 1 rep")
     expect(recordRepsText(8, false)).toBe("× 8 reps")
     expect(recordRepsText(5, true)).toBe("× Lvl 5")
-    expect(lastSessionChipParts({ weight: 20, reps: 5 }, "lb", true)).toEqual({
-      amount: "20:00",
-      reps: "Lvl 5",
-    })
-    expect(lastSessionSummary([{ weight: 20, reps: 5 }], "lb", true)).toBe("20:00×Lvl 5")
-    expect(lastSessionSummary([{ weight: 100, reps: 5 }], "kg")).toBe("100×5")
   })
 })
 

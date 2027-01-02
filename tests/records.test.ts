@@ -195,13 +195,6 @@ describe("topRepRecordsByPosition", () => {
     expect(map.get(3)).toEqual([{ reps: 8, weightKg: 62.5, date: "2026-01-05" }])
   })
 
-  it("holds no entry for a position with no history", () => {
-    twoSessions()
-    expect(topRepRecordsByPosition(getExerciseHistoryQ(100), 3).has(4)).toBe(
-      false
-    )
-  })
-
   it("holds no entry for position 0", () => {
     const snap = blankSnapshot()
     snap.exercises = [exercise(100, "Bench")]

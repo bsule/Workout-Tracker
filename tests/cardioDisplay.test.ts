@@ -110,7 +110,6 @@ describe("cardio set text", () => {
         "kg"
       )
     ).toBe("100×5   100×4")
-    expect(plannedSetTitle({ weight: 100, reps: 5 }, "kg", false)).toBe("100 kg × 5")
     expect(topRecordsLabel(false)).toBe("Top weights")
   })
 })

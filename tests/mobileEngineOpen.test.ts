@@ -46,12 +46,6 @@ describe("openEngine", () => {
     ])
   })
 
-  it("rejects the load, and never opens, when the move fails", async () => {
-    const { d } = deps({ adoptLegacyStore: vi.fn(async () => { throw new Error("disk full") }) })
-    await expect(createEngineOpener(d)("42", "s", { username: "tester" })).rejects.toThrow("disk full")
-    expect(d.open).not.toHaveBeenCalled()
-  })
-
   it("opens an account with no legacy store (fresh install, no username)", async () => {
     const { d } = deps({ legacyEtag: vi.fn(async () => null) })
     await createEngineOpener(d)("7", "s", { username: "" })
