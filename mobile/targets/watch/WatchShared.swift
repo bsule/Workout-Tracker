@@ -5,6 +5,7 @@ import Foundation
 
 /// What the watch face circle needs, in the App Group both targets share.
 struct FaceData: Codable, Equatable {
+  static let widgetKind = "LiftCircle"
   /// Nil when no rest is running.
   var startedAt: Date?
   var endsAt: Date?

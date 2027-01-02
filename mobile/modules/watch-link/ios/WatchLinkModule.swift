@@ -11,8 +11,8 @@ public class WatchLinkModule: Module {
     Events("onReceive")
 
     OnCreate {
-      WatchLinkSession.shared.onReceive = { [weak self] in
-        self?.sendEvent("onReceive")
+      WatchLinkSession.shared.onReceive = { [weak self] alreadySaved in
+        self?.sendEvent("onReceive", ["alreadySaved": alreadySaved])
       }
     }
 
@@ -51,7 +51,7 @@ public class WatchLinkAppDelegate: ExpoAppDelegateSubscriber {
 final class WatchLinkSession: NSObject, WCSessionDelegate {
   static let shared = WatchLinkSession()
 
-  var onReceive: (() -> Void)?
+  var onReceive: ((Bool) -> Void)?
 
   private let lock = NSLock()
   private let defaults = UserDefaults.standard
@@ -99,21 +99,23 @@ final class WatchLinkSession: NSObject, WCSessionDelegate {
   private func saved() -> [String] { defaults.stringArray(forKey: savedKey) ?? [] }
 
   private func receive(_ message: [String: Any]) {
+    var alreadySaved = false
     if let id = message["id"] as? String, let json = message["json"] as? String {
       lock.lock()
       var entries = inbox()
-      if !saved().contains(id), !entries.contains(where: { $0[0] == id }) {
+      alreadySaved = saved().contains(id)
+      if !alreadySaved, !entries.contains(where: { $0[0] == id }) {
         entries.append([id, json])
         defaults.set(entries, forKey: inboxKey)
       }
       lock.unlock()
     }
-    notify()
+    notify(alreadySaved: alreadySaved)
   }
 
-  private func notify() {
+  private func notify(alreadySaved: Bool = false) {
     beginBackgroundWork()
-    onReceive?()
+    onReceive?(alreadySaved)
   }
 
   // MARK: State for the watch

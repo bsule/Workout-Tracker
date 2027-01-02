@@ -100,23 +100,39 @@ struct PhoneState: Codable, Equatable {
   var rejected: [String]
 }
 
-extension [PhoneState.LibraryItem] {
-  /// Names that hold every word of the search, in any order: "bench inc" finds
-  /// Incline Bench Press. Spaces do not matter either, because dictation may
-  /// write "pull down" for Pulldown. Lately done ones first.
-  func matching(_ query: String) -> [PhoneState.LibraryItem] {
-    func words(_ text: String) -> [String] {
-      text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        .split { !$0.isLetter && !$0.isNumber }.map(String.init)
-    }
-    let wanted = words(query)
+/// Normalized and ordered once per library update, including dictation-friendly matches.
+struct ExerciseSearch {
+  private struct Row {
+    let item: PhoneState.LibraryItem
+    let name: String
+    let compactName: String
+  }
+
+  private let rows: [Row]
+
+  init(_ library: [PhoneState.LibraryItem]) {
+    rows = library
+      .sorted { ($0.ago ?? .max, $0.name) < ($1.ago ?? .max, $1.name) }
+      .map { item in
+        let words = Self.words(item.name)
+        return Row(item: item, name: words.joined(separator: " "), compactName: words.joined())
+      }
+  }
+
+  func matching(_ query: String, category: String? = nil) -> [PhoneState.LibraryItem] {
+    let wanted = Self.words(query)
     guard !wanted.isEmpty else { return [] }
-    return filter { item in
-      let name = words(item.name).joined(separator: " ")
-      return wanted.allSatisfy { name.contains($0) }
-        || name.replacingOccurrences(of: " ", with: "").contains(wanted.joined())
+    let compact = wanted.joined()
+    return rows.compactMap { row in
+      guard category == nil || row.item.category == category else { return nil }
+      return wanted.allSatisfy { row.name.contains($0) } || row.compactName.contains(compact)
+        ? row.item : nil
     }
-    .sorted { ($0.ago ?? .max, $0.name) < ($1.ago ?? .max, $1.name) }
+  }
+
+  private static func words(_ text: String) -> [String] {
+    text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+      .split { !$0.isLetter && !$0.isNumber }.map(String.init)
   }
 }
 
@@ -185,21 +201,29 @@ struct DayView: Equatable {
 
   private static func rowId(_ at: Double) -> String { "at-\(Int64(at))" }
 
+  static func workoutDate(state: PhoneState, waiting: [Entry], now: Date, today: String) -> String {
+    if state.date == today { return today }
+    var lastSetAt = state.lastSetAt ?? 0
+    for entry in waiting where entry.kind == .set && entry.date == state.date {
+      lastSetAt = max(lastSetAt, entry.at)
+    }
+    return lastSetAt > 0 && now.timeIntervalSince1970 * 1000 - lastSetAt < recentSetMs
+      ? state.date : today
+  }
+
   init(state: PhoneState, waiting: [Entry], now: Date, today: String) {
     let nowMs = now.timeIntervalSince1970 * 1000
-    let lastOnDay = waiting.filter { $0.kind == .set && $0.date == state.date }.map(\.at).max()
-    let lastSetAt = max(state.lastSetAt ?? 0, lastOnDay ?? 0)
-    let keepsDay = state.date == today || (lastSetAt > 0 && nowMs - lastSetAt < Self.recentSetMs)
-    let day = keepsDay ? state.date : today
+    let day = Self.workoutDate(state: state, waiting: waiting, now: now, today: today)
     date = day
 
-    var list = (keepsDay ? state.exercises : []).map { e in
-      Exercise(
+    var list = (day == state.date ? state.exercises : []).map { e in
+      var seenTimes = Set<Double>()
+      return Exercise(
         id: e.id, name: e.name, category: e.category, cardio: e.cardio,
         rows: e.sets.enumerated().map { i, s in
           // The same name before and after the phone confirms a set, so its
           // row stays put. Imported sets can share a time.
-          let shared = e.sets[..<i].contains { !$0.planned && $0.at == s.at }
+          let shared = !s.planned && !seenTimes.insert(s.at).inserted
           let id = s.planned ? "planned-\(i)" : Self.rowId(s.at) + (shared ? "-\(i)" : "")
           return Row(
             id: id, at: s.at, setId: s.id, weight: s.weight, reps: s.reps, planned: s.planned,

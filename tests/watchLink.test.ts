@@ -285,6 +285,43 @@ describe("createWatchLink", () => {
     expect(t.box.entries).toHaveLength(1)
   })
 
+  it("coalesces requests waiting for the same sync pass", async () => {
+    const t = setup()
+    const read = vi.spyOn(t.api, "getLastTime")
+    await t.link.bind(t.session)
+    read.mockClear()
+    t.push(setEntry())
+    await Promise.all([t.link.received(), t.link.received()])
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(t.db.calls).toEqual(["log"])
+    expect(t.box.sent).toHaveLength(2)
+  })
+
+  it("resends a saved entry's acknowledgment without rereading history", async () => {
+    const t = setup()
+    const read = vi.spyOn(t.api, "getLastTime")
+    t.push(setEntry())
+    await t.link.bind(t.session)
+    read.mockClear()
+    await t.link.received(true)
+    expect(read).not.toHaveBeenCalled()
+    expect(t.box.sent[1].state).toEqual(t.box.sent[0].state)
+    expect(t.box.sent[1].urgent).toBe(false)
+  })
+
+  it("rebuilds the state if a save succeeded but its snapshot failed", async () => {
+    const t = setup()
+    const read = vi.spyOn(t.api, "getLastTime")
+    await t.link.bind(t.session)
+    read.mockRejectedValueOnce(new Error("history unavailable"))
+    t.push(setEntry())
+    await t.link.received()
+    expect(t.box.entries).toEqual([])
+    expect(t.box.sent).toHaveLength(1)
+    await t.link.received(true)
+    expect(t.box.sent[1].state.exercises[0].sets).toMatchObject([{ at: T0 }])
+  })
+
   it("keeps an entry, and the ones after it, when the engine fails", async () => {
     const t = setup()
     t.db.fail = true

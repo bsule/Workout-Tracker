@@ -1,7 +1,9 @@
 import SwiftUI
 
-extension Animation {
-  static var watchSlide: Animation { .easeInOut(duration: 0.23) }
+extension EnvironmentValues {
+  var watchSlideAnimation: Animation? {
+    accessibilityReduceMotion ? nil : .easeInOut(duration: 0.23)
+  }
 }
 
 /// The app's button: outlined, never filled.
@@ -115,12 +117,17 @@ struct CategoryPill: View {
 struct RestTime: View {
   let timer: PhoneState.RestTimer
   var size: CGFloat = 26
+  var isLive = true
   @Environment(\.theme) private var theme
 
   var body: some View {
     let start = Date(timeIntervalSince1970: timer.startedAt / 1000)
     let end = Date(timeIntervalSince1970: timer.endsAt / 1000)
-    Text(timerInterval: start...max(start, end), countsDown: false, showsHours: false)
+    let elapsed = max(0, Int(min(Date(), end).timeIntervalSince(start)))
+    let label = isLive
+      ? Text(timerInterval: start...max(start, end), countsDown: false, showsHours: false)
+      : Text(clockText(elapsed))
+    label
       .font(.system(size: size, weight: .bold, design: .rounded))
       .monospacedDigit()
       .foregroundStyle(theme.foreground)

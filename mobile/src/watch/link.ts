@@ -51,6 +51,7 @@ export function createWatchLink(deps: WatchLinkDeps) {
   let session: WatchSession | null = null
   let everBound = false
   let queue: Promise<void> = Promise.resolve()
+  let queuedRun: { force: boolean; cachedOnly: boolean; done: Promise<void> } | null = null
   let waiting: ReturnType<typeof setTimeout> | null = null
   let lastJson: string | null = null
   let lastFace: string | null = null
@@ -124,12 +125,19 @@ export function createWatchLink(deps: WatchLinkDeps) {
     })
   }
 
-  async function run(force: boolean) {
+  async function run(force: boolean, cachedOnly: boolean) {
     const s = session
     try {
       if (!s) return
+      if (cachedOnly && lastJson !== null && native.isActive() && native.pending().length === 0) {
+        native.publish(lastJson, false)
+        return
+      }
       const saved = await drain(s)
-      if (session !== s || !native.isActive()) return
+      if (session !== s) return
+      // A cached state older than these acknowledgments must never be resent.
+      if (saved) lastJson = null
+      if (!native.isActive()) return
       const state = await read(s)
       if (session !== s) return
       send(state, force || saved)
@@ -151,10 +159,21 @@ export function createWatchLink(deps: WatchLinkDeps) {
     native.publish(json, urgent)
   }
 
-  function enqueue(force: boolean) {
+  function enqueue(force: boolean, cachedOnly = false) {
+    if (waiting) cachedOnly = false
     if (waiting) clearTimeout(waiting)
     waiting = null
-    queue = queue.then(() => run(force))
+    if (queuedRun) {
+      queuedRun.force ||= force
+      queuedRun.cachedOnly &&= cachedOnly
+      return queuedRun.done
+    }
+    const job = { force, cachedOnly }
+    queue = queue.then(() => {
+      queuedRun = null
+      return run(job.force, job.cachedOnly)
+    })
+    queuedRun = Object.assign(job, { done: queue })
     return queue
   }
 
@@ -186,8 +205,8 @@ export function createWatchLink(deps: WatchLinkDeps) {
       waiting = setTimeout(() => void enqueue(false), COMMIT_DELAY_MS)
     },
     /** The watch sent something, or asks for the current state. */
-    received(): Promise<void> {
-      return enqueue(true)
+    received(alreadySaved = false): Promise<void> {
+      return enqueue(true, alreadySaved)
     },
   }
 }

@@ -41,7 +41,7 @@ struct FaceProvider: TimelineProvider {
 
 struct LiftCircle: Widget {
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "LiftCircle", provider: FaceProvider()) { entry in
+    StaticConfiguration(kind: FaceData.widgetKind, provider: FaceProvider()) { entry in
       CircleView(entry: entry)
         .containerBackground(.clear, for: .widget)
     }

@@ -36,7 +36,7 @@ const link = native
   : null
 
 if (native && link) {
-  native.addListener("onReceive", () => void link.received())
+  native.addListener("onReceive", (payload) => void link.received(payload?.alreadySaved))
   onEngineCommit(link.changed)
   restTimer.subscribeMark(link.changed)
   onStoredModeChange(link.changed)

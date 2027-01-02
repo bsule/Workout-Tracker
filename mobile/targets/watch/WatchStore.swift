@@ -12,7 +12,12 @@ import WidgetKit
 final class WatchStore: NSObject, ObservableObject {
   static let shared = WatchStore()
 
-  @Published private(set) var state: PhoneState?
+  @Published private(set) var state: PhoneState? {
+    didSet {
+      if oldValue?.library != state?.library { exerciseSearch = ExerciseSearch(state?.library ?? []) }
+    }
+  }
+  private(set) var exerciseSearch = ExerciseSearch([])
   @Published private(set) var waiting: [Entry] = []
   @Published private(set) var day: DayView?
   /// A set the phone could not save, to tell the user about once.
@@ -24,6 +29,8 @@ final class WatchStore: NSObject, ObservableObject {
   private let defaults = UserDefaults.standard
   private var scheduledFor: Double?
   private var expiry: Task<Void, Never>?
+  private var expiresAt: Double?
+  private lazy var lastFace = FaceData.load()
 
   private override init() {
     goalS = UserDefaults.standard.integer(forKey: "goalS")
@@ -31,6 +38,7 @@ final class WatchStore: NSObject, ObservableObject {
     if let data = defaults.data(forKey: "state") {
       state = try? JSONDecoder().decode(PhoneState.self, from: data)
     }
+    exerciseSearch = ExerciseSearch(state?.library ?? [])
     if let data = defaults.data(forKey: "waiting") {
       waiting = (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
     }
@@ -113,15 +121,16 @@ final class WatchStore: NSObject, ObservableObject {
   }
 
   private func add(_ kind: Entry.Kind, name: String, fill: (inout Entry) -> Void) {
-    guard let account = state?.account else { return }
-    refresh()
+    guard let state, let account = state.account else { return }
+    let date = Date()
+    let workoutDate = DayView.workoutDate(state: state, waiting: waitingHere, now: date, today: dayString(date))
     // Whole milliseconds, and never the same twice: the phone recognises a
     // set it already has by this time.
-    let now = (Date().timeIntervalSince1970 * 1000).rounded(.down)
+    let now = (date.timeIntervalSince1970 * 1000).rounded(.down)
     let at = max(now, (waiting.last?.at ?? 0) + 1)
     var entry = Entry(
       id: UUID().uuidString, kind: kind, account: account, at: at,
-      date: day?.date ?? dayString(), name: name)
+      date: workoutDate, name: name)
     fill(&entry)
     waiting.append(entry)
     saveWaiting()
@@ -149,27 +158,27 @@ final class WatchStore: NSObject, ObservableObject {
     }
   }
 
-  fileprivate func receive(json: String, saved: [String], sentAt: Double) {
+  fileprivate func receive(_ next: PhoneState, data: Data, saved: [String], sentAt: Double) {
     // The same state can come by two routes, and an older one can come last.
-    guard sentAt > self.sentAt, let data = json.data(using: .utf8),
-      let next = try? JSONDecoder().decode(PhoneState.self, from: data)
-    else { return }
+    guard sentAt > self.sentAt else { return }
     self.sentAt = sentAt
     defaults.set(sentAt, forKey: "sentAt")
     defaults.set(data, forKey: "state")
 
-    let gone = waiting.filter { saved.contains($0.id) }
+    let savedIDs = Set(saved)
+    let gone = waiting.filter { savedIDs.contains($0.id) }
     if let lost = gone.first(where: { next.rejected.contains($0.id) }) {
       problem = lost.kind == .edit
         ? "Your iPhone couldn't change a set of \(lost.name). It may have been deleted."
         : "Your iPhone couldn't save a set of \(lost.name). The exercise may have been deleted."
     }
     if !gone.isEmpty {
-      waiting.removeAll { saved.contains($0.id) }
+      waiting.removeAll { savedIDs.contains($0.id) }
       saveWaiting()
     }
-    state = next
-    refresh()
+    let stateChanged = state != next
+    if stateChanged { state = next }
+    if stateChanged || !gone.isEmpty { refresh() }
   }
 
   private func saveWaiting() {
@@ -181,23 +190,33 @@ final class WatchStore: NSObject, ObservableObject {
   /// Rebuilds the day, then the watch face circle and the buzz if they changed.
   func refresh() {
     let now = Date()
-    expiry?.cancel()
     guard let state, state.account != nil else {
       if day != nil { day = nil }
       updateFace(nil)
       schedule(nil)
+      scheduleExpiry(nil, now: now)
       return
     }
     let next = DayView(state: state, waiting: waitingHere, now: now, today: dayString(now))
     if next != day { day = next }
     updateFace(next)
     schedule(next.timer)
+    scheduleExpiry(next.timer?.endsAt, now: now)
+  }
+
+  private func scheduleExpiry(_ end: Double?, now: Date) {
+    guard expiresAt != end else { return }
+    expiresAt = end
+    expiry?.cancel()
+    expiry = nil
     // The timer goes away at its cutoff, also when nobody touches the app.
-    if let end = next.timer?.endsAt {
+    if let end {
       let wait = max(0, end / 1000 - now.timeIntervalSince1970) + 0.1
       expiry = Task { [weak self] in
         try? await Task.sleep(for: .seconds(wait))
-        if !Task.isCancelled { self?.refresh() }
+        guard !Task.isCancelled, let self else { return }
+        self.expiresAt = nil
+        self.refresh()
       }
     }
   }
@@ -207,9 +226,10 @@ final class WatchStore: NSObject, ObservableObject {
       startedAt: day?.timer.map { Date(timeIntervalSince1970: $0.startedAt / 1000) },
       endsAt: day?.timer.map { Date(timeIntervalSince1970: $0.endsAt / 1000) },
       goalS: goalS)
-    guard face != FaceData.load() else { return }
+    guard face != lastFace else { return }
     face.save()
-    WidgetCenter.shared.reloadAllTimelines()
+    lastFace = face
+    WidgetCenter.shared.reloadTimelines(ofKind: FaceData.widgetKind)
   }
 
   /// A local notification, so the buzz comes with the app closed too.
@@ -237,7 +257,11 @@ extension WatchStore: WCSessionDelegate {
   nonisolated private func take(_ payload: [String: Any]) {
     guard let json = payload["state"] as? String, let sentAt = payload["sentAt"] as? Double else { return }
     let saved = payload["saved"] as? [String] ?? []
-    Task { @MainActor in self.receive(json: json, saved: saved, sentAt: sentAt) }
+    Task.detached(priority: .utility) { [weak self] in
+      let data = Data(json.utf8)
+      guard let next = try? JSONDecoder().decode(PhoneState.self, from: data) else { return }
+      await self?.receive(next, data: data, saved: saved, sentAt: sentAt)
+    }
   }
 
   nonisolated func session(

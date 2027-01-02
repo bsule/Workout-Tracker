@@ -5,6 +5,7 @@ enum Route: Hashable {
   case picker
   case category(String)
   case logger(Int)
+  case history(Int)
 }
 
 @main
@@ -36,7 +37,7 @@ struct LiftWatchApp: App {
 
 struct RootView: View {
   @EnvironmentObject private var store: WatchStore
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.watchSlideAnimation) private var slideAnimation
   @State private var path: [Route] = []
 
   var body: some View {
@@ -67,9 +68,9 @@ struct RootView: View {
 
   private func pages(_ day: DayView) -> some View {
     GeometryReader { geometry in
-      let setback = reduceMotion ? 0 : -geometry.size.width * 0.3
+      let setback = slideAnimation == nil ? 0 : -geometry.size.width * 0.3
       ZStack {
-        TodayScreen(day: day) { path.append($0) }
+        TodayScreen(day: day, timerIsVisible: path.isEmpty) { path.append($0) }
           .offset(x: path.isEmpty ? 0 : setback)
           .allowsHitTesting(path.isEmpty)
           .accessibilityHidden(!path.isEmpty)
@@ -81,22 +82,42 @@ struct RootView: View {
             .allowsHitTesting(isTop)
             .accessibilityHidden(!isTop)
             .accessibilityAction(.escape, goBack)
-            .transition(reduceMotion ? .identity : .move(edge: .trailing))
+            .transition(slideAnimation == nil ? .identity : .move(edge: .trailing))
             .zIndex(Double(index + 1))
         }
       }
       .clipped()
-      .animation(reduceMotion ? nil : .watchSlide, value: path)
+      .animation(slideAnimation, value: path)
     }
     .ignoresSafeArea(edges: .bottom)
   }
 
   @ViewBuilder private func destination(_ route: Route) -> some View {
     switch route {
-    case .timer: TimerScreen()
-    case .picker: PickerScreen(path: $path)
-    case .category(let id): CategoryScreen(id: id, path: $path)
+    case .timer: TimerScreen(onStop: goBack)
+    case .picker: PickerScreen(path: $path, openExercise: openLibraryExercise)
+    case .category(let id): CategoryScreen(id: id, openExercise: openLibraryExercise)
     case .logger(let id): LoggerScreen(exerciseId: id, path: $path)
+    case .history(let id): HistoryScreen(exerciseId: id)
+    }
+  }
+
+  private func openLibraryExercise(_ id: Int) {
+    let logger = Route.logger(id)
+    guard let slideAnimation else {
+      path = [logger]
+      return
+    }
+
+    // Let the library slide out behind the logger, then make Back return to Today.
+    let push = path + [logger]
+    withAnimation(slideAnimation, completionCriteria: .removed) {
+      path = push
+    } completion: {
+      guard path.starts(with: push) else { return }
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) { path.removeFirst(push.count - 1) }
     }
   }
 
@@ -125,6 +146,7 @@ struct ConnectScreen: View {
 
 private struct TodayScreen: View {
   let day: DayView
+  let timerIsVisible: Bool
   let open: (Route) -> Void
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
@@ -134,10 +156,12 @@ private struct TodayScreen: View {
       if let timer = day.timer {
         // Back to the exercise being rested from. Its timer line opens Rest.
         if let current = day.exercises.first(where: { $0.name == timer.name }) {
-          Button { open(.logger(current.id)) } label: { TimerCard(timer: timer) }
+          Button { open(.logger(current.id)) } label: {
+            TimerCard(timer: timer, isLive: timerIsVisible)
+          }
             .buttonStyle(CardButton())
         } else {
-          Button { open(.timer) } label: { TimerCard(timer: timer) }
+          Button { open(.timer) } label: { TimerCard(timer: timer, isLive: timerIsVisible) }
             .buttonStyle(CardButton())
         }
       }
@@ -159,6 +183,7 @@ private struct TodayScreen: View {
 
 struct TimerCard: View {
   let timer: PhoneState.RestTimer
+  let isLive: Bool
   @Environment(\.theme) private var theme
 
   var body: some View {
@@ -174,7 +199,7 @@ struct TimerCard: View {
             .lineLimit(1)
         }
         Spacer(minLength: 0)
-        RestTime(timer: timer, size: 22)
+        RestTime(timer: timer, size: 22, isLive: isLive)
           .multilineTextAlignment(.trailing)
           .frame(maxWidth: 66, alignment: .trailing)
       }
@@ -230,9 +255,9 @@ struct WaitingNote: View {
 }
 
 struct TimerScreen: View {
+  let onStop: () -> Void
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
-  @Environment(\.dismiss) private var dismiss
 
   private let goals = [0, 60, 90, 120, 180, 240, 300]
 
@@ -249,7 +274,7 @@ struct TimerScreen: View {
           .buttonStyle(OutlineButton())
           Button("Stop") {
             store.stopTimer()
-            dismiss()
+            onStop()
           }
           .buttonStyle(OutlineButton(kind: .secondary))
         }
@@ -283,6 +308,7 @@ struct TimerScreen: View {
 
 struct PickerScreen: View {
   @Binding var path: [Route]
+  let openExercise: (Int) -> Void
   @EnvironmentObject private var store: WatchStore
   @State private var query = ""
 
@@ -293,11 +319,11 @@ struct PickerScreen: View {
     Screen(title: "Exercise") {
       SearchField(query: $query)
       if !query.isEmpty {
-        LibraryList(items: library.matching(query), path: $path)
+        LibraryList(items: store.exerciseSearch.matching(query), openExercise: openExercise)
       } else {
         if !recent.isEmpty {
           SectionLabel(text: "Recent")
-          ForEach(recent) { item in LibraryRow(item: item, path: $path) }
+          ForEach(recent) { item in LibraryRow(item: item, openExercise: openExercise) }
         }
         SectionLabel(text: "All").padding(.top, 4)
         ForEach((store.state?.categories ?? []).filter { used.contains($0.id) }) { category in
@@ -352,7 +378,7 @@ struct SearchField: View {
 
 struct CategoryScreen: View {
   let id: String
-  @Binding var path: [Route]
+  let openExercise: (Int) -> Void
   @EnvironmentObject private var store: WatchStore
   @State private var query = ""
 
@@ -361,32 +387,31 @@ struct CategoryScreen: View {
     let items = (store.state?.library ?? []).filter { $0.category == id }
     Screen(title: label) {
       SearchField(query: $query)
-      LibraryList(items: query.isEmpty ? items : items.matching(query), path: $path)
+      LibraryList(items: query.isEmpty ? items : store.exerciseSearch.matching(query, category: id), openExercise: openExercise)
     }
   }
 }
 
 struct LibraryList: View {
   let items: [PhoneState.LibraryItem]
-  @Binding var path: [Route]
+  let openExercise: (Int) -> Void
 
   var body: some View {
     if items.isEmpty { Note("No exercises found").padding(.vertical, 8) }
     // A phone library can hold hundreds: build only the rows on screen.
     LazyVStack(spacing: 8) {
-      ForEach(items) { item in LibraryRow(item: item, path: $path) }
+      ForEach(items) { item in LibraryRow(item: item, openExercise: openExercise) }
     }
   }
 }
 
 struct LibraryRow: View {
   let item: PhoneState.LibraryItem
-  @Binding var path: [Route]
+  let openExercise: (Int) -> Void
   @Environment(\.theme) private var theme
 
   var body: some View {
-    // Back from the logger goes to Today, as on the phone.
-    Button { path = [.logger(item.id)] } label: {
+    Button { openExercise(item.id) } label: {
       Card {
         Text(item.name)
           .font(.system(size: 15, weight: .semibold))
