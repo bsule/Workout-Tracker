@@ -34,6 +34,12 @@ cd mobile && npm run typecheck      # tsc --noEmit
 ```
 There is no JS build to run locally; native builds go through GitHub Actions (`npm run ipa:gh`, `npm run apk:gh`) and are out of scope for a routine check.
 
+### Apple Watch targets (`mobile/targets/watch`, `mobile/targets/watch-widget`)
+```bash
+node scripts/ci/check-watch.mjs     # compiles both against the watchOS SDK; needs Xcode
+```
+CI runs the same script. It catches Swift errors only: layout, animation, the Crown and signing still need the watch.
+
 ### cloudflare (worker)
 ```bash
 cd cloudflare && npm run typecheck  # tsc --noEmit
@@ -72,6 +78,7 @@ Only run checks for what you changed:
 - `crates/` → the Rust checks above, plus `npm test` if the change affects what the client sees.
 - `frontend` → frontend `tsc` + `lint` (+ `build` for a final pass).
 - `mobile` → mobile typecheck, plus `npm test` if a suite imports the changed file (`grep -rl "mobile/src/<path>" tests/`).
+- `mobile/targets/watch`, `mobile/targets/watch-widget` or `mobile/targets/rest-timer/LiftMark.swift` → the watch compile check, plus `npx vitest run tests/watchTargets.test.ts`.
 - `cloudflare` → cloudflare typecheck (and `npm test` for `src/sync/`).
 
 ## Fix loop

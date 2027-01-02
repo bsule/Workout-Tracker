@@ -56,6 +56,25 @@ jobs:
       - name: Test generated Swift bindings against Rust
         run: node scripts/engine/swift-smoke.mjs
 
+  # No other workflow compiles the watch targets: build-ios-unsigned.yml leaves
+  # them out. This catches Swift errors only, not layout or behavior.
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls /Applications | grep -E '^Xcode_[0-9]' | sort -V | tail -n 1)
+          if [ -z "$XCODE" ]; then echo "No versioned Xcode found"; exit 1; fi
+          sudo xcode-select -s "/Applications/$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Compile the watch app and widget
+        run: node scripts/ci/check-watch.mjs
+
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 15
