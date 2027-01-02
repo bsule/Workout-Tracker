@@ -61,8 +61,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all --check
-      # Light optimization: the seeded-random suites run several times faster,
-      # which more than pays for the slower compile.
+      # Light optimization: the tests take 6s instead of 26s, mostly the
+      # seeded-random ones, in exchange for a slower compile.
       - name: Test compatibility rules
         run: cargo test --workspace --locked
         env:
