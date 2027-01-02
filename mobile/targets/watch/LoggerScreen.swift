@@ -6,16 +6,6 @@ struct LoggerScreen: View {
   let exerciseId: Int
   @Binding var path: [Route]
   @EnvironmentObject private var store: WatchStore
-  @Environment(\.theme) private var theme
-
-  @State private var values = SetValues()
-  @State private var seeded = false
-  @State private var editing: DayView.Row?
-  /// The set swiped open, one at a time.
-  @State private var openRow: String?
-
-  /// No screen on top, so the crown belongs to the form.
-  private var inFront: Bool { editing == nil && path.last == .logger(exerciseId) }
 
   /// On today's workout, or a fresh one from the library.
   private var exercise: DayView.Exercise? {
@@ -29,19 +19,41 @@ struct LoggerScreen: View {
 
   var body: some View {
     if let exercise {
-      log(exercise)
-        .modifier(ScreenFrame(title: exercise.name))
-        .sheet(item: $editing) { row in EditSetScreen(exercise: exercise, row: row) }
-        .onAppear {
-          guard !seeded else { return }
-          seeded = true
-          values.fill(exercise.form)
-        }
+      ExerciseLogger(exercise: exercise, path: $path)
     } else {
       Screen(title: "") {
         Note("Exercise not found.")
       }
     }
+  }
+}
+
+private struct ExerciseLogger: View {
+  let exercise: DayView.Exercise
+  @Binding var path: [Route]
+  @EnvironmentObject private var store: WatchStore
+  @Environment(\.theme) private var theme
+
+  @State private var values: SetValues
+  @State private var editing: DayView.Row?
+  /// The set swiped open, one at a time.
+  @State private var openRow: String?
+
+  init(exercise: DayView.Exercise, path: Binding<[Route]>) {
+    self.exercise = exercise
+    _path = path
+    _values = State(initialValue: SetValues(weight: exercise.form.weight, reps: exercise.form.reps))
+  }
+
+  private var exerciseId: Int { exercise.id }
+
+  /// No screen on top, so the crown belongs to the form.
+  private var inFront: Bool { editing == nil && path.last == .logger(exerciseId) }
+
+  var body: some View {
+    log
+      .modifier(ScreenFrame(title: exercise.name))
+      .sheet(item: $editing) { row in EditSetScreen(exercise: exercise, row: row) }
   }
 
   /// A List, or any scrolling view, has to see the other swipes, so this one
@@ -53,14 +65,14 @@ struct LoggerScreen: View {
     }
   }
 
-  private func log(_ exercise: DayView.Exercise) -> some View {
+  private var log: some View {
     List {
       Group {
         // One row with the timer line in it: the List can miss a new set when
         // another row comes or goes in the same moment.
         VStack(spacing: 6) {
           SetForm(values: $values, cardio: exercise.cardio, active: inFront) {
-            save(exercise)
+            save()
           }
           if let timer = store.day?.timer {
             Button { path.append(.timer) } label: {
@@ -107,7 +119,7 @@ struct LoggerScreen: View {
     .environment(\.defaultMinListRowHeight, 0)
   }
 
-  private func save(_ exercise: DayView.Exercise) {
+  private func save() {
     openRow = nil
     store.logSet(exercise, weight: values.weight, reps: values.reps)
     // With more planned sets left, the form moves on to the next one.
