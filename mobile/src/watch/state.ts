@@ -6,14 +6,17 @@ import type { Exercise, UserSettings, Workout, WorkoutSet } from "@lift/core/typ
 import { addDays } from "@lift/core/dates"
 import type { CategoryStylesView } from "@lift/core/categoryStyles"
 import { restTimerSettings, tickerAnchor, type TimerMark } from "@lift/core/restTimer"
+import type { LastTime } from "@lift/engine-client/react"
 import { isCardioCategory, seedSetForm, weightFieldValue } from "@lift/core/setLogger"
 import { weightStep } from "@lift/core/units"
+import { isEmptyExercise } from "@lift/core/workouts"
 import { darkColors, lightColors } from "../theme/themeColors"
 import type { ThemeMode } from "../theme/themeMode"
 import { RECENT_SET_MS, newestSet, newestSetAt } from "../state/dayRollover"
 
 /** Weights are in the display unit (minutes for cardio). */
 export interface WatchSet {
+  id: number
   weight: number
   reps: number
   planned: boolean
@@ -35,6 +38,12 @@ export interface WatchExercise {
   sets: WatchSet[]
 }
 
+/** The phone's "Last time" card. */
+export interface WatchHistory {
+  last: { date: string; sets: WatchForm[] } | null
+  top: (WatchForm & { date: string })[]
+}
+
 export interface WatchLibraryItem {
   id: number
   name: string
@@ -42,6 +51,7 @@ export interface WatchLibraryItem {
   cardio: boolean
   /** Null when the exercise has no history: the watch uses `defaults`. */
   form: WatchForm | null
+  history: WatchHistory | null
   /** Days since it was last done, or null. Recents sort by it. */
   ago: number | null
 }
@@ -51,6 +61,7 @@ export interface WatchTheme {
   background: string
   foreground: string
   muted: string
+  primary: string
   secondary: string
   destructive: string
   prText: string
@@ -93,12 +104,16 @@ export function watchTheme(mode: ThemeMode): WatchTheme {
     background: c.background,
     foreground: c.foreground,
     muted: c.muted,
+    primary: c.primary,
     secondary: c.secondary,
     destructive: c.destructive,
     prText: c.prText,
     overlay: c.overlayRgb,
   }
 }
+
+/** How the watch names a logged set: the moment it was tapped. */
+export const tapTime = (s: Pick<WorkoutSet, "created_at">): number => Date.parse(s.created_at) || 0
 
 /** What seedSetForm gives with nothing logged. Sent, so the watch has no copy. */
 function defaultForm(isCardio: boolean): WatchForm {
@@ -144,8 +159,8 @@ export interface WatchStateInput {
   date: string
   workout: Workout | null
   exercises: readonly Exercise[]
-  /** Top set of the newest earlier session, per exercise id (`last_time`). */
-  prefills: ReadonlyMap<number, WatchForm | null>
+  /** What the phone's "Last time" card shows, per exercise id. */
+  lastTimes: ReadonlyMap<number, LastTime>
   settings: UserSettings
   mark: TimerMark | null
   theme: ThemeMode
@@ -154,7 +169,7 @@ export interface WatchStateInput {
 }
 
 export function buildWatchState(input: WatchStateInput): WatchState {
-  const { workout, date, prefills, settings } = input
+  const { workout, date, lastTimes, settings } = input
   const unit = settings.weight_unit
   const { cutoffS } = restTimerSettings(settings)
   const theme = watchTheme(input.theme)
@@ -165,14 +180,28 @@ export function buildWatchState(input: WatchStateInput): WatchState {
       sets,
       isPlanned: false,
       history: [],
-      top: prefills.get(exerciseId) ?? null,
+      top: lastTimes.get(exerciseId)?.prefill ?? null,
       workoutDate: date,
       isCardio,
     })
     return { weight: weightFieldValue(seed.weight, unit, isCardio), reps: seed.reps }
   }
 
-  const exercises = (workout?.exercises ?? []).map((we): WatchExercise => {
+  const history = (exerciseId: number, isCardio: boolean): WatchHistory | null => {
+    const data = lastTimes.get(exerciseId)
+    if (!data || (!data.last && data.top.length === 0)) return null
+    // Whole reps: the watch reads them as an integer.
+    const shown = (weight: number, reps: number) => ({
+      weight: weightFieldValue(weight, unit, isCardio),
+      reps: Math.round(reps),
+    })
+    return {
+      last: data.last && { date: data.last.date, sets: data.last.sets.map((s) => shown(s.weight, s.reps)) },
+      top: data.top.map((r) => ({ ...shown(r.weightKg, r.reps), date: r.date })),
+    }
+  }
+
+  const exercises = (workout?.exercises ?? []).filter((we) => !isEmptyExercise(we)).map((we): WatchExercise => {
     const cardio = isCardioCategory(we.exercise.category)
     return {
       id: we.exercise.id,
@@ -181,11 +210,12 @@ export function buildWatchState(input: WatchStateInput): WatchState {
       cardio,
       form: form(we.sets, we.exercise.id, cardio),
       sets: we.sets.map((s) => ({
+        id: s.id,
         weight: weightFieldValue(s.weight, unit, cardio),
         reps: s.reps ?? 0,
         planned: s.is_planned === true,
         pr: s.is_pr,
-        at: s.is_planned ? 0 : Date.parse(s.created_at) || 0,
+        at: s.is_planned ? 0 : tapTime(s),
       })),
     }
   })
@@ -197,7 +227,8 @@ export function buildWatchState(input: WatchStateInput): WatchState {
       name: e.name,
       category: e.category,
       cardio,
-      form: prefills.get(e.id) ? form([], e.id, cardio) : null,
+      form: lastTimes.get(e.id)?.prefill ? form([], e.id, cardio) : null,
+      history: history(e.id, cardio),
       ago: e.last_performed_days_ago ?? null,
     }
   })

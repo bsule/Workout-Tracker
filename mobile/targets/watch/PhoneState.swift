@@ -4,6 +4,7 @@ import Foundation
 /// together. Weights are in the display unit (minutes for cardio).
 struct PhoneState: Codable, Equatable {
   struct LoggedSet: Codable, Equatable {
+    var id: Int?
     var weight: Double
     var reps: Int
     var planned: Bool
@@ -31,12 +32,30 @@ struct PhoneState: Codable, Equatable {
     var sets: [LoggedSet]
   }
 
+  /// The phone's "Last time" card.
+  struct History: Codable, Equatable {
+    struct Session: Codable, Equatable {
+      var date: String
+      var sets: [Form]
+    }
+
+    struct Record: Codable, Equatable {
+      var weight: Double
+      var reps: Int
+      var date: String
+    }
+
+    var last: Session?
+    var top: [Record]
+  }
+
   struct LibraryItem: Codable, Equatable, Identifiable {
     var id: Int
     var name: String
     var category: String
     var cardio: Bool
     var form: Form?
+    var history: History?
     var ago: Int?
   }
 
@@ -51,6 +70,7 @@ struct PhoneState: Codable, Equatable {
     var background: String
     var foreground: String
     var muted: String
+    var primary: String?
     var secondary: String
     var destructive: String
     var prText: String
@@ -80,19 +100,43 @@ struct PhoneState: Codable, Equatable {
   var rejected: [String]
 }
 
+extension [PhoneState.LibraryItem] {
+  /// Names that hold every word of the search, in any order: "bench inc" finds
+  /// Incline Bench Press. Spaces do not matter either, because dictation may
+  /// write "pull down" for Pulldown. Lately done ones first.
+  func matching(_ query: String) -> [PhoneState.LibraryItem] {
+    func words(_ text: String) -> [String] {
+      text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+    let wanted = words(query)
+    guard !wanted.isEmpty else { return [] }
+    return filter { item in
+      let name = words(item.name).joined(separator: " ")
+      return wanted.allSatisfy { name.contains($0) }
+        || name.replacingOccurrences(of: " ", with: "").contains(wanted.joined())
+    }
+    .sorted { ($0.ago ?? .max, $0.name) < ($1.ago ?? .max, $1.name) }
+  }
+}
+
 /// Something done on the watch that the phone has not saved yet, as
 /// mobile/src/watch/entries.ts reads it.
 struct Entry: Codable, Equatable, Identifiable {
-  enum Kind: String, Codable { case set, reset, stop }
+  enum Kind: String, Codable { case set, edit, delete, reset, stop }
 
   var id: String
   var kind: Kind
   var account: String
   var at: Double
   var date: String
-  /// The exercise, for a set and for the timer's label.
+  /// The exercise, for a set, a change to one, and for the timer's label.
   var name: String
   var exerciseId: Int?
+  /// The set an edit or a delete is about: its tap time, and its id on the
+  /// phone unless the phone had not confirmed it yet.
+  var target: Double?
+  var setId: Int?
   var weight: Double?
   var unit: String?
   var reps: Int?
@@ -103,6 +147,9 @@ struct Entry: Codable, Equatable, Identifiable {
 struct DayView: Equatable {
   struct Row: Equatable, Identifiable {
     var id: String
+    /// The tap time, or 0 for a planned set.
+    var at: Double
+    var setId: Int?
     var weight: Double
     var reps: Int
     var planned: Bool
@@ -120,6 +167,12 @@ struct DayView: Equatable {
     var form: PhoneState.Form
 
     var done: Int { rows.filter { !$0.planned }.count }
+
+    /// The next set starts from the next planned one, else from the last one.
+    mutating func seedForm() {
+      guard let from = rows.first(where: \.planned) ?? rows.last else { return }
+      form = .init(weight: from.weight, reps: from.reps)
+    }
   }
 
   var date: String
@@ -131,6 +184,8 @@ struct DayView: Equatable {
   /// A workout that crosses midnight keeps its day for this long after the
   /// last set (RECENT_SET_MS in mobile/src/state/dayRollover.ts).
   private static let recentSetMs = 4.0 * 60 * 60 * 1000
+
+  private static func rowId(_ at: Double) -> String { "at-\(Int64(at))" }
 
   init(state: PhoneState, waiting: [Entry], now: Date, today: String) {
     let nowMs = now.timeIntervalSince1970 * 1000
@@ -144,16 +199,45 @@ struct DayView: Equatable {
       Exercise(
         id: e.id, name: e.name, category: e.category, cardio: e.cardio,
         rows: e.sets.enumerated().map { i, s in
-          Row(
-            id: s.planned ? "planned-\(i)" : "at-\(Int64(s.at))-\(i)", weight: s.weight, reps: s.reps,
-            planned: s.planned, pr: s.pr, waiting: false)
+          // The same name before and after the phone confirms a set, so its
+          // row stays put. Imported sets can share a time.
+          let shared = e.sets[..<i].contains { !$0.planned && $0.at == s.at }
+          let id = s.planned ? "planned-\(i)" : Self.rowId(s.at) + (shared ? "-\(i)" : "")
+          return Row(
+            id: id, at: s.at, setId: s.id, weight: s.weight, reps: s.reps, planned: s.planned,
+            pr: s.pr, waiting: false)
         },
         form: e.form)
     }
 
-    for entry in waiting where entry.kind == .set && entry.date == day {
-      guard let id = entry.exerciseId, let weight = entry.weight, let reps = entry.reps else { continue }
-      let row = Row(id: entry.id, weight: weight, reps: reps, planned: false, pr: false, waiting: true)
+    var deleted = Set<Double>()
+    for entry in waiting where entry.date == day {
+      if entry.kind == .edit || entry.kind == .delete {
+        guard let e = list.firstIndex(where: { $0.id == entry.exerciseId }),
+          let r = list[e].rows.firstIndex(where: {
+            !$0.planned && $0.at == entry.target
+              && (entry.setId == nil || $0.setId == nil || $0.setId == entry.setId)
+          })
+        else { continue }
+        if entry.kind == .delete {
+          deleted.insert(list[e].rows[r].at)
+          list[e].rows.remove(at: r)
+          // The phone hides an exercise with nothing in it.
+          if list[e].rows.isEmpty { list.remove(at: e) } else { list[e].seedForm() }
+        } else if let weight = entry.weight, let reps = entry.reps {
+          list[e].rows[r].weight = weight
+          list[e].rows[r].reps = reps
+          list[e].rows[r].pr = false
+          list[e].rows[r].waiting = true
+          list[e].seedForm()
+        }
+        continue
+      }
+      guard entry.kind == .set, let id = entry.exerciseId, let weight = entry.weight,
+        let reps = entry.reps
+      else { continue }
+      let row = Row(
+        id: Self.rowId(entry.at), at: entry.at, setId: nil, weight: weight, reps: reps, planned: false, pr: false, waiting: true)
       let index: Int
       if let found = list.firstIndex(where: { $0.id == id }) {
         index = found
@@ -171,16 +255,25 @@ struct DayView: Equatable {
       } else {
         list[index].rows.append(row)
       }
-      // The next set starts from the next planned one, else from this one.
-      let next = list[index].rows.first(where: \.planned)
-      list[index].form = .init(weight: next?.weight ?? weight, reps: next?.reps ?? reps)
+      list[index].seedForm()
     }
     exercises = list
 
     // The newest thing done on the watch decides, until the phone has it.
     var rest = state.timer
-    if let last = waiting.filter({ $0.date == day }).max(by: { $0.at < $1.at }),
-      last.at > (state.timer?.startedAt ?? 0)
+    if let start = rest?.startedAt, deleted.contains(start) {
+      // Its set is gone: count from the newest one left, as the phone will.
+      rest = nil
+      for e in list {
+        for row in e.rows where row.at > (rest?.startedAt ?? 0) {
+          rest = .init(name: e.name, startedAt: row.at, endsAt: row.at + state.cutoffS * 1000)
+        }
+      }
+    }
+    let marks = waiting.filter {
+      $0.date == day && $0.kind != .edit && $0.kind != .delete && !deleted.contains($0.at)
+    }
+    if let last = marks.max(by: { $0.at < $1.at }), last.at > (rest?.startedAt ?? 0)
     {
       rest = last.kind == .stop
         ? nil

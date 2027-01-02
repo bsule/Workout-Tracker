@@ -7,6 +7,7 @@ struct Theme: Equatable {
   let background: Color
   let foreground: Color
   let muted: Color
+  let primary: Color
   let secondary: Color
   let destructive: Color
   let prText: Color
@@ -17,6 +18,7 @@ struct Theme: Equatable {
     background = Color(hex: t.background)
     foreground = Color(hex: t.foreground)
     muted = Color(hex: t.muted)
+    primary = Color(hex: t.primary ?? "#0077bc")
     secondary = Color(hex: t.secondary)
     destructive = Color(hex: t.destructive)
     prText = Color(hex: t.prText)

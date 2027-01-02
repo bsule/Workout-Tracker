@@ -123,11 +123,10 @@ struct RestTime: View {
   }
 }
 
-/// Every screen's frame: the app's background and one scrolling column.
+/// A screen with the app's background and one scrolling column.
 struct Screen<Content: View>: View {
   let title: String
   @ViewBuilder var content: Content
-  @Environment(\.theme) private var theme
 
   var body: some View {
     ScrollView {
@@ -135,14 +134,24 @@ struct Screen<Content: View>: View {
         .padding(.horizontal, 4)
         .padding(.bottom, 12)
     }
-    .navigationTitle {
-      Text(title).foregroundStyle(Color(hex: "#f5f5f5"))
-    }
-    .background(alignment: .center) { ScreenBackground() }
-    // watchOS always draws the clock in white. In light mode the bar stays
-    // dark, or the time could not be read.
-    .toolbarBackground(theme.light ? ScreenBackground.bar : theme.background, for: .navigationBar)
-    .toolbarBackground(theme.light ? .visible : .automatic, for: .navigationBar)
+    .modifier(ScreenFrame(title: title))
+  }
+}
+
+struct ScreenFrame: ViewModifier {
+  let title: String
+  @Environment(\.theme) private var theme
+
+  func body(content: Content) -> some View {
+    content
+      .navigationTitle {
+        Text(title).foregroundStyle(Color(hex: "#f5f5f5"))
+      }
+      .background(alignment: .center) { ScreenBackground() }
+      // watchOS always draws the clock in white. In light mode the bar stays
+      // dark, or the time could not be read.
+      .toolbarBackground(theme.light ? ScreenBackground.bar : theme.background, for: .navigationBar)
+      .toolbarBackground(theme.light ? .visible : .automatic, for: .navigationBar)
   }
 }
 
@@ -156,6 +165,36 @@ struct ScreenBackground: View {
       theme.background.ignoresSafeArea(edges: [.horizontal, .bottom])
     }
   }
+}
+
+/// "2026-12-28" as "4 days ago" (agoLabel in @lift/core/format).
+func agoText(_ day: String) -> String {
+  guard let date = dayDate(day) else { return "" }
+  let calendar = Calendar.current
+  let days = calendar.dateComponents([.day], from: date, to: calendar.startOfDay(for: Date())).day ?? 0
+  func ago(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s") ago" }
+  if days <= 0 { return "Today" }
+  if days == 1 { return "Yesterday" }
+  if days < 7 { return ago(days, "day") }
+  if days < 30 { return ago(days / 7, "week") }
+  return days < 365 ? ago(days / 30, "month") : ago(days / 365, "year")
+}
+
+/// "2026-12-28" as "Dec 28", with the year if it is not this one (recordDate
+/// in @lift/core/format).
+func shortDate(_ day: String) -> String {
+  guard let date = dayDate(day) else { return "" }
+  let format = DateFormatter()
+  format.locale = Locale(identifier: "en_US")
+  let thisYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
+  format.dateFormat = thisYear ? "MMM d" : "MMM d, yyyy"
+  return format.string(from: date)
+}
+
+private func dayDate(_ day: String) -> Date? {
+  let p = day.split(separator: "-").compactMap { Int($0) }
+  guard p.count == 3 else { return nil }
+  return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
 }
 
 /// 90 as "1:30".

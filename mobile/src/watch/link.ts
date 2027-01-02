@@ -6,14 +6,15 @@
 import type { Exercise, UserSettings } from "@lift/core/types"
 import { addDays } from "@lift/core/dates"
 import type { CategoryStylesView } from "@lift/core/categoryStyles"
+import type { LastTime } from "@lift/engine-client/react"
 import type { ThemeMode } from "../theme/themeMode"
 import { applyWatchEntry, parseWatchEntry, type EntryApi, type EntryTimer } from "./entries"
-import { buildWatchState, signedOutState, watchDate, type WatchForm, type WatchState } from "./state"
+import { buildWatchState, signedOutState, watchDate, type WatchState } from "./state"
 
 /** Long enough to stay out of the set logger's save animation. */
 export const COMMIT_DELAY_MS = 1500
-/** Prefills are one engine read each, so only the newest are looked up. */
-export const PREFILL_LIMIT = 60
+/** Last times are one engine read each, so only the newest are looked up. */
+export const LAST_TIME_LIMIT = 60
 
 export interface WatchNative {
   /** True when a watch is paired and has the app. */
@@ -31,7 +32,7 @@ export interface WatchSession {
   api: EntryApi & {
     listExercises(): Promise<Exercise[]>
     getSettings(): Promise<UserSettings>
-    getPrefill(exerciseId: number, date: string): Promise<WatchForm | null>
+    getLastTime(exerciseId: number, date: string): Promise<LastTime>
   }
 }
 
@@ -57,13 +58,19 @@ export function createWatchLink(deps: WatchLinkDeps) {
 
   async function drain(s: WatchSession): Promise<boolean> {
     let changed = false
-    for (const { id, json } of native.pending()) {
+    // In the order they were tapped, whatever order they arrived in: a change
+    // to a set comes after the set.
+    const entries = native
+      .pending()
+      .map(({ id, json }) => ({ id, entry: parseWatchEntry(json) }))
+      .sort((a, b) => (a.entry?.at ?? 0) - (b.entry?.at ?? 0))
+    for (const { id, entry } of entries) {
       if (session !== s) return changed
-      const entry = parseWatchEntry(json)
       // Another account's sets wait for that account to sign in.
       if (entry && entry.account !== s.account) continue
       try {
         const result = entry ? await applyWatchEntry(entry, s.api, deps.timer, deps.now) : "rejected"
+        if (result === "early") continue
         if (result === "rejected") rejected = [...rejected, id].slice(-20)
         native.acknowledge([id])
         changed = true
@@ -94,13 +101,13 @@ export function createWatchLink(deps: WatchLinkDeps) {
     const recent = exercises
       .filter((e) => e.last_performed_days_ago != null)
       .sort((a, b) => a.last_performed_days_ago! - b.last_performed_days_ago!)
-      .slice(0, PREFILL_LIMIT)
+      .slice(0, LAST_TIME_LIMIT)
       .map((e) => e.id)
     const wanted = new Set([...recent, ...(workout?.exercises ?? []).map((we) => we.exercise.id)])
     // Read each time: an edit to any older day can change one. One after the
     // other, so a set being saved waits for one short read at most.
-    const prefills = new Map<number, WatchForm | null>()
-    for (const id of wanted) prefills.set(id, await s.api.getPrefill(id, date))
+    const lastTimes = new Map<number, LastTime>()
+    for (const id of wanted) lastTimes.set(id, await s.api.getLastTime(id, date))
 
     return buildWatchState({
       account: s.account,
@@ -108,7 +115,7 @@ export function createWatchLink(deps: WatchLinkDeps) {
       date,
       workout,
       exercises,
-      prefills,
+      lastTimes,
       settings,
       mark: deps.timer.getMark(),
       theme,

@@ -32,6 +32,13 @@ data.
    on the iPhone, or run the LiftWatch scheme with the watch as destination.
 7. To add the circle: hold the watch face, Edit, Complications, LIFT.
 
+## Using it
+
+- Add exercise has a search over every exercise, and each category has one over
+  its own. Both work without the phone.
+- Swipe a logged set left for Edit and Delete.
+- Swipe the form left for the last session and the top weights.
+
 ## How it works
 
 | Piece | Where |
@@ -46,6 +53,8 @@ data.
 - A set goes on the watch's own queue first and shows at once. It leaves the
   queue when a later state says the phone saved it. Resends are harmless: the
   phone recognises a set by its tap time.
+- An edit or a delete names its set by that tap time. If it reaches the phone
+  before the set does, it waits for the set, for up to a day.
 - iOS can receive a set while the phone app is closed without running its
   JavaScript. The set is then stored on the phone and saved the next time the
   app opens.
@@ -57,4 +66,5 @@ data.
 - Apple limits how often the phone may wake the watch face circle, to about 50
   times a day. Sets logged on the watch do not count toward it.
 - Changing the theme shows on the watch right away. The phone needs a restart.
-- Editing and deleting sets, notes and history stay on the phone.
+- Notes, planned sets and older sessions are changed on the phone. The watch edits
+  and deletes only logged sets of the day it shows.

@@ -53,8 +53,10 @@ function sessionFor({ accountKey, api }: AccountEngineSession): WatchSession {
       logSet: (date, exerciseId, input) => api.logSet(date, exerciseId, input),
       listExercises: () => api.listExercises(),
       getSettings: () => api.query<UserSettings>({ kind: "settings" }),
-      getPrefill: async (exerciseId, date) =>
-        (await api.query<LastTime>({ kind: "last_time", exercise_id: exerciseId, date })).prefill,
+      updateSet: (id, patch) => api.updateSet(id, patch),
+      deleteSet: (id) => api.deleteSet(id),
+      getLastTime: (exerciseId, date) =>
+        api.query<LastTime>({ kind: "last_time", exercise_id: exerciseId, date }),
     },
   }
 }

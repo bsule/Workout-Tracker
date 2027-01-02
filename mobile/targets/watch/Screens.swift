@@ -1,11 +1,11 @@
 import SwiftUI
-import WatchKit
 
 enum Route: Hashable {
   case timer
   case picker
   case category(String)
   case logger(Int)
+  case history(Int)
 }
 
 @main
@@ -53,7 +53,8 @@ struct RootView: View {
         case .timer: TimerScreen()
         case .picker: PickerScreen(path: $path)
         case .category(let id): CategoryScreen(id: id, path: $path)
-        case .logger(let id): LoggerScreen(exerciseId: id)
+        case .logger(let id): LoggerScreen(exerciseId: id, path: $path)
+        case .history(let id): HistoryScreen(exerciseId: id)
         }
       }
     }
@@ -87,7 +88,9 @@ struct TodayScreen: View {
   var body: some View {
     Screen(title: "Today") {
       if let timer = day.timer {
-        NavigationLink(value: Route.timer) { TimerCard(timer: timer) }
+        // Back to the exercise being rested from. Its timer line opens Rest.
+        let current = day.exercises.first { $0.name == timer.name }
+        NavigationLink(value: current.map { Route.logger($0.id) } ?? .timer) { TimerCard(timer: timer) }
           .buttonStyle(CardButton())
       }
       if day.exercises.isEmpty {
@@ -165,14 +168,15 @@ struct ExerciseCard: View {
   }
 }
 
-/// Sets of this account the phone has not confirmed.
+/// Sets and changes of this account the phone has not confirmed.
 struct WaitingNote: View {
   @EnvironmentObject private var store: WatchStore
 
   var body: some View {
-    let count = store.waitingHere.filter { $0.kind == .set }.count
-    if count > 0 {
-      Note(count == 1 ? "1 set waiting for your iPhone" : "\(count) sets waiting for your iPhone", size: 11)
+    let waiting = store.waitingHere.filter { $0.kind != .reset && $0.kind != .stop }
+    if !waiting.isEmpty {
+      let what = waiting.allSatisfy { $0.kind == .set } ? "set" : "change"
+      Note("\(waiting.count) \(what)\(waiting.count == 1 ? "" : "s") waiting for your iPhone", size: 11)
     }
   }
 }
@@ -192,12 +196,10 @@ struct TimerScreen: View {
           .frame(maxWidth: .infinity)
         HStack(spacing: 8) {
           Button("Reset") {
-            WKInterfaceDevice.current().play(.click)
             store.resetTimer()
           }
           .buttonStyle(OutlineButton())
           Button("Stop") {
-            WKInterfaceDevice.current().play(.click)
             store.stopTimer()
             dismiss()
           }
@@ -234,24 +236,69 @@ struct TimerScreen: View {
 struct PickerScreen: View {
   @Binding var path: [Route]
   @EnvironmentObject private var store: WatchStore
+  @State private var query = ""
 
   var body: some View {
     let library = store.state?.library ?? []
     let recent = library.filter { $0.ago != nil }.sorted { ($0.ago ?? 0) < ($1.ago ?? 0) }.prefix(12)
     let used = Set(library.map(\.category))
     Screen(title: "Exercise") {
-      if !recent.isEmpty {
-        SectionLabel(text: "Recent")
-        ForEach(recent) { item in LibraryRow(item: item, path: $path) }
-      }
-      SectionLabel(text: "All").padding(.top, 4)
-      ForEach((store.state?.categories ?? []).filter { used.contains($0.id) }) { category in
-        NavigationLink(value: Route.category(category.id)) {
-          Card { CategoryPill(category: category) }
+      SearchField(query: $query)
+      if !query.isEmpty {
+        LibraryList(items: library.matching(query), path: $path)
+      } else {
+        if !recent.isEmpty {
+          SectionLabel(text: "Recent")
+          ForEach(recent) { item in LibraryRow(item: item, path: $path) }
         }
-        .buttonStyle(CardButton())
+        SectionLabel(text: "All").padding(.top, 4)
+        ForEach((store.state?.categories ?? []).filter { used.contains($0.id) }) { category in
+          NavigationLink(value: Route.category(category.id)) {
+            Card { CategoryPill(category: category) }
+          }
+          .buttonStyle(CardButton())
+        }
       }
     }
+  }
+}
+
+/// Opens the watch's own typing page, and shows what was searched for.
+struct SearchField: View {
+  @Binding var query: String
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    HStack(spacing: 0) {
+      TextFieldLink(prompt: Text("Search exercises")) {
+        HStack(spacing: 6) {
+          Image(systemName: "magnifyingglass")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(theme.muted)
+          Text(query.isEmpty ? "Search" : query)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(query.isEmpty ? theme.muted : theme.foreground)
+            .lineLimit(1)
+          Spacer(minLength: 0)
+        }
+        .padding(.leading, 10)
+        .frame(maxWidth: .infinity, minHeight: 38)
+      } onSubmit: {
+        query = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+      }
+      .buttonStyle(CardButton())
+      if !query.isEmpty {
+        Button { query = "" } label: {
+          Image(systemName: "xmark")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(theme.muted)
+            .frame(width: 38, height: 38)
+        }
+        .buttonStyle(CardButton())
+        .accessibilityLabel("Clear search")
+      }
+    }
+    .outlined(theme.line(0.12))
   }
 }
 
@@ -259,16 +306,27 @@ struct CategoryScreen: View {
   let id: String
   @Binding var path: [Route]
   @EnvironmentObject private var store: WatchStore
+  @State private var query = ""
 
   var body: some View {
     let label = store.category(id)?.label ?? id
+    let items = (store.state?.library ?? []).filter { $0.category == id }
     Screen(title: label) {
-      // A phone library can hold hundreds: build only the rows on screen.
-      LazyVStack(spacing: 8) {
-        ForEach((store.state?.library ?? []).filter { $0.category == id }) { item in
-          LibraryRow(item: item, path: $path)
-        }
-      }
+      SearchField(query: $query)
+      LibraryList(items: query.isEmpty ? items : items.matching(query), path: $path)
+    }
+  }
+}
+
+struct LibraryList: View {
+  let items: [PhoneState.LibraryItem]
+  @Binding var path: [Route]
+
+  var body: some View {
+    if items.isEmpty { Note("No exercises found").padding(.vertical, 8) }
+    // A phone library can hold hundreds: build only the rows on screen.
+    LazyVStack(spacing: 8) {
+      ForEach(items) { item in LibraryRow(item: item, path: $path) }
     }
   }
 }

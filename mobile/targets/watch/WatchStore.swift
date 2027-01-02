@@ -72,6 +72,26 @@ final class WatchStore: NSObject, ObservableObject {
     }
   }
 
+  func editSet(_ row: DayView.Row, of exercise: DayView.Exercise, weight: Double, reps: Int) {
+    guard let state else { return }
+    add(.edit, name: exercise.name) {
+      $0.exerciseId = exercise.id
+      $0.target = row.at
+      $0.setId = row.setId
+      $0.weight = weight
+      $0.unit = state.unit
+      $0.reps = reps
+    }
+  }
+
+  func deleteSet(_ row: DayView.Row, of exercise: DayView.Exercise) {
+    add(.delete, name: exercise.name) {
+      $0.exerciseId = exercise.id
+      $0.target = row.at
+      $0.setId = row.setId
+    }
+  }
+
   func resetTimer() { add(.reset, name: day?.timer?.name ?? "") { _ in } }
 
   func stopTimer() { add(.stop, name: day?.timer?.name ?? "") { _ in } }
@@ -138,8 +158,10 @@ final class WatchStore: NSObject, ObservableObject {
     defaults.set(data, forKey: "state")
 
     let gone = waiting.filter { saved.contains($0.id) }
-    if let lost = gone.first(where: { next.rejected.contains($0.id) && $0.kind == .set }) {
-      problem = "Your iPhone couldn't save a set of \(lost.name). The exercise may have been deleted."
+    if let lost = gone.first(where: { next.rejected.contains($0.id) }) {
+      problem = lost.kind == .edit
+        ? "Your iPhone couldn't change a set of \(lost.name). It may have been deleted."
+        : "Your iPhone couldn't save a set of \(lost.name). The exercise may have been deleted."
     }
     if !gone.isEmpty {
       waiting.removeAll { saved.contains($0.id) }

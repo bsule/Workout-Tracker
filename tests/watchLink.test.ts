@@ -21,7 +21,12 @@ function row(at: number, weight: number, reps: number, planned = false): any {
   return { id: nextId++, weight, reps, is_planned: planned, created_at: iso(at), is_pr: false }
 }
 function workoutOf(sets: any[], over: object = {}): any {
-  return { id: 5, date: DATE, status: "active", exercises: [{ id: 9, exercise: bench, sets }], ...over }
+  return { id: 5, date: DATE, status: "active", exercises: [{ id: 9, exercise: bench, sets, note: "" }], ...over }
+}
+const lastTime = (prefill: any, over: object = {}): any => ({ last: null, top: [], positions: [], prefill, ...over })
+function change(kind: "edit" | "delete", over: object = {}): WatchEntry {
+  const values = kind === "edit" ? { weight: 230, unit: "lb", reps: 4 } : {}
+  return { id: kind, account: "7", kind, at: T0 + 50, date: DATE, exerciseId: 1, target: T0, setId: null, ...values, ...over } as WatchEntry
 }
 function setEntry(over: object = {}): WatchEntry {
   return {
@@ -49,7 +54,11 @@ function fakeApi(initial: any = null) {
     },
     listExercises: async () => [bench] as any,
     getSettings: async () => ({ weight_unit: "lb", first_day_of_week: 0 }) as any,
-    getPrefill: async () => ({ weight: toKg(185, "lb"), reps: 8 }),
+    getLastTime: async () => lastTime({ weight: toKg(185, "lb"), reps: 8 }),
+    updateSet: async (id: number, p: any) => void Object.assign(db.workout.exercises[0].sets.find((s: any) => s.id === id), p),
+    deleteSet: async (id: number) => {
+      db.workout.exercises[0].sets = db.workout.exercises[0].sets.filter((s: any) => s.id !== id)
+    },
   }
   return { db, api }
 }
@@ -121,8 +130,38 @@ describe("applyWatchEntry", () => {
     expect(b.calls).toEqual([])
   })
 
+  it("edits and deletes the set that was tapped, and nothing when it runs again", async () => {
+    const { db, api } = fakeApi(workoutOf([row(T0 - 9, 100, 5), row(T0, 100, 5), row(0, 90, 5, true)]))
+    const { timer } = fakeTimer()
+    const run = (e: WatchEntry) => applyWatchEntry(e, api, timer, () => T0 + 100)
+    const id = db.workout.exercises[0].sets[1].id
+    expect(await run(change("edit", { setId: id }))).toBe("saved")
+    expect(db.workout.exercises[0].sets[1]).toMatchObject({ id, weight: toKg(230, "lb"), reps: 4, created_at: iso(T0) })
+    expect(await run(change("delete", { setId: id }))).toBe("saved")
+    expect(await run(change("delete", { setId: id }))).toBe("saved")
+    expect(db.workout.exercises[0].sets.map((s: any) => s.weight)).toEqual([100, 90])
+    expect(await run(change("edit", { setId: id }))).toBe("rejected")
+  })
+
+  it("keeps the stored weight when an edit changes only the reps", async () => {
+    const { db, api } = fakeApi(workoutOf([row(T0, 100, 5)]))
+    await applyWatchEntry(change("edit", { weight: 220.5, reps: 6 }), api, fakeTimer().timer, () => T0 + 100)
+    expect(db.workout.exercises[0].sets[0]).toMatchObject({ weight: 100, reps: 6 })
+  })
+
+  it("tells imported sets that share a time apart by id, or leaves them alone", async () => {
+    const { db, api } = fakeApi(workoutOf([row(T0, 100, 5), row(T0, 110, 5)]))
+    const run = (setId: number) => applyWatchEntry(change("delete", { setId }), api, fakeTimer().timer, () => T0 + 100)
+    await run(-1)
+    expect(db.workout.exercises[0].sets).toHaveLength(2)
+    await run(db.workout.exercises[0].sets[1].id)
+    expect(db.workout.exercises[0].sets.map((s: any) => s.weight)).toEqual([100])
+  })
+
   it("parses only entries it understands", () => {
     expect(parseWatchEntry(JSON.stringify(setEntry()))).toEqual(setEntry())
+    for (const e of [change("edit", { setId: 4 }), change("delete")]) expect(parseWatchEntry(JSON.stringify(e))).toEqual(e)
+    expect(parseWatchEntry(JSON.stringify(change("delete", { target: undefined })))).toBeNull()
     for (const bad of ["", "null", "{}", JSON.stringify(setEntry({ unit: "stone" })), JSON.stringify(setEntry({ date: "today" }))]) {
       expect(parseWatchEntry(bad)).toBeNull()
     }
@@ -132,7 +171,7 @@ describe("applyWatchEntry", () => {
 describe("watch state", () => {
   const base = {
     account: "7", now: T0, date: DATE, workout: null, exercises: [bench] as any,
-    prefills: new Map(), settings: { weight_unit: "lb", first_day_of_week: 0 } as any,
+    lastTimes: new Map(), settings: { weight_unit: "lb", first_day_of_week: 0 } as any,
     mark: null, theme: "dark" as const, categories: deriveCategoryStyles(stateFromEntries({})), rejected: [],
   }
 
@@ -162,11 +201,26 @@ describe("watch state", () => {
 
   it("seeds the form like the phone: planned, then last set, then last session", () => {
     const form = (sets: any[], prefill: any = null) =>
-      buildWatchState({ ...base, workout: workoutOf(sets), prefills: new Map([[1, prefill]]) }).exercises[0].form
+      buildWatchState({ ...base, workout: workoutOf(sets), lastTimes: new Map([[1, lastTime(prefill)]]) }).exercises[0].form
     const last = row(T0, toKg(205, "lb"), 6)
     expect(form([last, row(0, toKg(225, "lb"), 3, true)])).toEqual({ weight: 225, reps: 3 })
     expect(form([last])).toEqual({ weight: 205, reps: 6 })
-    expect(form([], { weight: toKg(185, "lb"), reps: 8 })).toEqual({ weight: 185, reps: 8 })
+    const fresh = buildWatchState({ ...base, lastTimes: new Map([[1, lastTime({ weight: toKg(185, "lb"), reps: 8 })]]) })
+    expect(fresh.library[0].form).toEqual({ weight: 185, reps: 8 })
+  })
+
+  it("sends last time and the top weights in the display unit, and hides an emptied exercise", () => {
+    const data = lastTime(null, {
+      last: { date: "2026-12-28", sets: [{ id: 1, weight: toKg(185, "lb"), reps: 8 }] },
+      top: [{ weightKg: toKg(225, "lb"), reps: 3, date: "2026-12-01" }],
+    })
+    const state = buildWatchState({ ...base, workout: workoutOf([]), lastTimes: new Map([[1, data]]) })
+    expect(state.library[0].history).toEqual({
+      last: { date: "2026-12-28", sets: [{ weight: 185, reps: 8 }] },
+      top: [{ weight: 225, reps: 3, date: "2026-12-01" }],
+    })
+    expect(state.exercises).toEqual([])
+    expect(buildWatchState(base).library[0].history).toBeNull()
   })
 
   it("keeps a workout that crosses midnight on its day", () => {
@@ -244,6 +298,19 @@ describe("createWatchLink", () => {
     expect(t.db.workout.exercises[0].sets.map((s: any) => s.created_at)).toEqual([iso(T0), iso(T0 + 1)])
   })
 
+  it("holds a change until its set arrives, and applies both in the order they were tapped", async () => {
+    const t = setup()
+    t.push(change("edit"))
+    await t.link.bind(t.session)
+    expect(t.box.entries).toHaveLength(1)
+    t.push(change("delete", { id: "d", at: T0 + 60, target: T0 + 1 }))
+    t.push(setEntry())
+    t.push(setEntry({ id: "b", at: T0 + 1 }))
+    await t.link.received()
+    expect(t.box.entries).toEqual([])
+    expect(t.db.workout.exercises[0].sets).toMatchObject([{ weight: toKg(230, "lb"), reps: 4 }])
+  })
+
   it("reports a set it can never save", async () => {
     const t = setup()
     t.push(setEntry({ exerciseId: 99 }))
@@ -270,7 +337,7 @@ describe("createWatchLink", () => {
     const t = setup()
     await t.link.bind(t.session)
     expect(t.box.sent[0].state.library[0].form).toEqual({ weight: 185, reps: 8 })
-    t.api.getPrefill = async () => ({ weight: toKg(190, "lb"), reps: 8 })
+    t.api.getLastTime = async () => lastTime({ weight: toKg(190, "lb"), reps: 8 })
     t.link.changed()
     await vi.advanceTimersByTimeAsync(COMMIT_DELAY_MS + 1)
     expect(t.box.sent[1].state.library[0].form).toEqual({ weight: 190, reps: 8 })
