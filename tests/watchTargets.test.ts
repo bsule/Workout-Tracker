@@ -1,13 +1,16 @@
-/** The watch targets share code by copy, and state by JSON shape. */
-import { readFileSync } from "node:fs"
+/** The watch targets share Swift files by link, and state by JSON shape. */
+import { readFileSync, readlinkSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { signedOutState } from "../mobile/src/watch/state"
 
 const read = (path: string) => readFileSync(new URL(`../mobile/targets/${path}`, import.meta.url), "utf8")
 
 describe("watch targets", () => {
-  it("WatchShared.swift is the same file in both targets", () => {
-    expect(read("watch-widget/WatchShared.swift")).toBe(read("watch/WatchShared.swift"))
+  it("shared Swift files are links, so there is one copy of each", () => {
+    const link = (path: string) => readlinkSync(new URL(`../mobile/targets/${path}`, import.meta.url))
+    expect(link("watch-widget/WatchShared.swift")).toBe("../watch/WatchShared.swift")
+    expect(link("watch-widget/LiftMark.swift")).toBe("../rest-timer/LiftMark.swift")
+    expect(link("watch/LiftMark.swift")).toBe("../rest-timer/LiftMark.swift")
   })
 
   it("PhoneState.swift reads every top-level field the phone sends, and no other", () => {

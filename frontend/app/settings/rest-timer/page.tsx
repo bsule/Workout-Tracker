@@ -1,15 +1,13 @@
 "use client"
 
-import { useState } from "react"
 import {
   SettingsFooter,
   SettingsGroup,
   SettingsHeading,
   SettingsPage,
   SwitchRow,
-  ValueRow,
 } from "@/components/settings/SettingRows"
-import { PopupActions, PopupModal, modalInputClass } from "@/components/settings/PopupModal"
+import { EditValueRow } from "@/components/settings/EditValueRow"
 import {
   useRestTimerCutoffS,
   useRestTimerEnabled,
@@ -28,38 +26,9 @@ export default function RestTimerSettingsPage() {
   const restTimerEnabled = useRestTimerEnabled()
   const restTimerCutoffS = useRestTimerCutoffS()
 
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [draft, setDraft] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  function openEditor() {
-    setDraft(formatCutoff(restTimerCutoffS))
-    setError(null)
-    setEditorOpen(true)
-  }
-
   async function setEnabled(on: boolean) {
     if (on === restTimerEnabled) return
     await update({ rest_timer_activity: on })
-  }
-
-  async function save() {
-    const typed = checkCutoff(draft)
-    if ("error" in typed) {
-      setError(typed.error)
-      return
-    }
-    const { secs } = typed
-    setBusy(true)
-    try {
-      if (secs !== restTimerCutoffS) {
-        await update({ rest_timer_cutoff_s: secs })
-      }
-      setEditorOpen(false)
-    } finally {
-      setBusy(false)
-    }
   }
 
   return (
@@ -73,10 +42,16 @@ export default function RestTimerSettingsPage() {
           onChange={(v) => void setEnabled(v)}
         />
         {restTimerEnabled && (
-          <ValueRow
+          <EditValueRow
             label="Hide timer after"
             value={formatCutoff(restTimerCutoffS)}
-            onPress={openEditor}
+            initial={formatCutoff(restTimerCutoffS)}
+            placeholder="6:00"
+            help={`Minutes, or minutes and seconds. From ${formatCutoff(CUTOFF_MIN_S)} to ${formatCutoff(CUTOFF_MAX_S)}. Applies from your next set.`}
+            check={checkCutoff}
+            onSave={async ({ secs }) => {
+              if (secs !== restTimerCutoffS) await update({ rest_timer_cutoff_s: secs })
+            }}
           />
         )}
       </SettingsGroup>
@@ -90,34 +65,6 @@ export default function RestTimerSettingsPage() {
         time since your last set shows under the set list and hides after{" "}
         {TICKER_HIDE_AFTER_S / 60} minutes.
       </SettingsFooter>
-
-      <PopupModal open={editorOpen} title="Hide timer after" onClose={() => setEditorOpen(false)}>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void save()
-          }}
-        >
-          <input
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              setError(null)
-            }}
-            autoFocus
-            type="text"
-            placeholder="6:00"
-            className={modalInputClass}
-          />
-          <p className="text-xs text-muted-foreground">
-            Minutes, or minutes and seconds. From {formatCutoff(CUTOFF_MIN_S)} to{" "}
-            {formatCutoff(CUTOFF_MAX_S)}. Applies from your next set.
-          </p>
-          {error && <p className="text-xs text-destructive">{error}</p>}
-          <PopupActions onCancel={() => setEditorOpen(false)} disabled={busy} saving={busy} />
-        </form>
-      </PopupModal>
     </SettingsPage>
   )
 }

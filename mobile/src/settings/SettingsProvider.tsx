@@ -27,21 +27,10 @@ function EngineSettingsProvider({ children }: { children: ReactNode }) {
   // for a signed-in account. A failed read goes to the error boundary rather
   // than swapping the weight unit under the user.
   const settings = queryValue(state, SIGNED_OUT_SETTINGS)
-  const value = useMemo<SettingsValue>(
-    () => readSettings(settings),
-    [
-      settings.weight_unit,
-      settings.weight_step_kg,
-      settings.weight_step_lb,
-      settings.first_day_of_week,
-      settings.show_position_prs,
-      settings.show_rest_time,
-      settings.show_time_since_last_set,
-      settings.show_last_time,
-      settings.rest_timer_activity,
-      settings.rest_timer_cutoff_s,
-    ]
-  )
+  // Every engine refetch makes a new object. By content, so the screens that
+  // use a setting re-render only when one really changed.
+  const content = JSON.stringify(readSettings(settings))
+  const value = useMemo(() => JSON.parse(content) as SettingsValue, [content])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

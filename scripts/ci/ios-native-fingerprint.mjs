@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
-import {appendFileSync,readFileSync} from 'node:fs'
+import {appendFileSync,readFileSync,readlinkSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 
 // Fail closed: everything is native unless explicitly known to be bundle-only
@@ -27,7 +27,8 @@ export function iosNativeFingerprint(root, settings, revision) {
     : git('ls-files','--stage','-z').split('\0').filter(Boolean).map(entry => {
       const [meta,path] = entry.split('\t'); const [mode,,stage] = meta.split(' ')
       if(stage !== '0') throw Error(`Unmerged input: ${path}`)
-      const contents = readFileSync(`${root}/${path}`)
+      // Git stores a link (mode 120000) as the path it points to.
+      const contents = mode === '120000' ? Buffer.from(readlinkSync(`${root}/${path}`)) : readFileSync(`${root}/${path}`)
       const oid = createHash('sha1').update(`blob ${contents.length}\0`).update(contents).digest('hex')
       return {path,mode,oid}
     })

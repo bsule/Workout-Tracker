@@ -6,17 +6,15 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
 import type { Category } from "@lift/core"
 import { canResetCategory } from "@lift/core/categoryStyles"
 import { Button } from "../components/Button"
-import { PopupModal } from "../components/PopupModal"
+import { PopupActions, PopupInput, PopupModal } from "../components/PopupModal"
 import { DUR, LIST_ANIM, deferPastAnimation } from "../anim"
 import { theme, line } from "../theme/theme"
-import { overlayCardStyles } from "../components/OverlayCard"
 import {
   COLOR_PALETTE,
   useCategoryStyles,
@@ -227,15 +225,13 @@ function CategoryEditorModal({
   const canSave = label.trim().length > 0
   return (
     <PopupModal visible={visible} title={title} onClose={onCancel}>
-      <TextInput
+      <PopupInput
         value={label}
         onChangeText={setLabelDraft}
         placeholder="Label"
-        placeholderTextColor={theme.colors.muted}
         autoCapitalize="words"
         autoCorrect={false}
         autoFocus
-        style={styles.modalInput}
       />
       <Text style={styles.paletteLabel}>Color</Text>
       <View style={styles.palette}>
@@ -255,20 +251,7 @@ function CategoryEditorModal({
         })}
       </View>
 
-      <View style={styles.modalActions}>
-        <Button
-          label="Cancel"
-          variant="secondary"
-          onPress={onCancel}
-          style={{ flex: 1 }}
-        />
-        <Button
-          label="Save"
-          onPress={() => onSave(label, color)}
-          disabled={!canSave}
-          style={{ flex: 1 }}
-        />
-      </View>
+      <PopupActions onCancel={onCancel} onSave={() => onSave(label, color)} disabled={!canSave} />
       {(canReset || canDelete) && (
         <View style={styles.modalSecondaryActions}>
           {canReset && (
@@ -350,7 +333,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
-  modalInput: { ...overlayCardStyles.input, fontSize: theme.fontSize.base },
   paletteLabel: {
     color: theme.colors.muted,
     fontSize: theme.fontSize.xs,
@@ -372,7 +354,6 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: theme.colors.foreground,
   },
-  modalActions: overlayCardStyles.actions,
   modalSecondaryActions: {
     flexDirection: "row",
     gap: theme.spacing[3],

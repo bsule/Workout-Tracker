@@ -154,6 +154,12 @@ describe("watch state", () => {
     expect(step({ weight_unit: "kg", ...own })).toBe(1.25)
   })
 
+  it("sends the phone's own starting values for an exercise with no history", () => {
+    const state = buildWatchState(base)
+    expect(state.library[0].form).toBeNull()
+    expect(state.defaults).toEqual({ lift: { weight: 0, reps: 8 }, cardio: { weight: 20, reps: 5 } })
+  })
+
   it("seeds the form like the phone: planned, then last set, then last session", () => {
     const form = (sets: any[], prefill: any = null) =>
       buildWatchState({ ...base, workout: workoutOf(sets), prefills: new Map([[1, prefill]]) }).exercises[0].form
@@ -258,6 +264,16 @@ describe("createWatchLink", () => {
     await vi.advanceTimersByTimeAsync(COMMIT_DELAY_MS + 1)
     expect(t.box.sent).toHaveLength(2)
     expect(t.box.sent[1].urgent).toBe(true)
+  })
+
+  it("follows an edit to an older day", async () => {
+    const t = setup()
+    await t.link.bind(t.session)
+    expect(t.box.sent[0].state.library[0].form).toEqual({ weight: 185, reps: 8 })
+    t.api.getPrefill = async () => ({ weight: toKg(190, "lb"), reps: 8 })
+    t.link.changed()
+    await vi.advanceTimersByTimeAsync(COMMIT_DELAY_MS + 1)
+    expect(t.box.sent[1].state.library[0].form).toEqual({ weight: 190, reps: 8 })
   })
 
   it("empties the watch on sign-out, but not on a cold start before the user is known", async () => {

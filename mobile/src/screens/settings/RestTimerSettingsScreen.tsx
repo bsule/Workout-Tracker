@@ -1,15 +1,12 @@
-import { useState } from "react"
-import { LayoutAnimation, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
+import { LayoutAnimation, Platform, ScrollView, View } from "react-native"
 import { useWorkoutApi } from "@lift/engine-client/react"
 import { guardWrite, reportWriteError } from "../../components/writeError"
-import { DUR, EXPAND_ANIM, deferPastAnimation } from "../../anim"
-import { Button } from "../../components/Button"
-import { PopupModal } from "../../components/PopupModal"
+import { EXPAND_ANIM } from "../../anim"
+import { EditValueRow } from "../../components/EditValueRow"
 import {
   SettingsFooter,
   SettingsGroup,
   SwitchRow,
-  ValueRow,
 } from "../../components/SettingRows"
 import {
   checkCutoff,
@@ -20,7 +17,6 @@ import {
 } from "../../restTimer"
 import { useSettings } from "../../settings/SettingsProvider"
 import { theme } from "../../theme/theme"
-import { overlayCardStyles } from "../../components/OverlayCard"
 import { settingsPageStyles } from "./GeneralSettingsScreen"
 
 export function RestTimerSettingsScreen() {
@@ -41,34 +37,12 @@ export function RestTimerSettingsScreen() {
     )
   }
 
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [draft, setDraft] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  function openEditor() {
-    setDraft(formatCutoff(restTimerCutoffS))
-    setError(null)
-    setEditorOpen(true)
-  }
-  function save() {
-    const typed = checkCutoff(draft)
-    if ("error" in typed) {
-      setError(typed.error)
-      return
-    }
-    const { secs } = typed
-    setEditorOpen(false)
-    // The store commit re-renders every settings consumer; let the popup
-    // fade out first.
-    if (secs !== restTimerCutoffS) {
-      deferPastAnimation(() => {
-        guardWrite(api.updateSettings({ rest_timer_cutoff_s: secs }), "Couldn't save setting")
-      }, DUR.fade)
-    }
-  }
-
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <ScrollView contentContainerStyle={settingsPageStyles.wrap}>
+      <ScrollView
+        contentContainerStyle={settingsPageStyles.wrap}
+        keyboardShouldPersistTaps="always"
+      >
         <SettingsGroup>
           <SwitchRow
             label="Rest timer outside the app"
@@ -76,10 +50,18 @@ export function RestTimerSettingsScreen() {
             onChange={setEnabled}
           />
           {restTimerEnabled && (
-            <ValueRow
+            <EditValueRow
               label="Hide timer after"
               value={formatCutoff(restTimerCutoffS)}
-              onPress={openEditor}
+              initial={formatCutoff(restTimerCutoffS)}
+              placeholder="6:00"
+              keyboardType="numbers-and-punctuation"
+              help={`Minutes, or minutes and seconds. From ${formatCutoff(CUTOFF_MIN_S)} to ${formatCutoff(CUTOFF_MAX_S)}. Applies from your next set.`}
+              check={checkCutoff}
+              onSave={({ secs }) => {
+                if (secs === restTimerCutoffS) return
+                guardWrite(api.updateSettings({ rest_timer_cutoff_s: secs }), "Couldn't save setting")
+              }}
             />
           )}
         </SettingsGroup>
@@ -92,46 +74,6 @@ export function RestTimerSettingsScreen() {
             : ""}
         </SettingsFooter>
       </ScrollView>
-
-      <PopupModal visible={editorOpen} title="Hide timer after" onClose={() => setEditorOpen(false)}>
-        <TextInput
-          value={draft}
-          onChangeText={(t) => {
-            setDraft(t)
-            setError(null)
-          }}
-          autoFocus
-          selectTextOnFocus
-          autoCorrect={false}
-          keyboardType="numbers-and-punctuation"
-          returnKeyType="done"
-          onSubmitEditing={save}
-          placeholder="6:00"
-          placeholderTextColor={theme.colors.muted}
-          style={styles.input}
-        />
-        <Text style={styles.help}>
-          Minutes, or minutes and seconds. From {formatCutoff(CUTOFF_MIN_S)} to{" "}
-          {formatCutoff(CUTOFF_MAX_S)}. Applies from your next set.
-        </Text>
-        {error && <Text style={styles.error}>{error}</Text>}
-        <View style={styles.actions}>
-          <Button
-            label="Cancel"
-            variant="secondary"
-            onPress={() => setEditorOpen(false)}
-            style={{ flex: 1 }}
-          />
-          <Button label="Save" onPress={save} disabled={!draft.trim()} style={{ flex: 1 }} />
-        </View>
-      </PopupModal>
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  input: { ...overlayCardStyles.input, fontSize: theme.fontSize.base },
-  help: { color: theme.colors.muted, fontSize: theme.fontSize.xs, lineHeight: 17 },
-  error: { color: theme.colors.destructive, fontSize: theme.fontSize.xs },
-  actions: overlayCardStyles.actions,
-})

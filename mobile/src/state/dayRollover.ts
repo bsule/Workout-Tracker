@@ -113,22 +113,25 @@ export function createDayRollover({
 
 export type DayRollover = ReturnType<typeof createDayRollover>
 
-/** When the newest logged set of a workout was saved. Planned rows carry a
- *  made-up time and do not count. */
-export function newestSetAt(
-  workout: {
-    exercises: readonly { sets: readonly { is_planned?: boolean; created_at: string }[] }[]
-  } | null
-): number | null {
-  let newest: number | null = null
-  for (const we of workout?.exercises ?? []) {
-    for (const s of we.sets) {
+/** The newest logged set of a workout: when it was saved, and its exercise's
+ *  row. Planned rows carry a made-up time and do not count. */
+export function newestSet<
+  E extends { sets: readonly { is_planned?: boolean; created_at: string }[] },
+>(workout: { exercises: readonly E[] } | null): { at: number; exercise: E } | null {
+  let newest: { at: number; exercise: E } | null = null
+  for (const exercise of workout?.exercises ?? []) {
+    for (const s of exercise.sets) {
       if (s.is_planned) continue
       const at = Date.parse(s.created_at)
-      if (Number.isFinite(at) && (newest == null || at > newest)) newest = at
+      if (Number.isFinite(at) && (!newest || at > newest.at)) newest = { at, exercise }
     }
   }
   return newest
+}
+
+/** When the newest logged set of a workout was saved. */
+export function newestSetAt(workout: Parameters<typeof newestSet>[0]): number | null {
+  return newestSet(workout)?.at ?? null
 }
 
 /** Holds the day while a stack screen covers `navigation`'s own route. */

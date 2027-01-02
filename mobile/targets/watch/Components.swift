@@ -13,7 +13,7 @@ struct OutlineButton: ButtonStyle {
       .lineLimit(1)
       .minimumScaleFactor(0.8)
       .frame(maxWidth: .infinity, minHeight: 40)
-      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(border, lineWidth: 1))
+      .outlined(border, radius: 10)
       .contentShape(Rectangle())
       .opacity(configuration.isPressed ? 0.6 : 1)
   }
@@ -36,6 +36,34 @@ struct CardButton: ButtonStyle {
   }
 }
 
+extension View {
+  /// The app's outlined box: a hairline border and no fill.
+  func outlined(_ color: Color, radius: CGFloat = Theme.radius, dash: [CGFloat] = []) -> some View {
+    overlay(
+      RoundedRectangle(cornerRadius: radius)
+        .strokeBorder(color, style: StrokeStyle(lineWidth: 1, dash: dash)))
+  }
+}
+
+/// Small grey text: an empty state or a side note.
+struct Note: View {
+  let text: String
+  let size: CGFloat
+  @Environment(\.theme) private var theme
+
+  init(_ text: String, size: CGFloat = 13) {
+    self.text = text
+    self.size = size
+  }
+
+  var body: some View {
+    Text(text)
+      .font(.system(size: size))
+      .foregroundStyle(theme.muted)
+      .multilineTextAlignment(.center)
+  }
+}
+
 struct Card<Content: View>: View {
   var padding: CGFloat = 10
   @ViewBuilder var content: Content
@@ -45,7 +73,7 @@ struct Card<Content: View>: View {
     content
       .padding(padding)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(theme.line(0.12), lineWidth: 1))
+      .outlined(theme.line(0.12))
   }
 }
 
@@ -130,13 +158,15 @@ struct ScreenBackground: View {
   }
 }
 
+/// 90 as "1:30".
+func clockText(_ seconds: Int) -> String {
+  "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+}
+
 /// A weight with two decimals at most and no trailing zeros, minutes as a
 /// clock. The phone has already rounded the weights it sends.
 func weightText(_ value: Double, cardio: Bool) -> String {
-  if cardio {
-    let seconds = Int((value * 60).rounded())
-    return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
-  }
+  if cardio { return clockText(Int((value * 60).rounded())) }
   var text = String(format: "%.2f", value)
   while text.hasSuffix("0") { text.removeLast() }
   if text.hasSuffix(".") { text.removeLast() }

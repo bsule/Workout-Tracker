@@ -3,10 +3,9 @@
 // saved entry leaves the watch's own queue when the next state arrives, so
 // that state must already include it.
 
-import type { Exercise, UserSettings, Workout } from "@lift/core/types"
+import type { Exercise, UserSettings } from "@lift/core/types"
 import { addDays } from "@lift/core/dates"
 import type { CategoryStylesView } from "@lift/core/categoryStyles"
-import type { TimerMark } from "@lift/core/restTimer"
 import type { ThemeMode } from "../theme/themeMode"
 import { applyWatchEntry, parseWatchEntry, type EntryApi, type EntryTimer } from "./entries"
 import { buildWatchState, signedOutState, watchDate, type WatchForm, type WatchState } from "./state"
@@ -38,7 +37,7 @@ export interface WatchSession {
 
 export interface WatchLinkDeps {
   native: WatchNative
-  timer: EntryTimer & { getMark(): TimerMark | null }
+  timer: EntryTimer
   theme(): Promise<ThemeMode>
   categories(): Promise<CategoryStylesView>
   today(): string
@@ -55,7 +54,6 @@ export function createWatchLink(deps: WatchLinkDeps) {
   let lastJson: string | null = null
   let lastFace: string | null = null
   let rejected: string[] = []
-  let prefills = new Map<string, WatchForm | null>()
 
   async function drain(s: WatchSession): Promise<boolean> {
     let changed = false
@@ -97,19 +95,12 @@ export function createWatchLink(deps: WatchLinkDeps) {
       .filter((e) => e.last_performed_days_ago != null)
       .sort((a, b) => a.last_performed_days_ago! - b.last_performed_days_ago!)
       .slice(0, PREFILL_LIMIT)
-    const wanted = new Map<number, string>()
-    for (const e of recent) wanted.set(e.id, `${date}:${e.id}:${e.last_performed_days_ago}`)
-    for (const we of workout?.exercises ?? []) {
-      if (!wanted.has(we.exercise.id)) wanted.set(we.exercise.id, `${date}:${we.exercise.id}:`)
-    }
-    const kept = new Map<string, WatchForm | null>()
-    const byId = new Map<number, WatchForm | null>()
-    for (const [id, key] of wanted) {
-      const value = prefills.has(key) ? prefills.get(key)! : await s.api.getPrefill(id, date)
-      kept.set(key, value)
-      byId.set(id, value)
-    }
-    prefills = kept
+      .map((e) => e.id)
+    const wanted = new Set([...recent, ...(workout?.exercises ?? []).map((we) => we.exercise.id)])
+    // Read each time: an edit to any older day can change one. One after the
+    // other, so a set being saved waits for one short read at most.
+    const prefills = new Map<number, WatchForm | null>()
+    for (const id of wanted) prefills.set(id, await s.api.getPrefill(id, date))
 
     return buildWatchState({
       account: s.account,
@@ -117,7 +108,7 @@ export function createWatchLink(deps: WatchLinkDeps) {
       date,
       workout,
       exercises,
-      prefills: byId,
+      prefills,
       settings,
       mark: deps.timer.getMark(),
       theme,
@@ -165,7 +156,6 @@ export function createWatchLink(deps: WatchLinkDeps) {
     /** The signed-in account's engine opened, or null on sign-out. */
     bind(next: WatchSession | null): Promise<void> {
       session = next
-      prefills = new Map()
       rejected = []
       lastJson = null
       if (next) {

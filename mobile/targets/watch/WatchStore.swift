@@ -37,6 +37,12 @@ final class WatchStore: NSObject, ObservableObject {
     refresh()
   }
 
+  /// The signed-in account's waiting entries. Another account's stay queued
+  /// until it signs in again.
+  var waitingHere: [Entry] { waiting.filter { $0.account == state?.account } }
+
+  func category(_ id: String) -> PhoneState.Category? { state?.categories.first { $0.id == id } }
+
   func activate() {
     UNUserNotificationCenter.current().delegate = self
     WCSession.default.delegate = self
@@ -152,14 +158,13 @@ final class WatchStore: NSObject, ObservableObject {
   /// Rebuilds the day, then the watch face circle and the buzz if they changed.
   func refresh() {
     let now = Date()
-    guard let state, let account = state.account else {
+    guard let state, state.account != nil else {
       if day != nil { day = nil }
       updateFace(nil)
       schedule(nil)
       return
     }
-    let mine = waiting.filter { $0.account == account }
-    let next = DayView(state: state, waiting: mine, now: now, today: dayString(now))
+    let next = DayView(state: state, waiting: waitingHere, now: now, today: dayString(now))
     if next != day { day = next }
     updateFace(next)
     schedule(next.timer)

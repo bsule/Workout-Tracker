@@ -10,7 +10,7 @@ import { isCardioCategory, seedSetForm, weightFieldValue } from "@lift/core/setL
 import { weightStep } from "@lift/core/units"
 import { darkColors, lightColors } from "../theme/themeColors"
 import type { ThemeMode } from "../theme/themeMode"
-import { RECENT_SET_MS, newestSetAt } from "../state/dayRollover"
+import { RECENT_SET_MS, newestSet, newestSetAt } from "../state/dayRollover"
 
 /** Weights are in the display unit (minutes for cardio). */
 export interface WatchSet {
@@ -40,7 +40,7 @@ export interface WatchLibraryItem {
   name: string
   category: string
   cardio: boolean
-  /** Null when the exercise has no history: the watch uses the defaults. */
+  /** Null when the exercise has no history: the watch uses `defaults`. */
   form: WatchForm | null
   /** Days since it was last done, or null. Recents sort by it. */
   ago: number | null
@@ -71,6 +71,8 @@ export interface WatchState {
   date: string
   unit: "kg" | "lb"
   step: number
+  /** Where the form starts for an exercise with no history. */
+  defaults: { lift: WatchForm; cardio: WatchForm }
   cutoffS: number
   lastSetAt: number | null
   timer: WatchTimer | null
@@ -98,6 +100,12 @@ export function watchTheme(mode: ThemeMode): WatchTheme {
   }
 }
 
+/** What seedSetForm gives with nothing logged. Sent, so the watch has no copy. */
+function defaultForm(isCardio: boolean): WatchForm {
+  return seedSetForm({ sets: [], isPlanned: false, history: [], top: null, workoutDate: null, isCardio })
+}
+const defaults = { lift: defaultForm(false), cardio: defaultForm(true) }
+
 /**
  * The day the watch shows. A workout that crosses midnight stays on the day it
  * started, by the app's own rule (dayRollover.ts): a set logged there in the
@@ -123,18 +131,11 @@ export function watchTimer(
   cutoffS: number,
   now: number
 ): WatchTimer | null {
-  let newest: { at: number; name: string } | null = null
-  for (const we of workout?.exercises ?? []) {
-    for (const s of we.sets) {
-      if (s.is_planned) continue
-      const at = Date.parse(s.created_at)
-      if (Number.isFinite(at) && (!newest || at > newest.at)) newest = { at, name: we.exercise.name }
-    }
-  }
+  const newest = newestSet(workout)
   const startedAt = tickerAnchor(newest?.at ?? null, mark, date)
   if (startedAt == null) return null
   const endsAt = startedAt + cutoffS * 1000
-  return now >= endsAt ? null : { name: newest?.name ?? "", startedAt, endsAt }
+  return now >= endsAt ? null : { name: newest?.exercise.exercise.name ?? "", startedAt, endsAt }
 }
 
 export interface WatchStateInput {
@@ -208,6 +209,7 @@ export function buildWatchState(input: WatchStateInput): WatchState {
     date,
     unit,
     step: weightStep(settings),
+    defaults,
     cutoffS,
     lastSetAt: newestSetAt(workout),
     timer: watchTimer(workout, date, input.mark, cutoffS, input.now),
@@ -232,6 +234,7 @@ export function signedOutState(theme: ThemeMode): WatchState {
     date: "",
     unit: "lb",
     step: 5,
+    defaults,
     cutoffS: 360,
     lastSetAt: null,
     timer: null,

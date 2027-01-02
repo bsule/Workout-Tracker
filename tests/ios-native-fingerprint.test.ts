@@ -1,5 +1,5 @@
 import {afterEach,expect,it} from 'vitest'
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync,renameSync,unlinkSync} from 'node:fs'
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync,renameSync,symlinkSync,unlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,dirname} from 'node:path'
 import {execFileSync} from 'node:child_process'
@@ -15,6 +15,8 @@ it('allows UI edits but rebuilds for native, unknown, codegen, dependency and bu
   const native=['crates/engine/src/lib.rs','Cargo.lock','rust-toolchain.toml','mobile/modules/rest-timer/ios/Timer.swift','mobile/modules/lift-engine/index.ts','mobile/targets/timer/Widget.swift','mobile/app.json','mobile/package.json','package-lock.json','mobile/metro.config.js','scripts/engine/prepare-native.mjs','.github/workflows/build-ios-unsigned.yml','mobile/assets/icon.png','mobile/src/specs/Engine.ts','mobile/src/NativeEngine.ts','mobile/src/TimerNativeComponent.ts','unknown.config']
   const bundle=['mobile/src/components/CategoryChips.tsx','packages/core/src/format.ts','packages/engine-client/src/hooks.ts','mobile/App.tsx','mobile/index.ts','README.md','docs/development.md']
   for(const path of [...native,...bundle])put(path)
+  // A shared Swift file: the worktree and the commit must hash it alike.
+  symlinkSync('../rest-timer/Widget.swift',join(root,'mobile/targets/timer/Linked.swift'))
   git('add','.')
   const settings={configuration:'Release',toolchain:'macOS-arm64-Xcode26.6'}
   const fingerprint=()=>iosNativeFingerprint(root,settings)

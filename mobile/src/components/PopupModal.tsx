@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { ScrollView, StyleSheet, Text } from "react-native"
+import { ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { Button } from "./Button"
 import { OverlayCard, overlayCardStyles } from "./OverlayCard"
 import { ANIM_SLACK_MS, DUR, usePresence } from "../anim"
 import { theme } from "../theme/theme"
@@ -66,7 +67,44 @@ export function PopupModal({ visible, title, onClose, children }: Props) {
   )
 }
 
+/** A popup form's text field. */
+export function PopupInput(props: TextInputProps) {
+  return <TextInput placeholderTextColor={theme.colors.muted} {...props} style={styles.input} />
+}
+
+/** Why a popup form could not be saved. */
+export function PopupError({ children }: { children: ReactNode }) {
+  return <Text style={styles.error}>{children}</Text>
+}
+
+/** The Cancel and Save row at the foot of a popup form. */
+export function PopupActions({
+  onCancel,
+  onSave,
+  disabled,
+  saving,
+}: {
+  onCancel: () => void
+  onSave: () => void
+  disabled?: boolean
+  saving?: boolean
+}) {
+  return (
+    <View style={overlayCardStyles.actions}>
+      <Button label="Cancel" variant="secondary" onPress={onCancel} style={{ flex: 1 }} />
+      <Button
+        label={saving ? "Saving…" : "Save"}
+        onPress={onSave}
+        disabled={disabled}
+        style={{ flex: 1 }}
+      />
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
+  input: { ...overlayCardStyles.input, fontSize: theme.fontSize.base },
+  error: { color: theme.colors.destructive, fontSize: theme.fontSize.xs },
   // The card's own padding moves to the scroll content, so a long form scrolls
   // under the padding rather than being clipped by it.
   card: { padding: 0, gap: 0 },

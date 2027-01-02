@@ -5,7 +5,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native"
 import { Ionicons } from "@expo/vector-icons"
@@ -19,11 +18,10 @@ import { useAuth } from "../auth/AuthProvider"
 import { ApiError } from "../auth/api"
 import { Button } from "../components/Button"
 import { alertOnce, useConfirmGate } from "../components/confirmOnce"
-import { PopupModal } from "../components/PopupModal"
+import { PopupActions, PopupError, PopupInput, PopupModal } from "../components/PopupModal"
 import { StaticSafeAreaView } from "../components/StaticSafeAreaView"
 import { EXPAND_ANIM } from "../anim"
 import { theme } from "../theme/theme"
-import { overlayCardStyles } from "../components/OverlayCard"
 import { settingsPageStyles } from "./settings/GeneralSettingsScreen"
 import { useSettings, useWeightUnit } from "../settings/SettingsProvider"
 import { Card } from "../components/Card"
@@ -237,7 +235,7 @@ export function SettingsScreen({ navigation }: any) {
               style={
                 recomputeStatus.kind === "ok"
                   ? styles.statusOk
-                  : styles.modalError
+                  : styles.statusError
               }
             >
               {recomputeStatus.msg}
@@ -316,31 +314,16 @@ function ProfileEditorModal({
   const canSave = draft.trim().length > 0 && !busy
   return (
     <PopupModal visible={visible} title={title} onClose={onCancel}>
-      <TextInput
+      <PopupInput
         value={draft}
         onChangeText={onChangeDraft}
         autoFocus
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType={field === "email" ? "email-address" : "default"}
-        placeholderTextColor={theme.colors.muted}
-        style={styles.modalInput}
       />
-      {error && <Text style={styles.modalError}>{error}</Text>}
-      <View style={styles.modalActions}>
-        <Button
-          label="Cancel"
-          variant="secondary"
-          onPress={onCancel}
-          style={{ flex: 1 }}
-        />
-        <Button
-          label={busy ? "Saving…" : "Save"}
-          onPress={onSave}
-          disabled={!canSave}
-          style={{ flex: 1 }}
-        />
-      </View>
+      {error && <PopupError>{error}</PopupError>}
+      <PopupActions onCancel={onCancel} onSave={onSave} disabled={!canSave} saving={busy} />
     </PopupModal>
   )
 }
@@ -361,12 +344,7 @@ const styles = StyleSheet.create({
     gap: 8,
     flexShrink: 1,
   },
-  modalInput: { ...overlayCardStyles.input, fontSize: theme.fontSize.base },
-  modalError: {
-    color: theme.colors.destructive,
-    fontSize: theme.fontSize.xs,
-  },
-  modalActions: overlayCardStyles.actions,
+  statusError: { color: theme.colors.destructive, fontSize: theme.fontSize.xs },
   maintenanceHelp: {
     color: theme.colors.muted,
     fontSize: theme.fontSize.xs,

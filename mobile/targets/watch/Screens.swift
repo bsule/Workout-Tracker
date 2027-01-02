@@ -91,13 +91,9 @@ struct TodayScreen: View {
           .buttonStyle(CardButton())
       }
       if day.exercises.isEmpty {
-        Text("No exercises yet")
-          .font(.system(size: 13))
-          .foregroundStyle(theme.muted)
+        Note("No exercises yet")
           .frame(maxWidth: .infinity, minHeight: 54)
-          .overlay(
-            RoundedRectangle(cornerRadius: Theme.radius)
-              .strokeBorder(theme.line(0.15), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+          .outlined(theme.line(0.15), dash: [4, 3])
       }
       ForEach(day.exercises) { exercise in
         NavigationLink(value: Route.logger(exercise.id)) { ExerciseCard(exercise: exercise) }
@@ -156,7 +152,7 @@ struct ExerciseCard: View {
           .foregroundStyle(theme.foreground)
           .lineLimit(2)
         HStack {
-          if let category = store.state?.categories.first(where: { $0.id == exercise.category }) {
+          if let category = store.category(exercise.category) {
             CategoryPill(category: category)
           }
           Spacer(minLength: 4)
@@ -169,18 +165,14 @@ struct ExerciseCard: View {
   }
 }
 
-/// Sets the phone has not confirmed.
+/// Sets of this account the phone has not confirmed.
 struct WaitingNote: View {
   @EnvironmentObject private var store: WatchStore
-  @Environment(\.theme) private var theme
 
   var body: some View {
-    let count = store.waiting.filter { $0.kind == .set }.count
+    let count = store.waitingHere.filter { $0.kind == .set }.count
     if count > 0 {
-      Text(count == 1 ? "1 set waiting for your iPhone" : "\(count) sets waiting for your iPhone")
-        .font(.system(size: 11))
-        .foregroundStyle(theme.muted)
-        .multilineTextAlignment(.center)
+      Note(count == 1 ? "1 set waiting for your iPhone" : "\(count) sets waiting for your iPhone", size: 11)
     }
   }
 }
@@ -212,10 +204,7 @@ struct TimerScreen: View {
           .buttonStyle(OutlineButton(kind: .secondary))
         }
       } else {
-        Text("No rest running")
-          .font(.system(size: 13))
-          .foregroundStyle(theme.muted)
-          .frame(minHeight: 44)
+        Note("No rest running").frame(minHeight: 44)
       }
       SectionLabel(text: "Buzz after").padding(.top, 6)
       ForEach(goals, id: \.self) { seconds in
@@ -224,7 +213,7 @@ struct TimerScreen: View {
         } label: {
           Card {
             HStack {
-              Text(seconds == 0 ? "Off" : "\(seconds / 60):" + String(format: "%02d", seconds % 60))
+              Text(seconds == 0 ? "Off" : clockText(seconds))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.foreground)
               Spacer()
@@ -272,7 +261,7 @@ struct CategoryScreen: View {
   @EnvironmentObject private var store: WatchStore
 
   var body: some View {
-    let label = store.state?.categories.first { $0.id == id }?.label ?? id
+    let label = store.category(id)?.label ?? id
     Screen(title: label) {
       // A phone library can hold hundreds: build only the rows on screen.
       LazyVStack(spacing: 8) {

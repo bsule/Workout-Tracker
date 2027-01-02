@@ -20,9 +20,9 @@ struct LoggerScreen: View {
   /// On today's workout, or a fresh one from the library.
   private var exercise: DayView.Exercise? {
     if let found = store.day?.exercises.first(where: { $0.id == exerciseId }) { return found }
-    guard let item = store.state?.library.first(where: { $0.id == exerciseId }) else { return nil }
-    // The defaults are core's setLogger: 0 x 8, or 20 minutes at level 5.
-    let form = item.form ?? (item.cardio ? .init(weight: 20, reps: 5) : .init(weight: 0, reps: 8))
+    guard let state = store.state, let item = state.library.first(where: { $0.id == exerciseId })
+    else { return nil }
+    let form = item.form ?? (item.cardio ? state.defaults.cardio : state.defaults.lift)
     return .init(
       id: item.id, name: item.name, category: item.category, cardio: item.cardio, rows: [], form: form)
   }
@@ -32,7 +32,7 @@ struct LoggerScreen: View {
       form(exercise)
     } else {
       Screen(title: "") {
-        Text("Exercise not found.").font(.system(size: 13)).foregroundStyle(theme.muted)
+        Note("Exercise not found.")
       }
     }
   }
@@ -123,9 +123,7 @@ struct LoggerScreen: View {
       }
       .padding(.horizontal, 4)
       .frame(maxWidth: .infinity, minHeight: 54)
-      .overlay(
-        RoundedRectangle(cornerRadius: Theme.radius)
-          .strokeBorder(field == which ? theme.foreground : theme.line(0.12), lineWidth: 1))
+      .outlined(field == which ? theme.foreground : theme.line(0.12))
     }
     .buttonStyle(CardButton())
     .accessibilityLabel("\(label) \(text) \(unit)")
@@ -210,7 +208,7 @@ struct SetRows: View {
         .background(row.planned ? theme.tint(0.015) : .clear)
       }
     }
-    .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(theme.line(0.12), lineWidth: 1))
+    .outlined(theme.line(0.12))
   }
 
   private func number(_ value: String, _ unit: String, _ row: DayView.Row) -> some View {

@@ -17,6 +17,11 @@ struct PhoneState: Codable, Equatable {
     var reps: Int
   }
 
+  struct Defaults: Codable, Equatable {
+    var lift: Form
+    var cardio: Form
+  }
+
   struct Exercise: Codable, Equatable, Identifiable {
     var id: Int
     var name: String
@@ -63,6 +68,8 @@ struct PhoneState: Codable, Equatable {
   var date: String
   var unit: String
   var step: Double
+  /// Where the form starts for an exercise with no history.
+  var defaults: Defaults
   var cutoffS: Double
   var lastSetAt: Double?
   var timer: RestTimer?
