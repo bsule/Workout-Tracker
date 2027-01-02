@@ -15,5 +15,8 @@ export default defineConfig({
     // separate workers so module-level state never bleeds across suites.
     isolate: true,
     globals: false,
+    // Seeded-random and git-spawning suites take a second or two alone and
+    // passed the 5s default on a busy machine. A real hang still fails.
+    testTimeout: 20_000,
   },
 })

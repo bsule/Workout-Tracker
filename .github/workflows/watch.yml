@@ -1,0 +1,39 @@
+name: Watch
+
+# Compiles the Apple Watch app and its widget when their sources change. This is
+# separate from test.yml because it needs a macOS runner, which can take many
+# minutes to arrive. build-ios-unsigned.yml leaves the watch targets out, so no
+# other workflow compiles them. It catches Swift errors only, not layout or
+# behavior.
+on:
+  push:
+    branches: [main, dev]
+    paths: &paths
+      # All targets: some watch sources are links into the other folders.
+      - "mobile/targets/**"
+      - "scripts/ci/check-watch.mjs"
+      - ".github/workflows/watch.yml"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls /Applications | grep -E '^Xcode_[0-9]' | sort -V | tail -n 1)
+          if [ -z "$XCODE" ]; then echo "No versioned Xcode found"; exit 1; fi
+          sudo xcode-select -s "/Applications/$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Compile the watch app and widget
+        run: node scripts/ci/check-watch.mjs

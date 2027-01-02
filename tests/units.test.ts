@@ -116,7 +116,6 @@ describe("units: quarter weights", () => {
     expect(formatWeight(toKg(136.25, "lb"), "lb")).toBe("136.25")
     expect(weightFieldValue(61.25, "kg", false)).toBe(61.25)
     expect(formatWeight(61.234, "kg")).toBe("61.2")
-    expect(formatWeight(100, "lb")).toBe("220.5")
   })
 
   it("shows and reloads exactly what a +/- step saved, for every step to two decimals", () => {

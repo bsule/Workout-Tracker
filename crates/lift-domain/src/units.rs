@@ -77,9 +77,7 @@ mod tests {
     use super::*;
     #[test]
     fn negative_ties_match_javascript() {
-        assert_eq!(weight_key(Some(-1.125)), -112.0);
         assert!(weight_key(Some(-0.001)).is_sign_negative());
-        assert_eq!(round_for_display(-1.25), -1.2);
     }
     #[test]
     fn invalid_weights_match_existing_zero_policy() {

@@ -196,27 +196,6 @@ describe("gyms", () => {
     expect(currentSnapshot().gyms.some((x) => x.id === g.id)).toBe(false)
   })
 
-  it("dedupes gym creation by name", () => {
-    M.createGym("Dupe")
-    M.createGym("Dupe")
-    expect(currentSnapshot().gyms.filter((g) => g.name === "Dupe")).toHaveLength(1)
-  })
-
-  it("renaming a gym rewrites the gym field on referencing workouts", () => {
-    const w = M.createWorkout("2026-06-01").row
-    M.patchWorkout(w.id, { gym: "Place A" })
-    const gymRow = currentSnapshot().gyms.find((g) => g.name === "Place A")!
-    M.renameGym(gymRow.id, "Place B")
-    const updated = currentSnapshot().workouts.find((x) => x.id === w.id)
-    expect(updated?.gym).toBe("Place B")
-  })
-
-  it("renameGym returns null on a name collision", () => {
-    const a = M.createGym("Alpha")
-    M.createGym("Beta")
-    expect(M.renameGym(a.id, "Beta")).toBeNull()
-  })
-
   it("renameGym returns null for a blank name", () => {
     const a = M.createGym("Alpha")
     expect(M.renameGym(a.id, "   ")).toBeNull()

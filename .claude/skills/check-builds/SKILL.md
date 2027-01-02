@@ -38,7 +38,7 @@ There is no JS build to run locally; native builds go through GitHub Actions (`n
 ```bash
 node scripts/ci/check-watch.mjs     # compiles both against the watchOS SDK; needs Xcode
 ```
-CI runs the same script. It catches Swift errors only: layout, animation, the Crown and signing still need the watch.
+CI runs the same script when those targets change (`.github/workflows/watch.yml`). It catches Swift errors only: layout, animation, the Crown and signing still need the watch.
 
 ### cloudflare (worker)
 ```bash

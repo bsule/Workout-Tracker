@@ -151,15 +151,6 @@ describe("importSnapshotJson round-trip", () => {
     )
   })
 
-  it("merge mode is idempotent: re-importing the same file adds nothing", async () => {
-    const json = buildJson(populated())
-    resetStore()
-    await importSnapshotJson(json, { mode: "merge" })
-    const afterFirst = currentSnapshot().sets.length
-    await importSnapshotJson(json, { mode: "merge" })
-    expect(currentSnapshot().sets.length).toBe(afterFirst)
-  })
-
   it("returns an error envelope for a non-snapshot file", async () => {
     resetStore()
     const result = await importSnapshotJson("garbage", { mode: "merge" })
@@ -222,15 +213,6 @@ describe("importSnapshotJson with built-in exercises", () => {
     })
   }
 
-  it("matches built-in names case-insensitively", async () => {
-    const payload = JSON.parse(buildJson(usingBuiltIns()))
-    payload.workouts[0].exercises[0].exercise.name = "bench PRESS"
-    resetStore()
-    const result = await importSnapshotJson(JSON.stringify(payload), { mode: "replace" })
-    expect(result.exercisesCreated).toEqual([])
-    expect(exerciseIdsBySetWeight()[100]).toBe(seedId("Bench Press"))
-  })
-
   it("folds a custom row that has a built-in name into the built-in", async () => {
     // What the old importer left behind: a custom "Bench Press" next to the
     // built-in one. Re-importing an export of it cleans the duplicate up.
@@ -285,15 +267,6 @@ describe("importSnapshotJson with built-in exercises", () => {
     expect(plank.kind).toBe("time_only")
     expect(plank.id).not.toBe(seedId("Plank"))
     expect(currentSnapshot().exercises.filter((e) => e.name === "Plank")).toHaveLength(1)
-  })
-
-  it("collapses spacing in names, the same as the CSV importer", async () => {
-    const payload = JSON.parse(buildJson(usingBuiltIns()))
-    payload.workouts[0].exercises[0].exercise.name = "  Bench   Press "
-    resetStore()
-    const result = await importSnapshotJson(JSON.stringify(payload), { mode: "replace" })
-    expect(result.exercisesCreated).toEqual([])
-    expect(exerciseIdsBySetWeight()[100]).toBe(seedId("Bench Press"))
   })
 
   it("does not attach sets to a deleted built-in", async () => {

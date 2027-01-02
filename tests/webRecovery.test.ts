@@ -207,6 +207,8 @@ describe("browser restore points", () => {
     // Every sequence of five steps: edit, restore previous, restore daily, undo.
     const steps = ["edit", "previous", "daily", "undo"] as const
     for (let sequence = 0; sequence < steps.length ** 5; sequence++) {
+      // fake-indexeddb slows down with every transaction it has ever run.
+      globalThis.indexedDB = new IDBFactory()
       const storage = new RecoveryStorage(`order-${sequence}`, memoryStorage())
       active.storage = storage
       setStorageFactory(() => storage)

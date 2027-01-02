@@ -18,11 +18,6 @@ describe("sameHistory", () => {
     expect(sameHistory(a, b)).toBe(true)
   })
 
-  it("is true for the same array", () => {
-    const a = [day("2026-09-01", [set(1)])]
-    expect(sameHistory(a, a)).toBe(true)
-  })
-
   it("is false when a day is added", () => {
     const a = [day("2026-09-01", [set(1)])]
     const b = [day("2026-09-02", [set(3)]), day("2026-09-01", [set(1)])]

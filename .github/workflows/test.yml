@@ -1,11 +1,11 @@
 name: Tests
 
 # Runs the Vitest suite (tests/) on every pull request and on pushes to main and dev. See
-# tests/README.md for what it covers. The other jobs check the Rust engine, its
-# bindings and the watch app.
+# tests/README.md for what it covers. The other jobs check the Rust engine and its
+# bindings. watch.yml compiles the watch app.
 
 # Pushes run only on main and dev. Other branches run through their pull request,
-# so a PR does not queue the scarce macOS runner twice for the same commit.
+# so a PR does not run everything twice for the same commit.
 on:
   push:
     branches: [main, dev]
@@ -15,29 +15,30 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+# Nothing here needs a debugger. Without debug info the Rust builds are faster
+# and their caches smaller; a failed test still prints its file and line.
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 jobs:
   contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: "npm"
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
       - name: Install pinned Rust toolchain
         run: rustup show
+      - uses: Swatinem/rust-cache@v2
       - name: Check generated Rust contracts
         run: |
           cargo run -p lift-domain --features typescript --bin lift-typescript -- packages/engine-client/src/generated
           git diff --exit-code -- packages/engine-client/src/generated
-      - name: Check client types
-        run: npm --workspace @lift/engine-client run typecheck
 
+  # Linux on purpose: the bindings are plain Swift and Foundation, and jobs that
+  # waited for a macOS runner often never got one.
   swift-bindings:
-    runs-on: macos-26
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -46,27 +47,9 @@ jobs:
           node-version: "24"
       - name: Install pinned Rust toolchain
         run: rustup show
+      - uses: Swatinem/rust-cache@v2
       - name: Test generated Swift bindings against Rust
         run: node scripts/engine/swift-smoke.mjs
-
-  # No other workflow compiles the watch targets: build-ios-unsigned.yml leaves
-  # them out. This catches Swift errors only, not layout or behavior.
-  watch:
-    runs-on: macos-26
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-      - name: Select newest Xcode
-        run: |
-          XCODE=$(ls /Applications | grep -E '^Xcode_[0-9]' | sort -V | tail -n 1)
-          if [ -z "$XCODE" ]; then echo "No versioned Xcode found"; exit 1; fi
-          sudo xcode-select -s "/Applications/$XCODE/Contents/Developer"
-          xcodebuild -version
-      - name: Compile the watch app and widget
-        run: node scripts/ci/check-watch.mjs
 
   rust:
     runs-on: ubuntu-latest
@@ -75,10 +58,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install pinned Rust toolchain
         run: rustup show
+      - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all --check
+      # Light optimization: the tests take 6s instead of 26s, mostly the
+      # seeded-random ones, in exchange for a slower compile.
       - name: Test compatibility rules
         run: cargo test --workspace --locked
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "1"
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -100,7 +88,10 @@ jobs:
       # the build workflows do. --ignore-scripts skips native postinstall steps
       # (Expo, esbuild prompts) the tests do not need.
       - name: Install
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check client types
+        run: npm --workspace @lift/engine-client run typecheck
 
       - name: Check IPA repack validation
         run: python3 scripts/ci/test-verify-ios-repack.py

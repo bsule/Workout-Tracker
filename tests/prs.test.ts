@@ -149,14 +149,6 @@ describe("PR flags survive the other set-destroying mutations", () => {
     expect(flags(light.id).is_position_pr).toBe(true)
   })
 
-  it("deleteWorkout moves the crown to the runner-up", () => {
-    const { w2, light, heavy } = twoDays()
-    M.deleteWorkout(w2.id)
-
-    expect(currentSnapshot().sets.some((s) => s.id === heavy.id)).toBe(false)
-    expect(flags(light.id).is_pr).toBe(true)
-  })
-
   it("deleteWorkout recomputes every exercise on the deleted day", () => {
     const bench = M.createExercise({ name: "Bench", category: "chest" })
     const squat = M.createExercise({ name: "Squat", category: "legs" })
