@@ -23,6 +23,7 @@ final class WatchStore: NSObject, ObservableObject {
   private var sentAt: Double = 0
   private let defaults = UserDefaults.standard
   private var scheduledFor: Double?
+  private var expiry: Task<Void, Never>?
 
   private override init() {
     goalS = UserDefaults.standard.integer(forKey: "goalS")
@@ -180,6 +181,7 @@ final class WatchStore: NSObject, ObservableObject {
   /// Rebuilds the day, then the watch face circle and the buzz if they changed.
   func refresh() {
     let now = Date()
+    expiry?.cancel()
     guard let state, state.account != nil else {
       if day != nil { day = nil }
       updateFace(nil)
@@ -190,13 +192,21 @@ final class WatchStore: NSObject, ObservableObject {
     if next != day { day = next }
     updateFace(next)
     schedule(next.timer)
+    // The timer goes away at its cutoff, also when nobody touches the app.
+    if let end = next.timer?.endsAt {
+      let wait = max(0, end / 1000 - now.timeIntervalSince1970) + 0.1
+      expiry = Task { [weak self] in
+        try? await Task.sleep(for: .seconds(wait))
+        if !Task.isCancelled { self?.refresh() }
+      }
+    }
   }
 
   private func updateFace(_ day: DayView?) {
     let face = FaceData(
       startedAt: day?.timer.map { Date(timeIntervalSince1970: $0.startedAt / 1000) },
       endsAt: day?.timer.map { Date(timeIntervalSince1970: $0.endsAt / 1000) },
-      goalS: goalS, sets: day?.setsDone ?? 0, date: day?.date ?? "")
+      goalS: goalS)
     guard face != FaceData.load() else { return }
     face.save()
     WidgetCenter.shared.reloadAllTimelines()

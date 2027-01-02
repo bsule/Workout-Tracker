@@ -145,8 +145,7 @@ export function createWatchLink(deps: WatchLinkDeps) {
     if (!force && json === lastJson) return
     lastJson = json
     // Only what the watch face circle shows.
-    const logged = state.exercises.reduce((n, e) => n + e.sets.filter((x) => !x.planned).length, 0)
-    const face = JSON.stringify([state.account, state.date, logged, state.timer?.startedAt, state.timer?.endsAt])
+    const face = JSON.stringify([state.timer?.startedAt, state.timer?.endsAt])
     const urgent = lastFace !== null && face !== lastFace
     lastFace = face
     native.publish(json, urgent)

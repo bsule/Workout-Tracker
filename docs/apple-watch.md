@@ -1,8 +1,8 @@
 # Apple Watch app
 
 See today's workout, log sets, pick an exercise and run the rest timer from the
-watch. A circle on the watch face shows the time since the last set, today's
-set count, or the LIFT mark.
+watch. A circle on the watch face shows the time since the last set, or the
+LIFT mark when no rest is running.
 
 ## Install it with a free Apple ID
 

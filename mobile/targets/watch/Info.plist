@@ -4,5 +4,8 @@
   <dict>
     <key>WKApplication</key>
     <true/>
+    <!-- Tapping the phone's rest timer on the watch opens this app. Empty means every Live Activity. -->
+    <key>WKSupportsLiveActivityLaunchAttributeTypes</key>
+    <array/>
   </dict>
 </plist>

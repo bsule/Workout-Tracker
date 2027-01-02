@@ -179,8 +179,6 @@ struct DayView: Equatable {
   var exercises: [Exercise]
   var timer: PhoneState.RestTimer?
 
-  var setsDone: Int { exercises.reduce(0) { $0 + $1.done } }
-
   /// A workout that crosses midnight keeps its day for this long after the
   /// last set (RECENT_SET_MS in mobile/src/state/dayRollover.ts).
   private static let recentSetMs = 4.0 * 60 * 60 * 1000
@@ -237,7 +235,8 @@ struct DayView: Equatable {
         let reps = entry.reps
       else { continue }
       let row = Row(
-        id: Self.rowId(entry.at), at: entry.at, setId: nil, weight: weight, reps: reps, planned: false, pr: false, waiting: true)
+        id: Self.rowId(entry.at), at: entry.at, setId: nil, weight: weight, reps: reps,
+        planned: false, pr: false, waiting: true)
       let index: Int
       if let found = list.firstIndex(where: { $0.id == id }) {
         index = found
@@ -273,8 +272,7 @@ struct DayView: Equatable {
     let marks = waiting.filter {
       $0.date == day && $0.kind != .edit && $0.kind != .delete && !deleted.contains($0.at)
     }
-    if let last = marks.max(by: { $0.at < $1.at }), last.at > (rest?.startedAt ?? 0)
-    {
+    if let last = marks.max(by: { $0.at < $1.at }), last.at > (rest?.startedAt ?? 0) {
       rest = last.kind == .stop
         ? nil
         : .init(name: last.name, startedAt: last.at, endsAt: last.at + state.cutoffS * 1000)

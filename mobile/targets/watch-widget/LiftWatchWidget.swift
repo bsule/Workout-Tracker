@@ -23,17 +23,14 @@ struct FaceProvider: TimelineProvider {
   }
 
   /// The system ticks the time by itself, so this only marks the moments the
-  /// circle changes: now, the end of the rest, and midnight.
+  /// circle changes: now, and the end of the rest.
   func getTimeline(in context: Context, completion: @escaping (Timeline<FaceEntry>) -> Void) {
     let face = FaceData.load()
     let now = Date()
     var entries = [entry(face, at: now)]
     if let end = face.endsAt, end > now { entries.append(entry(face, at: end)) }
-    let calendar = Calendar.current
-    if let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
-      entries.append(entry(face, at: midnight))
-    }
-    completion(Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .atEnd))
+    // The app reloads it when a rest starts, changes or stops.
+    completion(Timeline(entries: entries, policy: .never))
   }
 
   private func entry(_ face: FaceData, at date: Date) -> FaceEntry {
@@ -49,7 +46,7 @@ struct LiftCircle: Widget {
         .containerBackground(.clear, for: .widget)
     }
     .configurationDisplayName("LIFT")
-    .description("Time since your last set, or today's sets.")
+    .description("Time since your last set.")
     .supportedFamilies([.accessoryCircular])
   }
 }
@@ -57,8 +54,6 @@ struct LiftCircle: Widget {
 /// The watch face tints this itself, so it uses no theme colors.
 struct CircleView: View {
   let entry: FaceEntry
-
-  private var setsToday: Int { entry.face.date == dayString(entry.date) ? entry.face.sets : 0 }
 
   var body: some View {
     ZStack {
@@ -80,14 +75,6 @@ struct CircleView: View {
           .multilineTextAlignment(.center)
           .minimumScaleFactor(0.6)
           .padding(.horizontal, 5)
-      } else if setsToday > 0 {
-        VStack(spacing: -2) {
-          Text("\(setsToday)")
-            .font(.system(size: 20, weight: .bold, design: .rounded))
-            .widgetAccentable()
-          Text(setsToday == 1 ? "set" : "sets")
-            .font(.system(size: 10, weight: .semibold))
-        }
       } else {
         LiftMark()
           .frame(width: 22, height: 22)

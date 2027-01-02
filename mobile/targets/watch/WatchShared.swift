@@ -10,11 +10,8 @@ struct FaceData: Codable, Equatable {
   var endsAt: Date?
   /// Seconds of rest the user wants a buzz after, or 0 for none.
   var goalS: Int
-  /// Sets logged on `date` (YYYY-MM-DD).
-  var sets: Int
-  var date: String
 
-  static let empty = FaceData(startedAt: nil, endsAt: nil, goalS: 0, sets: 0, date: "")
+  static let empty = FaceData(startedAt: nil, endsAt: nil, goalS: 0)
 
   private static let key = "face"
 

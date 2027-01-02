@@ -30,13 +30,13 @@ struct LoggerScreen: View {
   var body: some View {
     if let exercise {
       log(exercise)
-      .modifier(ScreenFrame(title: exercise.name))
-      .sheet(item: $editing) { row in EditSetScreen(exercise: exercise, row: row) }
-      .onAppear {
-        guard !seeded else { return }
-        seeded = true
-        values.fill(exercise.form)
-      }
+        .modifier(ScreenFrame(title: exercise.name))
+        .sheet(item: $editing) { row in EditSetScreen(exercise: exercise, row: row) }
+        .onAppear {
+          guard !seeded else { return }
+          seeded = true
+          values.fill(exercise.form)
+        }
     } else {
       Screen(title: "") {
         Note("Exercise not found.")
@@ -56,25 +56,28 @@ struct LoggerScreen: View {
   private func log(_ exercise: DayView.Exercise) -> some View {
     List {
       Group {
-        SetForm(values: $values, cardio: exercise.cardio, active: inFront) {
-          save(exercise)
+        // One row with the timer line in it: the List can miss a new set when
+        // another row comes or goes in the same moment.
+        VStack(spacing: 6) {
+          SetForm(values: $values, cardio: exercise.cardio, active: inFront) {
+            save(exercise)
+          }
+          if let timer = store.day?.timer {
+            Button { path.append(.timer) } label: {
+              HStack(spacing: 5) {
+                RestTime(timer: timer, size: 15)
+                  .multilineTextAlignment(.trailing)
+                  .frame(width: 44, alignment: .trailing)
+                Text("since last set").font(.system(size: 12)).foregroundStyle(theme.muted)
+              }
+              .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(CardButton())
+          }
         }
         // Ahead of the buttons, so a swipe that starts on Save saves nothing.
         .highPriorityGesture(openHistory)
         .accessibilityAction(named: "Last time") { path.append(.history(exerciseId)) }
-        if let timer = store.day?.timer {
-          NavigationLink(value: Route.timer) {
-            HStack(spacing: 5) {
-              RestTime(timer: timer, size: 15)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 44, alignment: .trailing)
-              Text("since last set").font(.system(size: 12)).foregroundStyle(theme.muted)
-            }
-            .frame(maxWidth: .infinity, minHeight: 32)
-          }
-          .buttonStyle(CardButton())
-          .highPriorityGesture(openHistory)
-        }
         ForEach(Array(exercise.rows.enumerated()), id: \.element.id) { index, row in
           let line = SetLine(
             number: index + 1, weight: row.weight, reps: row.reps, cardio: exercise.cardio,
@@ -94,8 +97,7 @@ struct LoggerScreen: View {
             }
           }
         }
-        // Always a row, and room to scroll past the end. One that came and went while a
-        // set was being added made the List miss that set.
+        // Always a row, for the same reason, and room to scroll past the end.
         VStack { WaitingNote() }.frame(maxWidth: .infinity, minHeight: 30, alignment: .top)
       }
       .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))

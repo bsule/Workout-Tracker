@@ -101,8 +101,8 @@ function findTarget(sets: readonly WorkoutSet[], target: number, setId: number |
 }
 
 /** "rejected" means it can never be saved. "early" means the set it changes
- *  has not arrived, so it stays queued and the next run tries again. An engine failure throws instead,
- *  and the entry stays queued. */
+ *  has not arrived, so it stays queued and the next run tries again. An
+ *  engine failure throws instead, and the entry stays queued. */
 export async function applyWatchEntry(
   entry: WatchEntry,
   api: EntryApi,
