@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension Animation {
+  static var watchSlide: Animation { .easeInOut(duration: 0.23) }
+}
+
 /// The app's button: outlined, never filled.
 struct OutlineButton: ButtonStyle {
   enum Kind { case primary, secondary, destructive }

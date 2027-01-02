@@ -33,9 +33,12 @@ private struct ExerciseLogger: View {
   @Binding var path: [Route]
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   @State private var values: SetValues
   @State private var editing: DayView.Row?
+  @State private var showsHistory = false
+  @GestureState private var historyDrag: CGFloat = 0
   /// The set swiped open, one at a time.
   @State private var openRow: String?
 
@@ -48,22 +51,66 @@ private struct ExerciseLogger: View {
   private var exerciseId: Int { exercise.id }
 
   /// No screen on top, so the crown belongs to the form.
-  private var inFront: Bool { editing == nil && path.last == .logger(exerciseId) }
+  private var inFront: Bool {
+    editing == nil && !showsHistory && path.last == .logger(exerciseId)
+  }
+
+  private var slideAnimation: Animation? { reduceMotion ? nil : .watchSlide }
 
   var body: some View {
-    log
-      .modifier(ScreenFrame(title: exercise.name))
-      .sheet(item: $editing) { row in EditSetScreen(exercise: exercise, row: row) }
+    GeometryReader { geometry in
+      let width = geometry.size.width
+      let historyOffset = showsHistory ? width : min(width, historyDrag)
+      ZStack {
+        log
+          .offset(x: reduceMotion ? 0 : -max(historyOffset, editing == nil ? 0 : width) * 0.3)
+          .allowsHitTesting(editing == nil && !showsHistory)
+          .accessibilityHidden(editing != nil || showsHistory)
+
+        if showsHistory || historyDrag > 0 {
+          HistoryScreen(exerciseId: exerciseId, onBack: closeHistory)
+            .offset(x: reduceMotion ? 0 : width - historyOffset)
+            .allowsHitTesting(showsHistory)
+            .accessibilityHidden(!showsHistory)
+            .accessibilityAction(.escape, closeHistory)
+            .transition(reduceMotion ? .identity : .move(edge: .trailing))
+            .zIndex(1)
+        }
+
+        if let editing {
+          EditSetScreen(exercise: exercise, row: editing, onClose: closeEditor)
+            .accessibilityAction(.escape, closeEditor)
+            .transition(reduceMotion ? .identity : .move(edge: .trailing))
+            .zIndex(2)
+        }
+      }
+      .animation(slideAnimation, value: showsHistory)
+      .animation(historyDrag == 0 ? slideAnimation : nil, value: historyDrag == 0)
+      .clipped()
+    }
+    .ignoresSafeArea(edges: .bottom)
+    .modifier(ScreenFrame(title: editing == nil ? exercise.name : "Edit set"))
   }
 
   /// A List, or any scrolling view, has to see the other swipes, so this one
   /// belongs to the form and the timer line alone.
   private var openHistory: some Gesture {
-    DragGesture(minimumDistance: 16).onEnded { move in
-      let x = move.translation.width
-      if x < -30, abs(x) > abs(move.translation.height), inFront { path.append(.history(exerciseId)) }
-    }
+    DragGesture(minimumDistance: 16, coordinateSpace: .global)
+      .updating($historyDrag) { move, drag, _ in
+        let x = move.translation.width
+        if !reduceMotion, inFront, x < -abs(move.translation.height) { drag = -x }
+      }
+      .onEnded { move in
+        let x = move.translation.width
+        if x < -30, abs(x) > abs(move.translation.height), inFront { showHistory() }
+      }
   }
+
+  private func showHistory() { withAnimation(slideAnimation) { showsHistory = true } }
+
+  private func closeHistory() { withAnimation(slideAnimation) { showsHistory = false } }
+
+  private func closeEditor() { withAnimation(slideAnimation) { editing = nil } }
 
   private var log: some View {
     List {
@@ -89,7 +136,7 @@ private struct ExerciseLogger: View {
         }
         // Ahead of the buttons, so a swipe that starts on Save saves nothing.
         .highPriorityGesture(openHistory)
-        .accessibilityAction(named: "Last time") { path.append(.history(exerciseId)) }
+        .accessibilityAction(named: "Last time", showHistory)
         ForEach(Array(exercise.rows.enumerated()), id: \.element.id) { index, row in
           let line = SetLine(
             number: index + 1, weight: row.weight, reps: row.reps, cardio: exercise.cardio,
@@ -103,9 +150,9 @@ private struct ExerciseLogger: View {
             SwipeRow(id: row.id, open: $openRow) {
               line
             } onEdit: {
-              editing = row
+              withAnimation(slideAnimation) { editing = row }
             } onDelete: {
-              withAnimation { store.deleteSet(row, of: exercise) }
+              withAnimation(slideAnimation) { store.deleteSet(row, of: exercise) }
             }
           }
         }
@@ -132,29 +179,29 @@ private struct ExerciseLogger: View {
 }
 
 /// Changes one logged set, with the same form that logs one.
-struct EditSetScreen: View {
+private struct EditSetScreen: View {
   let exercise: DayView.Exercise
   let row: DayView.Row
+  let onClose: () -> Void
   @EnvironmentObject private var store: WatchStore
-  @Environment(\.dismiss) private var dismiss
   @State private var values: SetValues
 
-  init(exercise: DayView.Exercise, row: DayView.Row) {
+  init(exercise: DayView.Exercise, row: DayView.Row, onClose: @escaping () -> Void) {
     self.exercise = exercise
     self.row = row
+    self.onClose = onClose
     _values = State(initialValue: SetValues(weight: row.weight, reps: row.reps))
   }
 
   var body: some View {
-    NavigationStack {
-      Screen(title: "Edit set") {
-        SetForm(values: $values, cardio: exercise.cardio, active: true) {
-          if values.weight != row.weight || values.reps != row.reps {
-            store.editSet(row, of: exercise, weight: values.weight, reps: values.reps)
-          }
-          dismiss()
+    Screen(title: "Edit set") {
+      SetForm(values: $values, cardio: exercise.cardio, active: true) {
+        if values.weight != row.weight || values.reps != row.reps {
+          store.editSet(row, of: exercise, weight: values.weight, reps: values.reps)
         }
+        onClose()
       }
+      Button("Cancel", action: onClose).buttonStyle(OutlineButton())
     }
   }
 }
@@ -301,8 +348,9 @@ struct SetForm: View {
 }
 
 /// What to beat: the phone's "Last time" card, all of it at once.
-struct HistoryScreen: View {
+private struct HistoryScreen: View {
   let exerciseId: Int
+  let onBack: () -> Void
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
 
@@ -311,6 +359,7 @@ struct HistoryScreen: View {
     let cardio = item?.cardio ?? false
     let unit = store.state?.unit ?? ""
     Screen(title: item?.name ?? "") {
+      Button("Back to sets", action: onBack).buttonStyle(OutlineButton())
       if let last = item?.history?.last {
         HStack {
           SectionLabel(text: "Last time")
@@ -352,6 +401,7 @@ struct SwipeRow<Content: View>: View {
   let onDelete: () -> Void
 
   @Environment(\.theme) private var theme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @GestureState private var drag: CGFloat = 0
 
   /// Two buttons and the gaps before them.
@@ -376,8 +426,8 @@ struct SwipeRow<Content: View>: View {
       .clipped()
       .contentShape(Rectangle())
       .highPriorityGesture(swipe)
-      .animation(.easeOut(duration: 0.2), value: isOpen)
-      .animation(.easeOut(duration: 0.2), value: drag == 0)
+      .animation(reduceMotion ? nil : .watchSlide, value: isOpen)
+      .animation(drag == 0 && !reduceMotion ? .watchSlide : nil, value: drag == 0)
       .accessibilityAction(named: "Edit", onEdit)
       .accessibilityAction(named: "Delete", onDelete)
   }

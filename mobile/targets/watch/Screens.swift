@@ -5,7 +5,6 @@ enum Route: Hashable {
   case picker
   case category(String)
   case logger(Int)
-  case history(Int)
 }
 
 @main
@@ -37,28 +36,72 @@ struct LiftWatchApp: App {
 
 struct RootView: View {
   @EnvironmentObject private var store: WatchStore
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var path: [Route] = []
 
   var body: some View {
-    NavigationStack(path: $path) {
+    NavigationStack {
       Group {
         if let day = store.day {
-          TodayScreen(day: day)
+          pages(day)
         } else {
           ConnectScreen()
         }
       }
-      .navigationDestination(for: Route.self) { route in
-        switch route {
-        case .timer: TimerScreen()
-        case .picker: PickerScreen(path: $path)
-        case .category(let id): CategoryScreen(id: id, path: $path)
-        case .logger(let id): LoggerScreen(exerciseId: id, path: $path)
-        case .history(let id): HistoryScreen(exerciseId: id)
+      .toolbar {
+        if !path.isEmpty {
+          ToolbarItem(placement: .topBarLeading) {
+            Button(action: goBack) {
+              Label("Back", systemImage: "chevron.backward").labelStyle(.iconOnly)
+            }
+          }
         }
       }
     }
-    .onChange(of: store.state?.account) { _, _ in path = [] }
+    .onChange(of: store.state?.account) { _, _ in
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) { path = [] }
+    }
+  }
+
+  private func pages(_ day: DayView) -> some View {
+    GeometryReader { geometry in
+      let setback = reduceMotion ? 0 : -geometry.size.width * 0.3
+      ZStack {
+        TodayScreen(day: day) { path.append($0) }
+          .offset(x: path.isEmpty ? 0 : setback)
+          .allowsHitTesting(path.isEmpty)
+          .accessibilityHidden(!path.isEmpty)
+
+        ForEach(Array(path.enumerated()), id: \.element) { index, route in
+          let isTop = index == path.count - 1
+          destination(route)
+            .offset(x: isTop ? 0 : setback)
+            .allowsHitTesting(isTop)
+            .accessibilityHidden(!isTop)
+            .accessibilityAction(.escape, goBack)
+            .transition(reduceMotion ? .identity : .move(edge: .trailing))
+            .zIndex(Double(index + 1))
+        }
+      }
+      .clipped()
+      .animation(reduceMotion ? nil : .watchSlide, value: path)
+    }
+    .ignoresSafeArea(edges: .bottom)
+  }
+
+  @ViewBuilder private func destination(_ route: Route) -> some View {
+    switch route {
+    case .timer: TimerScreen()
+    case .picker: PickerScreen(path: $path)
+    case .category(let id): CategoryScreen(id: id, path: $path)
+    case .logger(let id): LoggerScreen(exerciseId: id, path: $path)
+    }
+  }
+
+  private func goBack() {
+    if !path.isEmpty { path.removeLast() }
   }
 }
 
@@ -80,8 +123,9 @@ struct ConnectScreen: View {
   }
 }
 
-struct TodayScreen: View {
+private struct TodayScreen: View {
   let day: DayView
+  let open: (Route) -> Void
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
 
@@ -89,9 +133,13 @@ struct TodayScreen: View {
     Screen(title: "Today") {
       if let timer = day.timer {
         // Back to the exercise being rested from. Its timer line opens Rest.
-        let current = day.exercises.first { $0.name == timer.name }
-        NavigationLink(value: current.map { Route.logger($0.id) } ?? .timer) { TimerCard(timer: timer) }
-          .buttonStyle(CardButton())
+        if let current = day.exercises.first(where: { $0.name == timer.name }) {
+          Button { open(.logger(current.id)) } label: { TimerCard(timer: timer) }
+            .buttonStyle(CardButton())
+        } else {
+          Button { open(.timer) } label: { TimerCard(timer: timer) }
+            .buttonStyle(CardButton())
+        }
       }
       if day.exercises.isEmpty {
         Note("No exercises yet")
@@ -99,10 +147,10 @@ struct TodayScreen: View {
           .outlined(theme.line(0.15), dash: [4, 3])
       }
       ForEach(day.exercises) { exercise in
-        NavigationLink(value: Route.logger(exercise.id)) { ExerciseCard(exercise: exercise) }
+        Button { open(.logger(exercise.id)) } label: { ExerciseCard(exercise: exercise) }
           .buttonStyle(CardButton())
       }
-      NavigationLink(value: Route.picker) { Text("Add exercise") }
+      Button { open(.picker) } label: { Text("Add exercise") }
         .buttonStyle(OutlineButton())
       WaitingNote()
     }
@@ -253,7 +301,7 @@ struct PickerScreen: View {
         }
         SectionLabel(text: "All").padding(.top, 4)
         ForEach((store.state?.categories ?? []).filter { used.contains($0.id) }) { category in
-          NavigationLink(value: Route.category(category.id)) {
+          Button { path.append(.category(category.id)) } label: {
             Card { CategoryPill(category: category) }
           }
           .buttonStyle(CardButton())
