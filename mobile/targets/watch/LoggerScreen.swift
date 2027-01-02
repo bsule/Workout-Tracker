@@ -45,6 +45,8 @@ private struct ExerciseLogger: View {
   @State private var endDrop: CGFloat = 0
   /// The set just saved, fading in.
   @State private var entering: String?
+  /// The set just saved over a planned one, which fades into it.
+  @State private var filled: Filled?
   /// The store's timer, kept until its line has faded out.
   @State private var shownTimer = WatchStore.shared.day?.timer
   /// The timer line is hidden, with everything below moved up over its place.
@@ -61,6 +63,11 @@ private struct ExerciseLogger: View {
     let id: String
     /// How far the sets after it move up.
     let step: CGFloat
+  }
+
+  private struct Filled {
+    let id: String
+    let planned: DayView.Row
   }
 
   private var exerciseId: Int { exercise.id }
@@ -115,6 +122,7 @@ private struct ExerciseLogger: View {
           SetRow(
             row: row, number: movesUp ? index : index + 1, cardio: exercise.cardio,
             isEditing: editing?.id == row.id,
+            filling: filled?.id == row.id ? filled?.planned : nil,
             onEdit: { withAnimation(slideAnimation) { editing = row } },
             onDelete: { delete(row) }
           )
@@ -230,24 +238,32 @@ private struct ExerciseLogger: View {
 
   private func save() {
     let before = Set(exercise.rows.map(\.id))
-    let fillsPlanned = exercise.rows.contains(where: \.planned)
+    let planned = exercise.rows.first(where: \.planned)
     store.logSet(exercise, weight: values.weight, reps: values.reps)
     guard let saved = store.day?.exercises.first(where: { $0.id == exerciseId }) else { return }
 
-    // A planned set is already on screen, so only a new one fades in.
-    if !fillsPlanned, let new = saved.rows.first(where: { !before.contains($0.id) }) {
-      fadeIn(new.id)
+    if let new = saved.rows.first(where: { !before.contains($0.id) }) {
+      fadeIn(new.id, over: planned)
     }
     // With more planned sets left, the form moves on to the next one.
     if saved.rows.contains(where: \.planned) { values.fill(saved.form) }
   }
 
-  private func fadeIn(_ id: String) {
+  /// A planned set is already on screen, so its row stays and only what it
+  /// says changes.
+  private func fadeIn(_ id: String, over planned: DayView.Row?) {
     guard let slideAnimation else { return }
-    entering = id
+    if let planned {
+      filled = Filled(id: id, planned: planned)
+    } else {
+      entering = id
+    }
     Task { @MainActor in
       await nextFrame()
-      withAnimation(slideAnimation) { entering = nil }
+      withAnimation(slideAnimation) {
+        entering = nil
+        filled = nil
+      }
     }
   }
 }

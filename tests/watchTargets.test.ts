@@ -18,4 +18,14 @@ describe("watch targets", () => {
     const names = ["version", ...[...fields.matchAll(/^  var (\w+):/gm)].map((m) => m[1])]
     expect(names.sort()).toEqual(Object.keys(signedOutState("dark")).sort())
   })
+
+  it("the phone can name every entry the watch has out at once", () => {
+    const limit = (path: string, name: string) =>
+      Number(new RegExp(`let ${name} = (\\d+)`).exec(read(path))![1])
+    const out = limit("watch/PhoneState.swift", "limit")
+    const named = limit("../modules/watch-link/ios/WatchLinkModule.swift", "savedLimit")
+    expect(out).toBeGreaterThan(0)
+    // Twice, as entries of two accounts can share the phone's list.
+    expect(named).toBeGreaterThanOrEqual(2 * out)
+  })
 })

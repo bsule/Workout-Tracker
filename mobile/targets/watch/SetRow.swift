@@ -9,9 +9,12 @@ struct SetRow: View {
   let number: Int
   let cardio: Bool
   let isEditing: Bool
+  /// The planned set this one was just logged over, until it has faded out.
+  let filling: DayView.Row?
   let onEdit: () -> Void
   let onDelete: () -> Void
   @EnvironmentObject private var store: WatchStore
+  @Environment(\.watchSlideAnimation) private var slideAnimation
 
   var body: some View {
     if row.planned {
@@ -22,12 +25,24 @@ struct SetRow: View {
   }
 
   private var line: some View {
+    ZStack {
+      setLine(row)
+        .opacity(row.waiting ? 0.6 : 1)
+        .animation(slideAnimation, value: row.waiting)
+        .opacity(filling == nil ? 1 : 0)
+      if let filling {
+        setLine(filling)
+          .accessibilityHidden(true)
+          .transition(.opacity)
+      }
+    }
+    .modifier(OutlinedLine())
+  }
+
+  private func setLine(_ row: DayView.Row) -> some View {
     SetLine(
       number: number, weight: row.weight, reps: row.reps, cardio: cardio,
-      unit: store.state?.unit ?? "", planned: row.planned, pr: row.pr
-    )
-    .opacity(row.waiting ? 0.6 : 1)
-    .modifier(OutlinedLine())
+      unit: store.state?.unit ?? "", planned: row.planned, pr: row.pr)
   }
 }
 
@@ -148,6 +163,7 @@ struct SetLine: View {
   var planned = false
   var pr = false
   @Environment(\.theme) private var theme
+  @Environment(\.watchSlideAnimation) private var slideAnimation
 
   var body: some View {
     HStack(spacing: 6) {
@@ -155,6 +171,7 @@ struct SetLine: View {
         Text("\(number)")
           .font(.system(size: 13, weight: .bold))
           .foregroundStyle(pr ? theme.prText : theme.muted)
+          .animation(slideAnimation, value: pr)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       value(weightText(weight, cardio: cardio), cardio ? "min" : unit)

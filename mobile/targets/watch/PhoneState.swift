@@ -164,6 +164,29 @@ struct Entry: Codable, Equatable, Identifiable {
   func isLate(_ nowMs: Double) -> Bool { nowMs - at >= Self.lateAfterMs }
 }
 
+/// Picks which waiting entries to send. Pure, so it can be checked without a
+/// watch.
+struct Outbox {
+  /// The phone names only the last entries it saved (savedLimit in
+  /// WatchLinkModule.swift). With more than that unconfirmed, the watch would
+  /// never hear about the oldest, and would send a set again after its delete.
+  static let limit = 100
+
+  /// Handed over since the app started, and not confirmed yet.
+  private var sent = Set<String>()
+
+  /// The oldest entries, without those already handed over unless `resend`.
+  mutating func take(_ waiting: [Entry], resend: Bool) -> [Entry] {
+    let open = waiting.prefix(Self.limit)
+    let next = open.filter { resend || !sent.contains($0.id) }
+    sent = Set(open.map(\.id))
+    return next
+  }
+
+  /// The system gave up on this one, so the next send includes it again.
+  mutating func failed(_ id: String) { sent.remove(id) }
+}
+
 /// The day as the watch shows it: the phone's last state with the waiting
 /// entries on top. Pure, so it can be checked without a watch.
 struct DayView: Equatable {

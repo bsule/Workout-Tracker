@@ -28,6 +28,7 @@ final class WatchStore: NSObject, ObservableObject {
   @Published private(set) var goalS: Int
 
   private var sentAt: Double = 0
+  private var outbox = Outbox()
   private let defaults = UserDefaults.standard
   private var scheduledFor: Double?
   private var expiry: Task<Void, Never>?
@@ -68,7 +69,7 @@ final class WatchStore: NSObject, ObservableObject {
   /// news or sets to collect.
   func opened() {
     refresh()
-    flush()
+    flush(resend: true)
     let session = WCSession.default
     if session.activationState == .activated, session.isReachable {
       session.sendMessage(["hello": true], replyHandler: { _ in }, errorHandler: { _ in })
@@ -146,13 +147,14 @@ final class WatchStore: NSObject, ObservableObject {
 
   // MARK: The phone
 
-  /// Sends what the phone has not confirmed. Sending twice is safe: the phone
-  /// drops an id it already has.
-  private func flush() {
+  /// Sends what is new, or with `resend` also what the phone has not confirmed.
+  /// Sending twice is safe: the phone drops an id it already has.
+  private func flush(resend: Bool = false) {
     let session = WCSession.default
     guard session.activationState == .activated else { return }
     let queued = Set(session.outstandingUserInfoTransfers.compactMap { $0.userInfo["id"] as? String })
-    for entry in waiting {
+    // Only this account's: the phone cannot confirm another's until it signs in.
+    for entry in outbox.take(waitingHere, resend: resend) {
       guard let data = try? JSONEncoder().encode(entry), let json = String(data: data, encoding: .utf8)
       else { continue }
       let message: [String: Any] = ["id": entry.id, "json": json]
@@ -185,6 +187,8 @@ final class WatchStore: NSObject, ObservableObject {
     let stateChanged = state != next
     if stateChanged { state = next }
     if stateChanged || !gone.isEmpty { refresh() }
+    // Confirmed entries make room for the next, and the account may be new.
+    flush()
   }
 
   private func saveWaiting() {
@@ -299,6 +303,13 @@ extension WatchStore: WCSessionDelegate {
   nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
     guard session.isReachable else { return }
     Task { @MainActor in self.opened() }
+  }
+
+  nonisolated func session(
+    _ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?
+  ) {
+    guard error != nil, let id = userInfoTransfer.userInfo["id"] as? String else { return }
+    Task { @MainActor in self.outbox.failed(id) }
   }
 
   nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {

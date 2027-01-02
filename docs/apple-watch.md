@@ -53,6 +53,10 @@ data.
 - A set goes on the watch's own queue first and shows at once. It leaves the
   queue when a later state says the phone saved it. Resends are harmless: the
   phone recognises a set by its tap time.
+- A tap sends only what is new. Opening the watch app, or the phone coming back in
+  reach, sends again what is not confirmed. At most 100 entries are out at a time
+  (`Outbox` in `PhoneState.swift`), because the phone names only the last 200 it
+  saved. With more waiting, the rest follow as the phone confirms.
 - The phone often confirms in a moment, so the "waiting for your iPhone" note and
   the dimmed set only show after 10 seconds without an answer.
 - An edit or a delete names its set by that tap time. If it reaches the phone

@@ -272,17 +272,20 @@ struct TimerScreen: View {
   let onStop: () -> Void
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
+  @Environment(\.watchSlideAnimation) private var slideAnimation
   /// The timer Stop ended, still shown while this screen slides away.
   @State private var stopped: PhoneState.RestTimer?
 
   private let goals = [0, 60, 90, 120, 180, 240, 300]
 
   var body: some View {
+    let shown = store.day?.timer ?? stopped
     Screen(title: "Rest") {
-      if let timer = store.day?.timer ?? stopped {
+      if let timer = shown {
         RestTime(timer: timer, size: 44)
           .multilineTextAlignment(.center)
           .frame(maxWidth: .infinity)
+          .transition(.opacity)
         HStack(spacing: 8) {
           Button("Reset") {
             store.resetTimer()
@@ -291,8 +294,9 @@ struct TimerScreen: View {
           Button("Stop", action: stop)
             .buttonStyle(OutlineButton(kind: .secondary))
         }
+        .transition(.opacity)
       } else {
-        Note("No rest running").frame(minHeight: 44)
+        Note("No rest running").frame(minHeight: 44).transition(.opacity)
       }
       SectionLabel(text: "Buzz after").padding(.top, 6)
       ForEach(goals, id: \.self) { seconds in
@@ -305,17 +309,19 @@ struct TimerScreen: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.foreground)
               Spacer()
-              if store.goalS == seconds {
-                Image(systemName: "checkmark")
-                  .font(.system(size: 13, weight: .bold))
-                  .foregroundStyle(theme.secondary)
-              }
+              Image(systemName: "checkmark")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(theme.secondary)
+                .opacity(store.goalS == seconds ? 1 : 0)
+                .animation(slideAnimation, value: store.goalS)
             }
           }
         }
         .buttonStyle(CardButton())
+        .accessibilityAddTraits(store.goalS == seconds ? .isSelected : [])
       }
     }
+    .animation(slideAnimation, value: shown == nil)
   }
 
   private func stop() {

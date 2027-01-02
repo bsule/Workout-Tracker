@@ -24,6 +24,7 @@ struct SetForm: View {
 
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
+  @Environment(\.watchSlideAnimation) private var slideAnimation
   @State private var error: String?
   @State private var crown = 0.0
   @State private var lastTick = 0
@@ -60,13 +61,24 @@ struct SetForm: View {
         lastTick = tick
       }
 
-      if let error {
-        Text(error)
-          .font(.system(size: 12))
-          .foregroundStyle(theme.destructive)
-          .multilineTextAlignment(.center)
+      // The error takes the label's place until a value changes. A line of its
+      // own would move everything below it in one frame (see LoggerScreen).
+      Button(action: save) {
+        ZStack {
+          Text("Save").opacity(error == nil ? 1 : 0)
+          if let error {
+            Text(error)
+              .font(.system(size: 12))
+              .foregroundStyle(theme.destructive)
+              .multilineTextAlignment(.center)
+              .lineLimit(2)
+              .padding(.horizontal, 6)
+              .transition(.opacity)
+          }
+        }
+        .animation(slideAnimation, value: error)
       }
-      Button("Save", action: save).buttonStyle(OutlineButton())
+      .buttonStyle(OutlineButton())
     }
     .onChange(of: canFocusCrown) { _, enabled in crownFocused = enabled }
     .onChange(of: active) { _, visible in
@@ -100,6 +112,7 @@ struct SetForm: View {
       .padding(.horizontal, 4)
       .frame(maxWidth: .infinity, minHeight: 54)
       .outlined(values.field == which ? theme.foreground : theme.line(0.12))
+      .animation(slideAnimation, value: values.field)
     }
     .buttonStyle(CardButton())
     .accessibilityLabel("\(label) \(text) \(unit)")
