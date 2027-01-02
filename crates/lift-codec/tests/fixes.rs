@@ -156,6 +156,21 @@ fn csv_replace_refuses_a_file_with_no_usable_row_but_an_empty_file_still_clears(
 }
 
 #[test]
+fn json_replace_refuses_a_file_whose_every_workout_is_rejected() {
+    let mut s = Snapshot::empty("d".into(), "n".into());
+    let good = r#"{"version":2,"custom_exercises":[],"workouts":[{"date":"2026-01-01","exercises":[{"name":"Bench Press","sets":[{"reps":5}]}]}]}"#;
+    lift_codec::user_import::import(&mut s, good, false, &mut ctx(100)).unwrap();
+    let before = s.clone();
+    let bad = r#"{"version":2,"custom_exercises":[],"workouts":[{"date":"01/02/2026"}]}"#;
+    assert!(lift_codec::user_import::import(&mut s, bad, true, &mut ctx(100)).is_err());
+    assert_eq!(s, before);
+    // A backup with no workouts is a real backup and still replaces.
+    let empty = r#"{"version":2,"custom_exercises":[],"workouts":[]}"#;
+    lift_codec::user_import::import(&mut s, empty, true, &mut ctx(100)).unwrap();
+    assert!(s.sets.is_empty());
+}
+
+#[test]
 fn a_blob_without_its_tables_is_rejected_rather_than_read_as_empty() {
     let bytes = gzip(br#"{"schema_version":9}"#);
     assert!(decode_snapshot(&bytes, 1 << 20).is_err());

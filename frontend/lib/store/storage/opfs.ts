@@ -1,4 +1,5 @@
 import type { BlobStorage } from "@lift/core/store/storage"
+import { deleteIdbStore, IdbStorage } from "./idb"
 
 const SNAPSHOT_NAME = "snapshot.json.gz"
 const PENDING_NAME = "pending.log"
@@ -122,10 +123,7 @@ export class OpfsStorage implements BlobStorage {
 }
 
 function isNotFound(e: unknown): boolean {
-  return (
-    e instanceof DOMException &&
-    (e.name === "NotFoundError" || e.name === "NotFound")
-  )
+  return e instanceof DOMException && e.name === "NotFoundError"
 }
 
 /** The directory at `subPath`, or null when any part of it is missing. */
@@ -166,6 +164,20 @@ async function writeFile(dir: FileSystemDirectoryHandle, name: string, data: Blo
   await writable.close()
 }
 
+async function writeStore(
+  root: FileSystemDirectoryHandle,
+  subPath: string,
+  snapshot: Blob | null,
+  pending: Blob
+) {
+  let to = root
+  for (const part of subPath.split("/").filter(Boolean)) {
+    to = await to.getDirectoryHandle(part, { create: true })
+  }
+  await writeFile(to, PENDING_NAME, pending)
+  if (snapshot) await writeFile(to, SNAPSHOT_NAME, snapshot)
+}
+
 /**
  * Moves an OPFS store from `fromSubPath` to `toSubPath` (see
  * adoptLegacyWebStore). OPFS has no portable rename, so it copies, then
@@ -186,15 +198,39 @@ export async function adoptLegacyOpfsStore(
   const pending = await readFileOrNull(from, PENDING_NAME)
   if (!snapshot && !pending) return false
 
-  let to = root
-  for (const part of toSubPath.split("/").filter(Boolean)) {
-    to = await to.getDirectoryHandle(part, { create: true })
-  }
-  await writeFile(to, PENDING_NAME, pending ?? new Blob([]))
-  if (snapshot) await writeFile(to, SNAPSHOT_NAME, snapshot)
+  await writeStore(root, toSubPath, snapshot, pending ?? new Blob([]))
 
   const parts = fromSubPath.split("/").filter(Boolean)
   const parent = await findDir(root, parts.slice(0, -1).join("/"))
   await parent?.removeEntry(parts[parts.length - 1], { recursive: true })
+  return true
+}
+
+/**
+ * Moves an IndexedDB store into OPFS, for a browser that gained OPFS writes in
+ * an update. Same order and same "moved" rule as adoptLegacyOpfsStore. An OPFS
+ * store with anything in it is never overwritten, except a crash log alone
+ * when the IndexedDB store has a snapshot: that is this copy, cut short.
+ */
+export async function moveIdbStoreToOpfs(
+  fromSubPath: string,
+  toSubPath: string
+): Promise<boolean> {
+  const root = await navigator.storage.getDirectory()
+  const existing = await findDir(root, toSubPath)
+  if (existing && (await readFileOrNull(existing, SNAPSHOT_NAME))) return false
+  const from = new IdbStorage(fromSubPath)
+  const snapshot = await from.readSnapshot()
+  const pending = await from.readPending()
+  if (!snapshot && pending.length === 0) return false
+  if (!snapshot && existing && (await readFileOrNull(existing, PENDING_NAME))) return false
+
+  await writeStore(
+    root,
+    toSubPath,
+    snapshot && new Blob([new Uint8Array(snapshot)]),
+    new Blob(pending.map((line) => line + "\n"))
+  )
+  await deleteIdbStore(fromSubPath)
   return true
 }

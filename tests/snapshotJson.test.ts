@@ -317,3 +317,38 @@ describe("importSnapshotJson with built-in exercises", () => {
     expect(currentSnapshot().exercises).toEqual([])
   })
 })
+
+describe("importSnapshotJson replace with an unusable file", () => {
+  it("refuses a file whose every workout is rejected and leaves the data alone", async () => {
+    loadSnapshot(populated())
+    const before = currentSnapshot()
+    const text = JSON.stringify({
+      version: 2,
+      custom_exercises: [],
+      workouts: [{ date: "01/02/2026", exercises: [] }],
+    })
+    await expect(importSnapshotJson(text, { mode: "replace" })).rejects.toThrow("left unchanged")
+    expect(currentSnapshot()).toBe(before)
+  })
+
+  it.each([
+    ["broken JSON", "{ not json"],
+    ["an empty file", ""],
+    ["a JSON array", "[]"],
+    ["JSON that is not a snapshot", JSON.stringify({ hello: "world" })],
+  ])("refuses %s and leaves the data alone", async (_what, text) => {
+    loadSnapshot(populated())
+    const before = currentSnapshot()
+    await expect(importSnapshotJson(text, { mode: "replace" })).rejects.toThrow(
+      "File is not a valid JSON snapshot. Existing data was left unchanged."
+    )
+    expect(currentSnapshot()).toBe(before)
+  })
+
+  it("still replaces with a backup that has no workouts", async () => {
+    loadSnapshot(populated())
+    const text = JSON.stringify({ version: 2, custom_exercises: [], workouts: [] })
+    await importSnapshotJson(text, { mode: "replace" })
+    expect(currentSnapshot().workouts).toEqual([])
+  })
+})

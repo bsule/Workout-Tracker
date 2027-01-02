@@ -435,6 +435,13 @@ pub fn import(
             }
         }
     }
+    if replace && !workouts.is_empty() && result.workouts.is_empty() {
+        // Every workout was rejected: most likely the wrong file. A backup
+        // with no workouts at all still replaces.
+        return Err(invalid(
+            "No workout in this file could be imported, so nothing was replaced.",
+        ));
+    }
     if imported > 0 || !created.is_empty() {
         prs::recompute(&mut result, None);
     }

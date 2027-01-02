@@ -5,6 +5,7 @@ use rusqlite::{params_from_iter, types::Value, Connection};
 use std::{
     collections::{HashMap, HashSet},
     io::{Cursor, Read, Write},
+    path::Path,
 };
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -78,7 +79,23 @@ fn next(counters: &mut HashMap<String, i64>, name: &str) -> i64 {
     *v += 1;
     *v
 }
-pub fn build(snapshot: &Snapshot, skeleton: &[u8], now: &str) -> Result<Vec<u8>, String> {
+/// `fallback_dir` holds the working file where the system temp folder is not
+/// writable: before Android 13 an app has none. The file is deleted on return.
+pub fn build(
+    snapshot: &Snapshot,
+    skeleton: &[u8],
+    now: &str,
+    fallback_dir: &Path,
+) -> Result<Vec<u8>, String> {
+    build_in(snapshot, skeleton, now, &std::env::temp_dir(), fallback_dir)
+}
+fn build_in(
+    snapshot: &Snapshot,
+    skeleton: &[u8],
+    now: &str,
+    temp_dir: &Path,
+    fallback_dir: &Path,
+) -> Result<Vec<u8>, String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(skeleton)).map_err(err)?;
     let mut entry = archive.by_name("database.fitnotesdb").map_err(err)?;
     if entry.size() > 128 * 1024 * 1024 {
@@ -93,7 +110,9 @@ pub fn build(snapshot: &Snapshot, skeleton: &[u8], now: &str) -> Result<Vec<u8>,
     if bytes.len() > 128 * 1024 * 1024 {
         return Err("Skeleton exceeds expansion limit".into());
     }
-    let file = tempfile::NamedTempFile::new().map_err(err)?;
+    let file = tempfile::NamedTempFile::new_in(temp_dir)
+        .or_else(|_| tempfile::NamedTempFile::new_in(fallback_dir))
+        .map_err(err)?;
     std::fs::write(file.path(), bytes).map_err(err)?;
     let mut db = Connection::open(file.path()).map_err(err)?;
     let tx = db.transaction().map_err(err)?;
@@ -294,10 +313,31 @@ mod tests {
         (file, db)
     }
     #[test]
+    fn exports_without_a_writable_system_temp_folder() {
+        let (f, snapshot) = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        let now = f["now"].as_str().unwrap();
+        let bytes = build_in(&snapshot, SKELETON, now, &missing, dir.path()).unwrap();
+        let (_file, db) = open_zip(&bytes);
+        let workouts: i64 = db
+            .query_row("SELECT count(*) FROM ZWORKOUT", [], |r| r.get(0))
+            .unwrap();
+        assert!(workouts > 0);
+        // The working file does not stay beside the user's data.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+    #[test]
     fn a_malformed_workout_date_exports_as_null_instead_of_failing() {
         let (f, mut snapshot) = fixture();
         snapshot.workouts[0].date = "garbage".into();
-        let bytes = build(&snapshot, SKELETON, f["now"].as_str().unwrap()).unwrap();
+        let bytes = build(
+            &snapshot,
+            SKELETON,
+            f["now"].as_str().unwrap(),
+            Path::new("."),
+        )
+        .unwrap();
         let (_file, db) = open_zip(&bytes);
         let nulls: i64 = db
             .query_row(
@@ -329,7 +369,13 @@ mod tests {
                 text: text.into(),
             });
         }
-        let bytes = build(&snapshot, SKELETON, f["now"].as_str().unwrap()).unwrap();
+        let bytes = build(
+            &snapshot,
+            SKELETON,
+            f["now"].as_str().unwrap(),
+            Path::new("."),
+        )
+        .unwrap();
         let (_file, db) = open_zip(&bytes);
         let mut stmt = db
             .prepare(
@@ -361,7 +407,13 @@ mod tests {
     #[test]
     fn matches_existing_export_and_preserves_core_data_blobs() {
         let (f, snapshot) = fixture();
-        let bytes = build(&snapshot, SKELETON, f["now"].as_str().unwrap()).unwrap();
+        let bytes = build(
+            &snapshot,
+            SKELETON,
+            f["now"].as_str().unwrap(),
+            Path::new("."),
+        )
+        .unwrap();
         let (_file, db) = open_zip(&bytes);
         let (_sfile, source) = open_zip(SKELETON);
         for sql in [

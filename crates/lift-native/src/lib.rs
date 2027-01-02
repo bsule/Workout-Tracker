@@ -363,7 +363,11 @@ impl NativeEngine {
     }
     pub fn export_fitnotes(&self, skeleton: Vec<u8>, now: String) -> Result<Vec<u8>, EngineError> {
         let snapshot = self.with(|s| Ok(s.engine.snapshot().clone()))?;
-        fitnotes_export::build(&snapshot, &skeleton, &now).map_err(bridge_error)
+        // Beside the database, which is always writable.
+        let dir = std::path::Path::new(&self.path)
+            .parent()
+            .unwrap_or(std::path::Path::new("."));
+        fitnotes_export::build(&snapshot, &skeleton, &now, dir).map_err(bridge_error)
     }
     pub fn export_json(&self, username: String, now: String) -> Result<String, EngineError> {
         let snapshot = self.with(|s| Ok(s.engine.snapshot().clone()))?;

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 import {
+  BackHandler,
   Keyboard,
   ScrollView,
   StyleSheet,
@@ -29,9 +30,6 @@ export const NOTE_FADE_MS = DUR.fade
  * mutations during the exit animation made the card appear to double-animate.
  * This runs one native-driven fade (see usePresence) and leaves the save to
  * the caller, which defers it past the fade.
- *
- * The set logger carried a second copy of this component, styles included, and
- * the two had not drifted. There is one now.
  */
 export function NoteSheet({
   visible,
@@ -68,6 +66,19 @@ export function NoteSheet({
     const f = requestAnimationFrame(() => inputRef.current?.focus())
     return () => cancelAnimationFrame(f)
   }, [visible, mode])
+
+  // Android's Back closes the sheet, as Cancel does, instead of leaving the
+  // screen with the draft. iOS has no Back button and never calls this.
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (!visible) return
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      close.current()
+      return true
+    })
+    return () => sub.remove()
+  }, [visible])
 
   function handleSave() {
     if (!dirty) return

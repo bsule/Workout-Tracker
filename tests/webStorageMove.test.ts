@@ -8,10 +8,11 @@
  * with only the calls the adapter makes.
  */
 import "fake-indexeddb/auto"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { accountStorePath, legacyStorePath } from "@lift/core/store/paths"
 import { IdbStorage, adoptLegacyIdbStore } from "../frontend/lib/store/storage/idb"
 import { OpfsStorage, adoptLegacyOpfsStore } from "../frontend/lib/store/storage/opfs"
+import { adoptLegacyWebStore } from "../frontend/lib/store/storage"
 
 const bytes = (...n: number[]) => new Uint8Array(n)
 const OLD = legacyStorePath("bob")
@@ -174,6 +175,50 @@ describe("OPFS store move", () => {
     // The old store had no crash log, so the partial one is replaced by an
     // empty log, not replayed on top of the moved snapshot.
     expect(await new OpfsStorage(NEW).readPending()).toEqual([])
+  })
+})
+
+// ---- a browser update adds OPFS writes ----------------------------------------
+
+describe("IndexedDB store in a browser that now has OPFS", () => {
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory()
+    installFakeOpfs()
+    vi.stubGlobal("window", globalThis)
+    vi.stubGlobal("FileSystemFileHandle", class { createWritable() {} })
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it("moves the account store into OPFS with its crash log", async () => {
+    const idb = new IdbStorage(NEW)
+    await idb.writeSnapshot(bytes(1, 2))
+    await idb.appendPending('{"op":"unsaved"}')
+
+    expect(await adoptLegacyWebStore(OLD, NEW)).toBe(true)
+
+    expect(await new OpfsStorage(NEW).readSnapshot()).toEqual(bytes(1, 2))
+    expect(await new OpfsStorage(NEW).readPending()).toEqual(['{"op":"unsaved"}'])
+    expect(await idb.readSnapshot()).toBeNull()
+    expect(await idb.readPending()).toEqual([])
+  })
+
+  it("also finds a store still kept under the username", async () => {
+    await new IdbStorage(OLD).writeSnapshot(bytes(3))
+    expect(await adoptLegacyWebStore(OLD, NEW)).toBe(true)
+    expect(await new OpfsStorage(NEW).readSnapshot()).toEqual(bytes(3))
+  })
+
+  it("never overwrites an OPFS store, and leaves the IndexedDB copy alone", async () => {
+    await new IdbStorage(NEW).writeSnapshot(bytes(1))
+    await new OpfsStorage(NEW).writeSnapshot(bytes(9))
+    expect(await adoptLegacyWebStore(OLD, NEW)).toBe(false)
+    expect(await new OpfsStorage(NEW).readSnapshot()).toEqual(bytes(9))
+    expect(await new IdbStorage(NEW).readSnapshot()).toEqual(bytes(1))
+  })
+
+  it("does nothing when neither backend has data", async () => {
+    expect(await adoptLegacyWebStore(OLD, NEW)).toBe(false)
+    expect(await new OpfsStorage(NEW).hasSnapshot()).toBe(false)
   })
 })
 

@@ -213,20 +213,17 @@ export async function importSnapshotJson(
   const exercisesCreated = new Set<string>()
 
   if (!data || !Array.isArray(data.workouts)) {
-    const result = {
+    // Replace would wipe everything for a file that holds no data.
+    if (mode === "replace") {
+      throw new Error("File is not a valid JSON snapshot. Existing data was left unchanged.")
+    }
+    return {
       imported: 0,
       exercisesCreated: [],
       errors: data
         ? errors
         : [{ row: 0, message: "File is not a valid JSON snapshot." }],
     }
-    if (mode === "replace") {
-      await runBatched(async () => {
-        applyMutation(clearedForReplace)
-      })
-      return saveImported(result, sameStore)
-    }
-    return result
   }
 
   const snap = getState().snapshot
@@ -605,6 +602,12 @@ export async function importSnapshotJson(
         newSets.push(newSetRow(s, weRow.id, order, true))
       }
     }
+  }
+
+  // Every workout was rejected: most likely the wrong file. The CSV importer
+  // has the same rule. A backup with no workouts at all still replaces.
+  if (mode === "replace" && data.workouts.length > 0 && newWorkouts.length === 0) {
+    throw new Error("No workout in this file could be imported. Existing data was left unchanged.")
   }
 
   await runBatched(async () => {

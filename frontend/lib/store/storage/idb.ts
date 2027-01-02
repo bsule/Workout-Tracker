@@ -179,3 +179,11 @@ export async function adoptLegacyIdbStore(
     t.onabort = () => reject(t.error)
   })
 }
+
+/** Deletes a store whose data now lives somewhere else. */
+export async function deleteIdbStore(subPath: string): Promise<void> {
+  await tx<undefined>("readwrite", (s) => {
+    s.delete(PENDING_KEY_PREFIX + subPath)
+    return s.delete(SNAPSHOT_KEY_PREFIX + subPath)
+  })
+}

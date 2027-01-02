@@ -17,7 +17,8 @@
       "Bash(wrangler deploy:*)",
       "Bash(npx wrangler deploy:*)",
       "Bash(npm run db:apply:remote:*)",
-      "Bash(wrangler d1 migrations apply:* --remote)"
+      "Bash(wrangler d1 migrations apply *--remote*)",
+      "Bash(npx wrangler d1 migrations apply *--remote*)"
     ]
   },
   "hooks": {
