@@ -117,6 +117,10 @@ export interface UserSettings {
    *  exercise. Once the day has a logged set it switches to the top weights
    *  for the set position about to be logged. One flag gates both modes. */
   show_last_time?: boolean
+  /** How much +/- changes the weight, one number per unit. Unset means the
+   *  unit's default (2.5 kg, 5 lb). Read through weightStep() in units.ts. */
+  weight_step_kg?: number
+  weight_step_lb?: number
   /** Mobile only: when true (default), saving a set starts a count-up rest
    *  timer outside the app (iOS Live Activity, Android ongoing
    *  notification). The web app ignores it. */

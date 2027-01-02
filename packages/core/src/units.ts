@@ -21,17 +21,57 @@ export function roundForDisplay(value: number, unit: WeightUnit): number {
   return Math.round(value * 10) / 10
 }
 
+/** Round a set's weight for display: 1 decimal, but a quarter (61.25) stays
+ *  exact, so small plates and a 1.25 step show what was saved. */
+export function roundSetWeight(value: number, unit: WeightUnit): number {
+  const quarter = Math.round(value * 4) / 4
+  return Math.abs(value - quarter) < 1e-6 ? quarter : roundForDisplay(value, unit)
+}
+
 /** Display a stored kg value in the user's unit, rounded sensibly.
  *  Null (cardio rows with no weight) renders as "-". */
 export function formatWeight(kg: number | null | undefined, unit: WeightUnit): string {
   if (kg == null) return "-"
-  const v = roundForDisplay(fromKg(kg, unit), unit)
-  return v.toFixed(v % 1 === 0 ? 0 : 1)
+  return String(roundSetWeight(fromKg(kg, unit), unit))
 }
 
 /** Default +/- step for the unit. lb=5, kg=2.5. */
 export function defaultStep(unit: WeightUnit): number {
   return unit === "kg" ? 2.5 : 5
+}
+
+/** The largest +/- step the user can set, in the display unit. */
+export const WEIGHT_STEP_MAX = 100
+
+/** The user's own +/- step for their unit, or the unit's default. Each unit
+ *  keeps its own number, so 2.5 set in lb never becomes 2.5 kg. */
+export function weightStep(settings: {
+  weight_unit: WeightUnit
+  weight_step_kg?: number
+  weight_step_lb?: number
+}): number {
+  const unit = settings.weight_unit
+  const own = unit === "kg" ? settings.weight_step_kg : settings.weight_step_lb
+  return typeof own === "number" && own > 0 && own <= WEIGHT_STEP_MAX ? own : defaultStep(unit)
+}
+
+/** The settings change that stores a step for this unit. */
+export function weightStepPatch(
+  unit: WeightUnit,
+  step: number
+): { weight_step_kg: number } | { weight_step_lb: number } {
+  return unit === "kg" ? { weight_step_kg: step } : { weight_step_lb: step }
+}
+
+/** A typed step, to two decimals, or the message to show for it. "2,5" is 2.5:
+ *  the decimal key types a comma in some regions. */
+export function checkWeightStep(text: string): { step: number } | { error: string } {
+  const typed = text.trim().replace(",", ".")
+  const step = /^(\d+\.?\d*|\.\d+)$/.test(typed) ? Math.round(Number(typed) * 100) / 100 : 0
+  if (!(step > 0 && step <= WEIGHT_STEP_MAX)) {
+    return { error: `Enter a number above 0, up to ${WEIGHT_STEP_MAX}.` }
+  }
+  return { step }
 }
 
 /**

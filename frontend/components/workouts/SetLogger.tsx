@@ -28,11 +28,12 @@ import {
 } from "@/lib/store"
 import { predictPrFlags } from "@lift/core/store/prs"
 import { cn } from "@/lib/utils"
-import { defaultStep, formatWeight, toKg } from "@/lib/units"
+import { formatWeight, toKg } from "@/lib/units"
 import {
   useShowPositionPrs,
   useShowRestTime,
   useShowTimeSinceLastSet,
+  useWeightStep,
   useWeightUnit,
 } from "@/components/settings/SettingsProvider"
 import { lastSetAnchorMs, tickerAnchor } from "@lift/core/restTimer"
@@ -114,7 +115,8 @@ export function SetLogger({
   const showPositionPrs = useShowPositionPrs()
   const showRestTime = useShowRestTime()
   const showTimeSinceLastSet = useShowTimeSinceLastSet()
-  const step = isCardio ? 1 : defaultStep(unit)
+  const weightStep = useWeightStep()
+  const step = isCardio ? 1 : weightStep
 
   const toDisplay = (stored: number) => weightFieldValue(stored, unit, isCardio)
   const toStored = (v: number) => (isCardio ? v : toKg(v, unit))

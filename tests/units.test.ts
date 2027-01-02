@@ -5,10 +5,14 @@ import {
   roundForDisplay,
   formatWeight,
   defaultStep,
+  weightStep,
+  weightStepPatch,
+  checkWeightStep,
   weightKey,
   KG_PER_LB,
   LB_PER_KG,
 } from "@lift/core/units"
+import { weightFieldValue } from "@lift/core/setLogger"
 
 describe("units: fromKg", () => {
   it("returns the value unchanged in kg", () => {
@@ -86,6 +90,41 @@ describe("units: formatWeight", () => {
 
   it("renders 0 (not em-dash) for an actual zero weight", () => {
     expect(formatWeight(0, "kg")).toBe("0")
+  })
+})
+
+describe("units: weightStep", () => {
+  it("keeps one number per unit, and falls back to the unit's default", () => {
+    const both = { weight_step_lb: 2.5, weight_step_kg: 1.25 }
+    expect(weightStep({ weight_unit: "lb", ...both })).toBe(2.5)
+    expect(weightStep({ weight_unit: "kg", ...both })).toBe(1.25)
+    expect(weightStep({ weight_unit: "kg", weight_step_lb: 10 })).toBe(2.5)
+    expect(weightStep({ weight_unit: "lb" })).toBe(5)
+    expect(weightStep({ weight_unit: "lb", weight_step_lb: 0 })).toBe(5)
+  })
+
+  it("stores a step under its own unit", () => {
+    expect(weightStepPatch("lb", 2.5)).toEqual({ weight_step_lb: 2.5 })
+    expect(weightStepPatch("kg", 1)).toEqual({ weight_step_kg: 1 })
+  })
+
+  it("takes any typed number, with a dot or a comma", () => {
+    expect(checkWeightStep("2.5")).toEqual({ step: 2.5 })
+    expect(checkWeightStep(" 2,5 ")).toEqual({ step: 2.5 })
+    expect(checkWeightStep(".5")).toEqual({ step: 0.5 })
+    expect(checkWeightStep("7")).toEqual({ step: 7 })
+    for (const bad of ["", "0", "0.001", "-5", "abc", "1.2.3", "101"]) {
+      expect(checkWeightStep(bad)).toHaveProperty("error")
+    }
+  })
+})
+
+describe("units: quarter weights", () => {
+  it("shows a 1.25 step exactly in both units, and rounds the rest", () => {
+    expect(formatWeight(61.25, "kg")).toBe("61.25")
+    expect(formatWeight(toKg(136.25, "lb"), "lb")).toBe("136.25")
+    expect(weightFieldValue(61.25, "kg", false)).toBe(61.25)
+    expect(formatWeight(61.23, "kg")).toBe("61.2")
   })
 })
 

@@ -8,7 +8,7 @@ import {
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import { defaultStep, formatWeight } from "@lift/core"
+import { formatWeight } from "@lift/core"
 import {
   ONE_RM_PERCENTS,
   oneRmDisplay as toOneRmDisplay,
@@ -18,11 +18,10 @@ import {
 import { theme, line, tint } from "../theme/theme"
 import { NumericField } from "../components/NumericField"
 import { ModalHeader } from "../components/ModalHeader"
-import { useWeightUnit } from "../settings/SettingsProvider"
+import { useSettings } from "../settings/SettingsProvider"
 
 export function OneRepMaxScreen({ navigation }: any) {
-  const unit = useWeightUnit()
-  const step = defaultStep(unit)
+  const { weightUnit: unit, weightStep: step } = useSettings()
   const [weight, setWeight] = useState<number>(unit === "kg" ? 60 : 135)
   const [reps, setReps] = useState<number>(5)
 

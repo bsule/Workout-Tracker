@@ -31,6 +31,8 @@ function EngineSettingsProvider({ children }: { children: ReactNode }) {
     () => readSettings(settings),
     [
       settings.weight_unit,
+      settings.weight_step_kg,
+      settings.weight_step_lb,
       settings.first_day_of_week,
       settings.show_position_prs,
       settings.show_rest_time,

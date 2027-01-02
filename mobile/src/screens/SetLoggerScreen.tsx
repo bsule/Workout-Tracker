@@ -45,7 +45,6 @@ import { NumericField } from "../components/NumericField"
 import { SelectionBarContent } from "../components/SelectionBarContent"
 import { SwipeHold } from "../animation/SwipeHold"
 import {
-  defaultStep,
   toKg,
 } from "@lift/core"
 import {
@@ -732,8 +731,8 @@ export function SetLoggerScreen({ route, navigation }: any) {
   const workoutId = resolved?.workoutId ?? -1
   const weId = resolved?.weId ?? -1
   const unit = useWeightUnit()
-  const step = defaultStep(unit)
   const {
+    weightStep: step,
     showPositionPrs,
     showRestTime,
     showTimeSinceLastSet,

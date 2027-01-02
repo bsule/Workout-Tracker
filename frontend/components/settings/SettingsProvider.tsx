@@ -63,6 +63,11 @@ export function useWeightUnit() {
   return useSettings().settings.weight_unit
 }
 
+/** How much +/- changes the weight, in the display unit. */
+export function useWeightStep(): number {
+  return readSettings(useSettings().settings).weightStep
+}
+
 // The show_* defaults come from @lift/core/settings, the same reader the
 // mobile app uses, so a synced snapshot shows the same things on both.
 

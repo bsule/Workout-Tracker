@@ -167,7 +167,7 @@ export function SettingsScreen({ navigation }: any) {
           <NavRow
             icon="barbell-outline"
             title="Set logger"
-            subtitle="PRs, rest times, and timers in the set list"
+            subtitle="Weight step, PRs, rest times, and timers"
             onPress={() => navigation.navigate("SetLoggerSettings")}
           />
           <NavRow

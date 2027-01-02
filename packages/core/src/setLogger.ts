@@ -4,7 +4,7 @@
 
 import type { Category, ExerciseHistoryDay, ExerciseKind, WorkoutSet } from "./types"
 import { formatRest } from "./format"
-import { formatWeight, fromKg, roundForDisplay, toKg, type WeightUnit } from "./units"
+import { formatWeight, fromKg, roundSetWeight, toKg, type WeightUnit } from "./units"
 import { lastWorkoutTopSet } from "./workouts"
 
 /** Cardio exercises store time in minutes in `weight` and a level in `reps`,
@@ -88,7 +88,7 @@ export function weightFieldValue(
   isCardio: boolean
 ): number {
   if (isCardio) return stored ?? 0
-  return roundForDisplay(fromKg(stored ?? 0, unit), unit)
+  return roundSetWeight(fromKg(stored ?? 0, unit), unit)
 }
 
 /**

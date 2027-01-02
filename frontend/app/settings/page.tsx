@@ -124,7 +124,7 @@ export default function SettingsHubPage() {
         <NavRow
           icon={Dumbbell}
           title="Set logger"
-          subtitle="PRs, rest times, and timers in the set list"
+          subtitle="Weight step, PRs, rest times, and timers"
           href="/settings/set-logger"
         />
         <NavRow

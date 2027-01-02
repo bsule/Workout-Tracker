@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { defaultStep, formatWeight } from "@/lib/units"
+import { formatWeight } from "@/lib/units"
 import {
   ONE_RM_PERCENTS,
   oneRmDisplay as toOneRmDisplay,
@@ -10,11 +10,11 @@ import {
 } from "@lift/core/oneRepMax"
 import { PageWrapper } from "@/components/layout/PageWrapper"
 import { NumericField } from "@/components/workouts/NumericField"
-import { useWeightUnit } from "@/components/settings/SettingsProvider"
+import { useWeightStep, useWeightUnit } from "@/components/settings/SettingsProvider"
 
 export default function OneRepMaxPage() {
   const unit = useWeightUnit()
-  const step = defaultStep(unit)
+  const step = useWeightStep()
   const [weight, setWeight] = useState<number>(unit === "kg" ? 60 : 135)
   const [reps, setReps] = useState<number>(5)
 

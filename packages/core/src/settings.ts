@@ -3,11 +3,13 @@
 // reads the same on every device.
 
 import type { UserSettings } from "./types"
-import type { WeightUnit } from "./units"
+import { weightStep, type WeightUnit } from "./units"
 import { restTimerSettings } from "./restTimer"
 
 export interface DisplaySettings {
   weightUnit: WeightUnit
+  /** How much +/- changes the weight, in `weightUnit`. */
+  weightStep: number
   firstDayOfWeek: 0 | 1
   showPositionPrs: boolean
   showRestTime: boolean
@@ -23,6 +25,7 @@ export function readSettings(settings: UserSettings): DisplaySettings {
   const restTimer = restTimerSettings(settings)
   return {
     weightUnit: settings.weight_unit,
+    weightStep: weightStep(settings),
     firstDayOfWeek: settings.first_day_of_week,
     showPositionPrs: settings.show_position_prs ?? true,
     showRestTime: settings.show_rest_time ?? true,

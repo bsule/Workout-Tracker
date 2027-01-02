@@ -49,6 +49,7 @@ describe("readSettings", () => {
   it("uses mobile's defaults when keys are missing", () => {
     expect(readSettings({ weight_unit: "kg", first_day_of_week: 0 })).toEqual({
       weightUnit: "kg",
+      weightStep: 2.5,
       firstDayOfWeek: 0,
       showPositionPrs: true,
       showRestTime: true,
