@@ -30,7 +30,10 @@ final class WatchStore: NSObject, ObservableObject {
   private var sentAt: Double = 0
   private var outbox = Outbox()
   private let defaults = UserDefaults.standard
-  private var scheduledFor: Double?
+  /// When the buzz is set for, nil for none. `unknown` makes `schedule` set or
+  /// cancel it again: an earlier launch may have left one waiting.
+  private var scheduledFor: Double? = unknown
+  private static let unknown = -1.0
   private var expiry: Task<Void, Never>?
   private var expiresAt: Double?
   private var lateCheck: Task<Void, Never>?
@@ -118,12 +121,11 @@ final class WatchStore: NSObject, ObservableObject {
     if seconds > 0 {
       UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
         Task { @MainActor in
-          self.scheduledFor = nil
+          self.scheduledFor = Self.unknown
           self.refresh()
         }
       }
     }
-    scheduledFor = nil
     refresh()
   }
 

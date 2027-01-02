@@ -21,11 +21,16 @@ export function roundForDisplay(value: number, unit: WeightUnit): number {
   return Math.round(value * 10) / 10
 }
 
-/** Round a set's weight for display: 1 decimal, but a quarter (61.25) stays
- *  exact, so small plates and a 1.25 step show what was saved. */
+/** Round a set's weight for display: 1 decimal, but a weight that has at most
+ *  two stays exact, so any +/- step (checkWeightStep allows two decimals) shows
+ *  and reloads what was saved. The tight tolerance covers only the float noise
+ *  of a lb value stored in kg; a converted weight (100 kg = 220.46 lb) still
+ *  rounds to 220.5. */
 export function roundSetWeight(value: number, unit: WeightUnit): number {
   const quarter = Math.round(value * 4) / 4
-  return Math.abs(value - quarter) < 1e-6 ? quarter : roundForDisplay(value, unit)
+  if (Math.abs(value - quarter) < 1e-6) return quarter
+  const hundredth = Math.round(value * 100) / 100
+  return Math.abs(value - hundredth) < 1e-9 ? hundredth : roundForDisplay(value, unit)
 }
 
 /** Display a stored kg value in the user's unit, rounded sensibly.

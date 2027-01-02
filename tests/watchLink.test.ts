@@ -223,6 +223,15 @@ describe("watch state", () => {
     expect(buildWatchState(base).library[0].history).toBeNull()
   })
 
+  it("sends whole reps, which is all the watch can read", () => {
+    const sets = [row(T0, 100, 7.5), row(0, 100, 8.4, true)]
+    const data = new Map([[1, lastTime({ weight: 100, reps: 7.5 })]])
+    const state = buildWatchState({ ...base, workout: workoutOf(sets), lastTimes: data })
+    expect(state.exercises[0].sets.map((s) => s.reps)).toEqual([8, 8])
+    expect(state.exercises[0].form.reps).toBe(8)
+    expect(state.library[0].form!.reps).toBe(8)
+  })
+
   it("keeps a workout that crosses midnight on its day", () => {
     const old = workoutOf([row(T0, 1, 1)])
     const next = "2027-01-02"
@@ -247,6 +256,7 @@ describe("createWatchLink", () => {
   function setup(initial: any = null) {
     const engine = fakeApi(initial)
     const box = { entries: [] as { id: string; json: string }[], sent: [] as { state: any; urgent: boolean }[], active: true }
+    const runs: string[] = []
     const warn = vi.fn()
     const link = createWatchLink({
       native: {
@@ -254,7 +264,8 @@ describe("createWatchLink", () => {
         pending: () => [...box.entries],
         acknowledge: (ids) => { box.entries = box.entries.filter((e) => !ids.includes(e.id)) },
         publish: (json, urgent) => void box.sent.push({ state: JSON.parse(json), urgent }),
-        finished: () => {},
+        started: () => void runs.push("started"),
+        finished: () => void runs.push("finished"),
       },
       timer: fakeTimer().timer,
       theme: async () => "dark",
@@ -265,7 +276,7 @@ describe("createWatchLink", () => {
     })
     const session: WatchSession = { account: "7", api: engine.api }
     const push = (e: WatchEntry) => box.entries.push({ id: e.id, json: JSON.stringify(e) })
-    return { ...engine, box, link, session, push, warn }
+    return { ...engine, box, link, session, push, warn, runs }
   }
 
   it("saves sets that came while the app was closed, then sends a state that has them", async () => {
@@ -275,6 +286,15 @@ describe("createWatchLink", () => {
     expect(t.box.entries).toEqual([])
     expect(t.box.sent).toHaveLength(1)
     expect(t.box.sent[0].state.exercises[0].sets).toMatchObject([{ weight: 225, reps: 5, at: T0 }])
+  })
+
+  it("marks where each run starts, so the phone stays awake for what came after", async () => {
+    const t = setup()
+    await t.link.received()
+    await t.link.bind(t.session)
+    t.push(setEntry())
+    await t.link.received()
+    expect(t.runs).toEqual(["started", "finished", "started", "finished", "started", "finished"])
   })
 
   it("holds another account's sets", async () => {

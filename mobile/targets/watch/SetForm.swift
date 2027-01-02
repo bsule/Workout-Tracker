@@ -138,7 +138,10 @@ struct SetForm: View {
     switch values.field {
     case .weight:
       let size = cardio ? 1 : store.state?.step ?? 5
-      values.weight = max(0, ((values.weight + Double(clicks) * size) * 1000).rounded() / 1000)
+      let next = values.weight + Double(clicks) * size
+      // As stepNumericValue in @lift/core/setLogger. Cardio minutes carry
+      // seconds as a long fraction, so they are not rounded.
+      values.weight = max(0, cardio ? next : (next * 1000).rounded() / 1000)
     case .reps:
       values.reps = max(0, values.reps + clicks)
     }

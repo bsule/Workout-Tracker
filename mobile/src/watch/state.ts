@@ -14,7 +14,8 @@ import { darkColors, lightColors } from "../theme/themeColors"
 import type { ThemeMode } from "../theme/themeMode"
 import { RECENT_SET_MS, newestSet, newestSetAt } from "../state/dayRollover"
 
-/** Weights are in the display unit (minutes for cardio). */
+/** Weights are in the display unit (minutes for cardio). Reps are whole: the
+ *  watch reads them as an integer, and drops the whole state for a fraction. */
 export interface WatchSet {
   id: number
   weight: number
@@ -184,13 +185,12 @@ export function buildWatchState(input: WatchStateInput): WatchState {
       workoutDate: date,
       isCardio,
     })
-    return { weight: weightFieldValue(seed.weight, unit, isCardio), reps: seed.reps }
+    return { weight: weightFieldValue(seed.weight, unit, isCardio), reps: Math.round(seed.reps) }
   }
 
   const history = (exerciseId: number, isCardio: boolean): WatchHistory | null => {
     const data = lastTimes.get(exerciseId)
     if (!data || (!data.last && data.top.length === 0)) return null
-    // Whole reps: the watch reads them as an integer.
     const shown = (weight: number, reps: number) => ({
       weight: weightFieldValue(weight, unit, isCardio),
       reps: Math.round(reps),
@@ -212,7 +212,7 @@ export function buildWatchState(input: WatchStateInput): WatchState {
       sets: we.sets.map((s) => ({
         id: s.id,
         weight: weightFieldValue(s.weight, unit, cardio),
-        reps: s.reps ?? 0,
+        reps: Math.round(s.reps ?? 0),
         planned: s.is_planned === true,
         pr: s.is_pr,
         at: s.is_planned ? 0 : tapTime(s),

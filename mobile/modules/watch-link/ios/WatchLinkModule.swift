@@ -32,6 +32,8 @@ public class WatchLinkModule: Module {
       WatchLinkSession.shared.publish(json, urgent: urgent)
     }
 
+    Function("started") { WatchLinkSession.shared.runStarted() }
+
     Function("finished") { WatchLinkSession.shared.endBackgroundWork() }
   }
 }
@@ -61,6 +63,12 @@ final class WatchLinkSession: NSObject, WCSessionDelegate {
   /// and the watch knows which ones it can drop.
   private let savedKey = "lift.watch.saved"
   private let savedLimit = 200
+
+  /// How often the watch was heard, and how much of that the current run
+  /// covers. A run that ends must not end the time a later entry needs.
+  /// Both are guarded by `lock`.
+  private var heard = 0
+  private var covered = 0
 
   /// Main thread only.
   private var background = UIBackgroundTaskIdentifier.invalid
@@ -114,6 +122,10 @@ final class WatchLinkSession: NSObject, WCSessionDelegate {
   }
 
   private func notify(alreadySaved: Bool = false) {
+    // Counted before the background time begins: see endBackgroundWork.
+    lock.lock()
+    heard += 1
+    lock.unlock()
     beginBackgroundWork()
     onReceive?(alreadySaved)
   }
@@ -156,8 +168,21 @@ final class WatchLinkSession: NSObject, WCSessionDelegate {
     }
   }
 
+  func runStarted() {
+    lock.lock()
+    covered = heard
+    lock.unlock()
+  }
+
+  /// Something heard after the run started has its own run coming, which ends
+  /// the time instead.
   func endBackgroundWork() {
-    DispatchQueue.main.async { self.endOnMain() }
+    DispatchQueue.main.async {
+      self.lock.lock()
+      let done = self.covered == self.heard
+      self.lock.unlock()
+      if done { self.endOnMain() }
+    }
   }
 
   private func endOnMain() {

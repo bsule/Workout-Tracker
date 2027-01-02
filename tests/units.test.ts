@@ -9,7 +9,7 @@ import {
   checkWeightStep,
   weightKey,
 } from "@lift/core/units"
-import { weightFieldValue } from "@lift/core/setLogger"
+import { stepNumericValue, weightFieldValue } from "@lift/core/setLogger"
 
 describe("units: fromKg", () => {
   it("returns the value unchanged in kg", () => {
@@ -115,7 +115,25 @@ describe("units: quarter weights", () => {
     expect(formatWeight(61.25, "kg")).toBe("61.25")
     expect(formatWeight(toKg(136.25, "lb"), "lb")).toBe("136.25")
     expect(weightFieldValue(61.25, "kg", false)).toBe(61.25)
-    expect(formatWeight(61.23, "kg")).toBe("61.2")
+    expect(formatWeight(61.234, "kg")).toBe("61.2")
+    expect(formatWeight(100, "lb")).toBe("220.5")
+  })
+
+  it("shows and reloads exactly what a +/- step saved, for every step to two decimals", () => {
+    for (const unit of ["kg", "lb"] as const) {
+      for (const step of [0.01, 0.05, 0.25, 0.75, 1.1, 1.13, 1.25, 2.5, 5]) {
+        for (const start of [0, 45.3, 61.2, 220.5]) {
+          let shown = start
+          for (let i = 1; i <= 40; i++) {
+            const next = stepNumericValue(shown, step, 0)
+            const stored = toKg(next, unit)
+            expect(formatWeight(stored, unit)).toBe(String(next))
+            shown = weightFieldValue(stored, unit, false)
+          }
+          expect(shown).toBe(Math.round((start + 40 * step) * 100) / 100)
+        }
+      }
+    }
   })
 })
 

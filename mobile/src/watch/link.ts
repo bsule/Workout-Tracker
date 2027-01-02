@@ -23,7 +23,9 @@ export interface WatchNative {
   acknowledge(ids: string[]): void
   /** `urgent` also wakes the watch face circle, which iOS rations per day. */
   publish(json: string, urgent: boolean): void
-  /** The phone may suspend again. */
+  /** A run begins: it covers everything the watch sent until now. */
+  started(): void
+  /** The phone may suspend again, unless the watch sent more since `started`. */
   finished(): void
 }
 
@@ -127,6 +129,7 @@ export function createWatchLink(deps: WatchLinkDeps) {
 
   async function run(force: boolean, cachedOnly: boolean) {
     const s = session
+    native.started()
     try {
       if (!s) return
       if (cachedOnly && lastJson !== null && native.isActive() && native.pending().length === 0) {

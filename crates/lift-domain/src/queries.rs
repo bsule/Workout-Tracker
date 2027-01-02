@@ -186,28 +186,30 @@ impl Indexes {
             .map(|i| &s.sets[*i])
             .collect()
     }
-    fn exercise_view_ref<'a>(&self, s: &'a Snapshot, id: u64) -> ExerciseView<'a> {
-        let row = self
-            .exercises
+    /// Also finds a deleted exercise that sets still point at. None when the
+    /// row is gone.
+    fn find_exercise<'a>(&self, s: &'a Snapshot, id: u64) -> Option<ExerciseView<'a>> {
+        self.exercises
             .get(&id)
             .map(|&i| &s.exercises[i])
-            .or_else(|| seed_catalog().iter().find(|e| e.id == id));
-        match row {
-            Some(e) => ExerciseView {
+            .or_else(|| seed_catalog().iter().find(|e| e.id == id))
+            .map(|e| ExerciseView {
                 id: e.id,
                 name: std::borrow::Cow::Borrowed(&e.name),
                 category: &e.category,
                 kind: &e.kind,
                 is_custom: e.is_custom,
-            },
-            None => ExerciseView {
-                id,
-                name: std::borrow::Cow::Owned(format!("Unknown exercise (#{id})")),
-                category: "chest",
-                kind: "weight_reps",
-                is_custom: true,
-            },
-        }
+            })
+    }
+    /// For a row that must show something: a missing exercise gets a stand-in.
+    fn exercise_view_ref<'a>(&self, s: &'a Snapshot, id: u64) -> ExerciseView<'a> {
+        self.find_exercise(s, id).unwrap_or_else(|| ExerciseView {
+            id,
+            name: std::borrow::Cow::Owned(format!("Unknown exercise (#{id})")),
+            category: "chest",
+            kind: "weight_reps",
+            is_custom: true,
+        })
     }
     pub fn workout(&self, s: &Snapshot, w: &WorkoutRow) -> Value {
         let exercises: Vec<_> = self
@@ -770,7 +772,7 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
             }
             Value::Object(out)
         }
-        Query::Exercise { id } => json!(ix.exercise_view_ref(s, id)),
+        Query::Exercise { id } => json!(ix.find_exercise(s, id)),
         Query::PlannedDates { month } => json!(s
             .workouts
             .iter()
@@ -953,6 +955,13 @@ mod tests {
         assert_eq!(exercises[1]["exercise"]["name"], "Unknown exercise (#9999)");
         assert_eq!(exercises[1]["exercise"]["is_custom"], true);
         assert_eq!(exercises[1]["sets"].as_array().unwrap().len(), 0);
+
+        // Asked for by id, a missing exercise is Null, not a stand-in.
+        assert_eq!(query(&snap, &ix, Query::Exercise { id: 9999 }), Value::Null);
+        assert_eq!(
+            query(&snap, &ix, Query::Exercise { id: 1 })["name"],
+            "Bench Press"
+        );
 
         // Non-existent date returns Null
         let not_found = query(
