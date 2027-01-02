@@ -34,10 +34,25 @@ private struct ExerciseLogger: View {
   @Binding var path: [Route]
   @Binding var editing: DayView.Row?
   @EnvironmentObject private var store: WatchStore
-  @Environment(\.theme) private var theme
   @Environment(\.watchSlideAnimation) private var slideAnimation
 
   @State private var values: SetValues
+  /// The set that is fading out. It leaves the store when that has played.
+  @State private var leaving: Leaving?
+  /// Each deleted set leaves a blank row at the end, so a List scrolled to its
+  /// end does not jump. New sets use them up.
+  @State private var blankRows = 0
+  @State private var rowTops = RowTops()
+  /// The set just saved, fading in.
+  @State private var entering: String?
+  /// The store's timer, kept until its line has faded out.
+  @State private var shownTimer = WatchStore.shared.day?.timer
+  /// The timer line is hidden, with everything below moved up over its place.
+  @State private var timerLineClosed = false
+  /// The line leaves a blank row too, from the first time it closes.
+  @State private var timerLeftBlank = false
+  private let timerLineStep = TimerLine.height + 6
+
   init(exercise: DayView.Exercise, path: Binding<[Route]>, editing: Binding<DayView.Row?>) {
     self.exercise = exercise
     _path = path
@@ -45,7 +60,14 @@ private struct ExerciseLogger: View {
     _values = State(initialValue: SetValues(weight: exercise.form.weight, reps: exercise.form.reps))
   }
 
+  private struct Leaving: Equatable {
+    let id: String
+    /// How far the sets after it move up.
+    let step: CGFloat
+  }
+
   private var exerciseId: Int { exercise.id }
+  private var timerLineShift: CGFloat { timerLineClosed ? -timerLineStep : 0 }
 
   /// No screen on top, so the crown belongs to the form.
   private var inFront: Bool {
@@ -54,12 +76,9 @@ private struct ExerciseLogger: View {
 
   var body: some View {
     GeometryReader { geometry in
-      let width = geometry.size.width
       ZStack {
         log
-          .offset(x: slideAnimation == nil || editing == nil ? 0 : -width * 0.3)
-          .allowsHitTesting(editing == nil)
-          .accessibilityHidden(editing != nil)
+          .coveredPage(editing != nil, width: geometry.size.width)
 
         if let editing {
           EditSetScreen(exercise: exercise, row: editing, onClose: closeEditor)
@@ -79,53 +98,45 @@ private struct ExerciseLogger: View {
   private var log: some View {
     List {
       Group {
-        // One row with the timer line in it: the List can miss a new set when
-        // another row comes or goes in the same moment.
-        VStack(spacing: 6) {
-          SetForm(values: $values, cardio: exercise.cardio, active: inFront) {
-            save()
+        VStack(spacing: 0) {
+          SetForm(values: $values, cardio: exercise.cardio, active: inFront, onSave: save)
+            .padding(.bottom, 6)
+          if let timer = shownTimer {
+            TimerLine(timer: timer, isLive: inFront) { path.append(.timer) }
+              .padding(.bottom, 6)
+              .opacity(timerLineClosed ? 0 : 1)
           }
-          if let timer = store.day?.timer {
-            Button { path.append(.timer) } label: {
-              HStack(spacing: 5) {
-                RestTime(timer: timer, size: 15, isLive: inFront)
-                  .multilineTextAlignment(.trailing)
-                  .frame(width: 44, alignment: .trailing)
-                Text("since last set").font(.system(size: 12)).foregroundStyle(theme.muted)
-              }
-              .frame(maxWidth: .infinity, minHeight: 32)
-            }
-            .buttonStyle(CardButton())
-          }
+          // In this row, not its own: a List stops drawing a row pushed off screen.
+          LastTimeButton { path.append(.history(exerciseId)) }
+            .padding(.top, 3)
+            .offset(y: timerLineShift)
         }
-        Button { path.append(.history(exerciseId)) } label: {
-          Label("Last Time", systemImage: "clock")
-            .font(.system(size: 12))
-            .foregroundStyle(theme.muted)
-            .frame(maxWidth: .infinity, minHeight: 30)
-        }
-        .buttonStyle(CardButton())
+        let leavingIndex = exercise.rows.firstIndex { $0.id == leaving?.id }
         ForEach(Array(exercise.rows.enumerated()), id: \.element.id) { index, row in
-          let line = SetLine(
-            number: index + 1, weight: row.weight, reps: row.reps, cardio: exercise.cardio,
-            unit: store.state?.unit ?? "", planned: row.planned, pr: row.pr
+          let movesUp = leavingIndex.map { index > $0 } ?? false
+          SetRow(
+            row: row, number: movesUp ? index : index + 1, cardio: exercise.cardio,
+            isEditing: editing?.id == row.id,
+            onEdit: { withAnimation(slideAnimation) { editing = row } },
+            onDelete: { delete(row) }
           )
-          .opacity(row.waiting ? 0.6 : 1)
-          .modifier(OutlinedLine())
-          if row.planned {
-            line
-          } else {
-            SetActionTray {
-              line
-            } onEdit: {
-              withAnimation(slideAnimation) { editing = row }
-            } onDelete: {
-              withAnimation(slideAnimation) { store.deleteSet(row, of: exercise) }
-            }
+          .allowsHitTesting(row.id != leaving?.id)
+          .opacity(row.id == leaving?.id || row.id == entering ? 0 : 1)
+          .animation(slideAnimation == nil ? nil : .easeOut(duration: 0.12), value: leaving)
+          // Moves as one piece, or the old number trails behind its row.
+          .geometryGroup()
+          .offset(y: timerLineShift - (movesUp ? leaving?.step ?? 0 : 0))
+          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+            rowTops.byId[row.id] = $0
           }
+          .onDisappear { rowTops.byId[row.id] = nil }
         }
-        // Always a row, for the same reason, and room to scroll past the end.
-        VStack { WaitingNote() }.frame(maxWidth: .infinity, minHeight: 30, alignment: .top)
+        // As tall as a set: the List guesses a new blank row's height from it.
+        WaitingNote().frame(maxWidth: .infinity, minHeight: SetRow.height, alignment: .top)
+          .offset(y: timerLineShift - (leaving?.step ?? 0) - (entering == nil ? 0 : SetRow.usualStep))
+        ForEach(0..<(blankRows + (timerLeftBlank ? 1 : 0)), id: \.self) { _ in
+          Color.clear.frame(height: SetRow.height).accessibilityHidden(true)
+        }
       }
       .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
       .listRowBackground(Color.clear)
@@ -133,16 +144,136 @@ private struct ExerciseLogger: View {
     .listStyle(.plain)
     .scrollIndicators(.hidden, axes: .vertical)
     .environment(\.defaultMinListRowHeight, 0)
+    .onChange(of: store.day?.timer) { _, timer in showTimer(timer) }
+  }
+
+  /// A List shows a row resizing in one frame. So the line's place opens or
+  /// closes unseen, and what is below slides over it.
+  private func showTimer(_ timer: PhoneState.RestTimer?) {
+    guard let slideAnimation else {
+      shownTimer = timer
+      return
+    }
+    if let timer {
+      if shownTimer == nil { timerLineClosed = true }
+      shownTimer = timer
+      // Also opens a line that was still closing.
+      guard timerLineClosed else { return }
+      Task { @MainActor in
+        await nextFrame()
+        withAnimation(slideAnimation) { timerLineClosed = false }
+      }
+    } else if shownTimer != nil {
+      Task { @MainActor in
+        // A delete ends the timer in an update with animations off: wait it out.
+        await nextFrame()
+        guard store.day?.timer == nil else { return }
+        withAnimation(slideAnimation) { timerLineClosed = true }
+        await slideEnd()
+        // A set saved meanwhile has started a new rest.
+        guard store.day?.timer == nil else { return }
+        withoutAnimation {
+          shownTimer = nil
+          timerLineClosed = false
+          timerLeftBlank = true
+        }
+      }
+    }
+  }
+
+  /// A List drops a removed row in one frame, whatever its transition. So fade
+  /// the row and slide the later ones over it first, then remove it unseen.
+  private func delete(_ row: DayView.Row) {
+    guard leaving == nil else { return }
+    guard let slideAnimation else { return store.deleteSet(row, of: exercise) }
+    withAnimation(slideAnimation) {
+      leaving = Leaving(id: row.id, step: rowTops.step(at: row.id, in: exercise.rows))
+    }
+    Task { @MainActor in
+      await slideEnd()
+      withoutAnimation {
+        store.deleteSet(row, of: exercise)
+        leaving = nil
+        blankRows += 1
+      }
+    }
   }
 
   private func save() {
+    let before = Set(exercise.rows.map(\.id))
+    let fillsPlanned = exercise.rows.contains(where: \.planned)
     store.logSet(exercise, weight: values.weight, reps: values.reps)
-    // With more planned sets left, the form moves on to the next one.
-    if let next = store.day?.exercises.first(where: { $0.id == exerciseId }),
-      next.rows.contains(where: \.planned)
-    {
-      values.fill(next.form)
+    guard let saved = store.day?.exercises.first(where: { $0.id == exerciseId }) else { return }
+
+    // A planned set is already on screen, so only a new one fades in.
+    if !fillsPlanned {
+      blankRows = max(0, blankRows - 1)
+      if let new = saved.rows.first(where: { !before.contains($0.id) }) { fadeIn(new.id) }
     }
+    // With more planned sets left, the form moves on to the next one.
+    if saved.rows.contains(where: \.planned) { values.fill(saved.form) }
+  }
+
+  private func fadeIn(_ id: String) {
+    guard let slideAnimation else { return }
+    entering = id
+    Task { @MainActor in
+      await nextFrame()
+      withAnimation(slideAnimation) { entering = nil }
+    }
+  }
+}
+
+/// Where each set is on screen. Not observed: it changes on every scroll.
+private final class RowTops {
+  var byId: [String: CGFloat] = [:]
+
+  /// From one row to the next. The List adds its own spacing, so measure it
+  /// next to the given row.
+  func step(at id: String, in rows: [DayView.Row]) -> CGFloat {
+    guard rows.count > 1, let index = rows.firstIndex(where: { $0.id == id }),
+      case let first = min(index, rows.count - 2),
+      let top = byId[rows[first].id], let next = byId[rows[first + 1].id], next > top
+    else { return SetRow.usualStep }
+    return next - top
+  }
+}
+
+/// The time since the last set, under the form. Opens Rest.
+private struct TimerLine: View {
+  static let height: CGFloat = 32
+  let timer: PhoneState.RestTimer
+  let isLive: Bool
+  let onOpen: () -> Void
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    Button(action: onOpen) {
+      HStack(spacing: 5) {
+        RestTime(timer: timer, size: 15, isLive: isLive)
+          .multilineTextAlignment(.trailing)
+          .frame(width: 44, alignment: .trailing)
+        Text("since last set").font(.system(size: 12)).foregroundStyle(theme.muted)
+      }
+      .frame(maxWidth: .infinity)
+      .frame(height: Self.height)
+    }
+    .buttonStyle(CardButton())
+  }
+}
+
+private struct LastTimeButton: View {
+  let onOpen: () -> Void
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    Button(action: onOpen) {
+      Label("Last Time", systemImage: "clock")
+        .font(.system(size: 12))
+        .foregroundStyle(theme.muted)
+        .frame(maxWidth: .infinity, minHeight: 30)
+    }
+    .buttonStyle(CardButton())
   }
 }
 
@@ -172,151 +303,6 @@ private struct EditSetScreen: View {
       Button("Cancel", action: onClose).buttonStyle(OutlineButton())
     }
     .scrollIndicators(.hidden, axes: .vertical)
-  }
-}
-
-/// What the form holds. Its owner keeps it: a List drops the state of a row
-/// that scrolls away.
-struct SetValues: Equatable {
-  enum Field { case weight, reps }
-  var weight = 0.0
-  var reps = 0
-  var field = Field.weight
-
-  mutating func fill(_ form: PhoneState.Form) {
-    weight = form.weight
-    reps = form.reps
-  }
-}
-
-/// Two numbers, the crown, and Save.
-struct SetForm: View {
-  @Binding var values: SetValues
-  let cardio: Bool
-  /// Whether this form can receive Crown input.
-  let active: Bool
-  /// Called with values that can be saved.
-  let onSave: () -> Void
-
-  @EnvironmentObject private var store: WatchStore
-  @Environment(\.theme) private var theme
-  @State private var error: String?
-  @State private var crown = 0.0
-  @State private var lastTick = 0
-  @State private var crownRequested = false
-  @FocusState private var crownFocused: Bool
-
-  private var canFocusCrown: Bool { active && crownRequested }
-
-  var body: some View {
-    VStack(spacing: 8) {
-      VStack(spacing: 8) {
-        HStack(spacing: 6) {
-          value(
-            .weight, label: cardio ? "Time" : "Weight", text: weightText(values.weight, cardio: cardio),
-            unit: cardio ? "min" : store.state?.unit ?? "")
-          value(.reps, label: cardio ? "Level" : "Reps", text: "\(values.reps)", unit: "")
-        }
-        HStack(spacing: 6) {
-          stepButton("minus", -1)
-          stepButton("plus", 1)
-        }
-      }
-      .focusable(canFocusCrown)
-      .focused($crownFocused)
-      .focusEffectDisabled()
-      // Counts clicks, not values, so an odd weight like 222.5 keeps its .5.
-      .digitalCrownRotation(
-        $crown, from: -100_000, through: 100_000, by: 1, sensitivity: .low,
-        isContinuous: false, isHapticFeedbackEnabled: false
-      )
-      .onChange(of: crown) { _, now in
-        let tick = Int(now.rounded())
-        if active && crownFocused && tick != lastTick { step(tick - lastTick) }
-        lastTick = tick
-      }
-
-      if let error {
-        Text(error)
-          .font(.system(size: 12))
-          .foregroundStyle(theme.destructive)
-          .multilineTextAlignment(.center)
-      }
-      Button("Save", action: save).buttonStyle(OutlineButton())
-    }
-    .onChange(of: canFocusCrown) { _, enabled in crownFocused = enabled }
-    .onChange(of: active) { _, visible in
-      if !visible { crownRequested = false }
-    }
-  }
-
-  private func value(_ which: SetValues.Field, label: String, text: String, unit: String) -> some View {
-    Button {
-      values.field = which
-      if canFocusCrown { crownFocused = true }
-      crownRequested = true
-    } label: {
-      VStack(spacing: 0) {
-        Text(label.uppercased())
-          .font(.system(size: 9, weight: .heavy))
-          .kerning(0.8)
-          .foregroundStyle(theme.muted)
-        HStack(alignment: .firstTextBaseline, spacing: 2) {
-          Text(text)
-            .font(.system(size: 26, weight: .bold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(theme.foreground)
-          if !unit.isEmpty {
-            Text(unit).font(.system(size: 11)).foregroundStyle(theme.muted)
-          }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-      }
-      .padding(.horizontal, 4)
-      .frame(maxWidth: .infinity, minHeight: 54)
-      .outlined(values.field == which ? theme.foreground : theme.line(0.12))
-    }
-    .buttonStyle(CardButton())
-    .accessibilityLabel("\(label) \(text) \(unit)")
-    .accessibilityAddTraits(values.field == which ? .isSelected : [])
-  }
-
-  private func stepButton(_ symbol: String, _ direction: Int) -> some View {
-    Button {
-      step(direction)
-    } label: {
-      Image(systemName: symbol)
-        .font(.system(size: 15, weight: .bold))
-        .foregroundStyle(theme.foreground)
-        .frame(maxWidth: .infinity, minHeight: 34)
-        .background(RoundedRectangle(cornerRadius: 10).fill(theme.tint(0.08)))
-    }
-    .buttonStyle(CardButton())
-    .accessibilityLabel(direction > 0 ? "Increase" : "Decrease")
-  }
-
-  private func step(_ clicks: Int) {
-    error = nil
-    switch values.field {
-    case .weight:
-      let size = cardio ? 1 : store.state?.step ?? 5
-      values.weight = max(0, ((values.weight + Double(clicks) * size) * 1000).rounded() / 1000)
-    case .reps:
-      values.reps = max(0, values.reps + clicks)
-    }
-  }
-
-  private func save() {
-    // The phone's messages (setFormError in @lift/core/setLogger).
-    if values.reps <= 0 {
-      error = cardio ? "Set a level of at least 1." : "Add at least 1 rep to log this set."
-    } else if cardio, values.weight <= 0 {
-      error = "Set a time of at least 1 minute."
-    } else {
-      error = nil
-    }
-    if error == nil { onSave() }
   }
 }
 
@@ -358,113 +344,5 @@ struct HistoryScreen: View {
         }
       }
     }
-  }
-}
-
-/// The row's native horizontal scroll reveals the custom action buttons.
-private struct SetActionTray<Content: View>: View {
-  @ViewBuilder let content: Content
-  let onEdit: () -> Void
-  let onDelete: () -> Void
-  @Environment(\.theme) private var theme
-  @Environment(\.watchSlideAnimation) private var slideAnimation
-
-  var body: some View {
-    ScrollViewReader { scroll in
-      GeometryReader { geometry in
-        ScrollView(.horizontal) {
-          HStack(spacing: 8) {
-            content
-              .frame(width: geometry.size.width)
-              .id("set")
-              .accessibilityAction(named: "Edit", onEdit)
-              .accessibilityAction(named: "Delete", onDelete)
-            action("Edit", symbol: "pencil", color: theme.primary) {
-              withAnimation(slideAnimation) {
-                scroll.scrollTo("set", anchor: .leading)
-              }
-              onEdit()
-            }
-            action("Delete", symbol: "trash", color: theme.destructive, onDelete)
-          }
-          .padding(.trailing, 8)
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(SetActionSnap())
-      }
-    }
-    .frame(height: 36)
-  }
-
-  private func action(
-    _ title: String, symbol: String, color: Color, _ perform: @escaping () -> Void
-  ) -> some View {
-    Button(action: perform) {
-      Image(systemName: symbol)
-        .font(.system(size: 15, weight: .medium))
-        .foregroundStyle(color)
-        .frame(width: 36, height: 36)
-        .background(RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.14)))
-        .outlined(color.opacity(0.32), radius: 10)
-    }
-    .buttonStyle(CardButton())
-    .accessibilityLabel(title)
-  }
-}
-
-private struct SetActionSnap: ScrollTargetBehavior {
-  func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-    let maxOffset = max(0, context.contentSize.width - context.containerSize.width)
-    target.rect.origin.x = target.rect.minX > maxOffset / 2 ? maxOffset : 0
-    target.anchor = .leading
-  }
-}
-
-/// One set: its number, the weight and the reps.
-struct SetLine: View {
-  var number: Int?
-  let weight: Double
-  let reps: Int
-  let cardio: Bool
-  let unit: String
-  var planned = false
-  var pr = false
-  @Environment(\.theme) private var theme
-
-  var body: some View {
-    HStack(spacing: 6) {
-      if let number {
-        Text("\(number)")
-          .font(.system(size: 13, weight: .bold))
-          .foregroundStyle(pr ? theme.prText : theme.muted)
-          .frame(width: 20, alignment: .leading)
-      }
-      value(weightText(weight, cardio: cardio), cardio ? "min" : unit)
-        .frame(maxWidth: .infinity, alignment: number == nil ? .leading : .center)
-      value(cardio ? "Lvl \(reps)" : "\(reps)", cardio ? "" : reps == 1 ? "rep" : "reps")
-    }
-    .accessibilityElement(children: .combine)
-  }
-
-  private func value(_ text: String, _ unit: String) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 2) {
-      Text(text)
-        .font(.system(size: 15, weight: .bold))
-        .italic(planned)
-        .foregroundStyle(planned ? theme.muted : theme.foreground)
-      if !unit.isEmpty { Text(unit).font(.system(size: 10)).foregroundStyle(theme.muted) }
-    }
-    .lineLimit(1)
-  }
-}
-
-struct OutlinedLine: ViewModifier {
-  @Environment(\.theme) private var theme
-
-  func body(content: Content) -> some View {
-    content
-      .padding(.horizontal, 10)
-      .frame(maxWidth: .infinity, minHeight: 36)
-      .outlined(theme.line(0.12), radius: 10)
   }
 }

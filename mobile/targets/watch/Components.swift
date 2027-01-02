@@ -1,8 +1,45 @@
 import SwiftUI
 
+private let slideDuration = 0.23
+
 extension EnvironmentValues {
   var watchSlideAnimation: Animation? {
-    accessibilityReduceMotion ? nil : .easeInOut(duration: 0.23)
+    accessibilityReduceMotion ? nil : .easeInOut(duration: slideDuration)
+  }
+}
+
+/// Changes state in one frame, also inside an animated update.
+func withoutAnimation(_ change: () -> Void) {
+  var transaction = Transaction()
+  transaction.disablesAnimations = true
+  withTransaction(transaction, change)
+}
+
+/// Waits until what was just changed is on screen, so an animation can start
+/// from it.
+func nextFrame() async { try? await Task.sleep(for: .seconds(0.03)) }
+
+/// Waits for a slide that just started. Not withAnimation's completion: in a
+/// List that can come before the slide ends.
+func slideEnd() async { try? await Task.sleep(for: .seconds(slideDuration + 0.02)) }
+
+extension View {
+  /// A page under the one on top: set back to the left, and out of reach.
+  func coveredPage(_ covered: Bool, width: CGFloat) -> some View {
+    modifier(CoveredPage(covered: covered, width: width))
+  }
+}
+
+private struct CoveredPage: ViewModifier {
+  let covered: Bool
+  let width: CGFloat
+  @Environment(\.watchSlideAnimation) private var slideAnimation
+
+  func body(content: Content) -> some View {
+    content
+      .offset(x: covered && slideAnimation != nil ? -width * 0.3 : 0)
+      .allowsHitTesting(!covered)
+      .accessibilityHidden(covered)
   }
 }
 

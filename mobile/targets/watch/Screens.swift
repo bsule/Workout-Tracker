@@ -61,9 +61,7 @@ struct RootView: View {
       }
     }
     .onChange(of: store.state?.account) { _, _ in
-      var transaction = Transaction()
-      transaction.disablesAnimations = true
-      withTransaction(transaction) {
+      withoutAnimation {
         editing = nil
         path = []
       }
@@ -72,19 +70,14 @@ struct RootView: View {
 
   private func pages(_ day: DayView) -> some View {
     GeometryReader { geometry in
-      let setback = slideAnimation == nil ? 0 : -geometry.size.width * 0.3
+      let width = geometry.size.width
       ZStack {
         TodayScreen(day: day, timerIsVisible: path.isEmpty) { path.append($0) }
-          .offset(x: path.isEmpty ? 0 : setback)
-          .allowsHitTesting(path.isEmpty)
-          .accessibilityHidden(!path.isEmpty)
+          .coveredPage(!path.isEmpty, width: width)
 
         ForEach(Array(path.enumerated()), id: \.element) { index, route in
-          let isTop = index == path.count - 1
           destination(route)
-            .offset(x: isTop ? 0 : setback)
-            .allowsHitTesting(isTop)
-            .accessibilityHidden(!isTop)
+            .coveredPage(index < path.count - 1, width: width)
             .accessibilityAction(.escape, goBack)
             .transition(slideAnimation == nil ? .identity : .move(edge: .trailing))
             .zIndex(Double(index + 1))
@@ -119,9 +112,7 @@ struct RootView: View {
       path = push
     } completion: {
       guard path.starts(with: push) else { return }
-      var transaction = Transaction()
-      transaction.disablesAnimations = true
-      withTransaction(transaction) { path.removeFirst(push.count - 1) }
+      withoutAnimation { path.removeFirst(push.count - 1) }
     }
   }
 
@@ -157,21 +148,19 @@ private struct TodayScreen: View {
   let timerIsVisible: Bool
   let open: (Route) -> Void
   @EnvironmentObject private var store: WatchStore
+  @Environment(\.watchSlideAnimation) private var slideAnimation
   @Environment(\.theme) private var theme
 
   var body: some View {
     Screen(title: "Today") {
       if let timer = day.timer {
         // Back to the exercise being rested from. Its timer line opens Rest.
-        if let current = day.exercises.first(where: { $0.name == timer.name }) {
-          Button { open(.logger(current.id)) } label: {
-            TimerCard(timer: timer, isLive: timerIsVisible)
-          }
-            .buttonStyle(CardButton())
-        } else {
-          Button { open(.timer) } label: { TimerCard(timer: timer, isLive: timerIsVisible) }
-            .buttonStyle(CardButton())
+        let current = day.exercises.first { $0.name == timer.name }
+        Button { open(current.map { .logger($0.id) } ?? .timer) } label: {
+          TimerCard(timer: timer, isLive: timerIsVisible)
         }
+        .buttonStyle(CardButton())
+        .transition(.opacity)
       }
       if day.exercises.isEmpty {
         Note("No exercises yet")
@@ -186,6 +175,7 @@ private struct TodayScreen: View {
         .buttonStyle(OutlineButton())
       WaitingNote()
     }
+    .animation(slideAnimation, value: day.timer == nil)
   }
 }
 
@@ -209,7 +199,9 @@ struct TimerCard: View {
         Spacer(minLength: 0)
         RestTime(timer: timer, size: 22, isLive: isLive)
           .multilineTextAlignment(.trailing)
-          .frame(maxWidth: 66, alignment: .trailing)
+          .lineLimit(1)
+          .minimumScaleFactor(0.75)
+          .frame(width: 66, alignment: .trailing)
       }
     }
   }
@@ -242,6 +234,9 @@ struct ExerciseCard: View {
           Spacer(minLength: 4)
           Text(count)
             .font(.system(size: 13, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(finished ? theme.secondary : theme.muted)
         }
       }
@@ -252,13 +247,18 @@ struct ExerciseCard: View {
 /// Sets and changes of this account the phone has not confirmed.
 struct WaitingNote: View {
   @EnvironmentObject private var store: WatchStore
+  @Environment(\.watchSlideAnimation) private var slideAnimation
 
   var body: some View {
     let waiting = store.waitingHere.filter { $0.kind != .reset && $0.kind != .stop }
-    if !waiting.isEmpty {
-      let what = waiting.allSatisfy { $0.kind == .set } ? "set" : "change"
-      Note("\(waiting.count) \(what)\(waiting.count == 1 ? "" : "s") waiting for your iPhone", size: 11)
+    VStack(spacing: 0) {
+      if !waiting.isEmpty {
+        let what = waiting.allSatisfy { $0.kind == .set } ? "set" : "change"
+        Note("\(waiting.count) \(what)\(waiting.count == 1 ? "" : "s") waiting for your iPhone", size: 11)
+          .transition(.opacity)
+      }
     }
+    .animation(slideAnimation, value: waiting.isEmpty)
   }
 }
 
@@ -266,12 +266,14 @@ struct TimerScreen: View {
   let onStop: () -> Void
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
+  /// The timer Stop ended, still shown while this screen slides away.
+  @State private var stopped: PhoneState.RestTimer?
 
   private let goals = [0, 60, 90, 120, 180, 240, 300]
 
   var body: some View {
     Screen(title: "Rest") {
-      if let timer = store.day?.timer {
+      if let timer = store.day?.timer ?? stopped {
         RestTime(timer: timer, size: 44)
           .multilineTextAlignment(.center)
           .frame(maxWidth: .infinity)
@@ -280,11 +282,8 @@ struct TimerScreen: View {
             store.resetTimer()
           }
           .buttonStyle(OutlineButton())
-          Button("Stop") {
-            store.stopTimer()
-            onStop()
-          }
-          .buttonStyle(OutlineButton(kind: .secondary))
+          Button("Stop", action: stop)
+            .buttonStyle(OutlineButton(kind: .secondary))
         }
       } else {
         Note("No rest running").frame(minHeight: 44)
@@ -311,6 +310,13 @@ struct TimerScreen: View {
         .buttonStyle(CardButton())
       }
     }
+  }
+
+  private func stop() {
+    guard stopped == nil else { return }
+    stopped = store.day?.timer
+    store.stopTimer()
+    onStop()
   }
 }
 

@@ -37,7 +37,7 @@ data.
 - Add exercise has a search over every exercise, and each category has one over
   its own. Both work without the phone.
 - Swipe a logged set left for Edit and Delete.
-- Swipe the form left for the last session and the top weights.
+- Tap Last Time under the form for the last session and the top weights.
 
 ## How it works
 
@@ -58,6 +58,10 @@ data.
 - iOS can receive a set while the phone app is closed without running its
   JavaScript. The set is then stored on the phone and saved the next time the
   app opens.
+
+- The logger is a `List`, which shows a row arriving, leaving or resizing in one
+  frame, whatever its transition. `LoggerScreen.swift` animates only opacity and
+  offset, and changes the rows while that change cannot be seen.
 
 ## Limits
 
