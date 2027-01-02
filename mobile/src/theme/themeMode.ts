@@ -32,6 +32,15 @@ export async function getStoredMode(): Promise<ThemeMode> {
 
 export async function setStoredMode(mode: ThemeMode): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, mode)
+  for (const listener of storedModeListeners) listener()
+}
+
+const storedModeListeners = new Set<() => void>()
+/** Runs after the user's choice is saved. The app itself needs a restart to
+ *  show it; the watch does not. */
+export function onStoredModeChange(listener: () => void): () => void {
+  storedModeListeners.add(listener)
+  return () => storedModeListeners.delete(listener)
 }
 
 let _currentMode: ThemeMode = "dark"

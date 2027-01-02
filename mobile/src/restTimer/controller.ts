@@ -75,6 +75,11 @@ function settings() {
   return restTimerSettings(state?.status === "ready" ? state.value : {})
 }
 
+/** Seconds after the last set when the timer goes away. */
+export function cutoffS(): number {
+  return settings().cutoffS
+}
+
 /** Call when a set is saved (not edited). `atMs` must match the time the
  *  in-app ticker counts from, so the two agree to the second. `date` is the
  *  workout day the set goes on (today when omitted). */
@@ -227,19 +232,19 @@ export const clearMark = markStore.clear
 
 /** Restart the count from now, in the app and outside it, without logging
  *  a set (a warm-up the user does not want recorded). `date` is the workout
- *  day the user is on; only that day's ticker follows the mark. */
-export function reset(exerciseName: string, date: string) {
-  const now = Date.now()
+ *  day the user is on; only that day's ticker follows the mark. `atMs` is the
+ *  tap time of a reset made on the watch, which arrives a moment later. */
+export function reset(exerciseName: string, date: string, atMs: number = Date.now()) {
   follow(null)
-  markStore.set({ kind: "reset", atMs: now, date })
-  enqueue(() => showFrom(exerciseName, now))
+  markStore.set({ kind: "reset", atMs, date })
+  enqueue(() => showFrom(exerciseName, atMs))
 }
 
 /** End the timer outside the app and hide the in-app ticker on `date`'s
  *  workout until the next saved set. */
-export function stop(date: string) {
+export function stop(date: string, atMs: number = Date.now()) {
   disable()
-  markStore.set({ kind: "stop", atMs: Date.now(), date })
+  markStore.set({ kind: "stop", atMs, date })
 }
 
 /** Call on cold start (after hydrate) and on every return to the

@@ -1,0 +1,240 @@
+import Foundation
+import SwiftUI
+import UserNotifications
+import WatchConnectivity
+import WatchKit
+import WidgetKit
+
+/// Everything the screens read. The phone owns the workouts: this keeps its
+/// last state and the entries it has not saved yet, both on disk, so the
+/// watch works with the phone out of reach.
+@MainActor
+final class WatchStore: NSObject, ObservableObject {
+  static let shared = WatchStore()
+
+  @Published private(set) var state: PhoneState?
+  @Published private(set) var waiting: [Entry] = []
+  @Published private(set) var day: DayView?
+  /// A set the phone could not save, to tell the user about once.
+  @Published var problem: String?
+  /// Seconds of rest before a buzz. 0 is off.
+  @Published private(set) var goalS: Int
+
+  private var sentAt: Double = 0
+  private let defaults = UserDefaults.standard
+  private var scheduledFor: Double?
+
+  private override init() {
+    goalS = UserDefaults.standard.integer(forKey: "goalS")
+    super.init()
+    if let data = defaults.data(forKey: "state") {
+      state = try? JSONDecoder().decode(PhoneState.self, from: data)
+    }
+    if let data = defaults.data(forKey: "waiting") {
+      waiting = (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+    }
+    sentAt = defaults.double(forKey: "sentAt")
+    refresh()
+  }
+
+  func activate() {
+    UNUserNotificationCenter.current().delegate = self
+    WCSession.default.delegate = self
+    WCSession.default.activate()
+  }
+
+  /// The app came to the front: the day may be new, and the phone may have
+  /// news or sets to collect.
+  func opened() {
+    refresh()
+    flush()
+    let session = WCSession.default
+    if session.activationState == .activated, session.isReachable {
+      session.sendMessage(["hello": true], replyHandler: { _ in }, errorHandler: { _ in })
+    }
+  }
+
+  // MARK: Actions
+
+  func logSet(_ exercise: DayView.Exercise, weight: Double, reps: Int) {
+    guard let state else { return }
+    add(.set, name: exercise.name) {
+      $0.exerciseId = exercise.id
+      $0.weight = weight
+      $0.unit = state.unit
+      $0.reps = reps
+    }
+  }
+
+  func resetTimer() { add(.reset, name: day?.timer?.name ?? "") { _ in } }
+
+  func stopTimer() { add(.stop, name: day?.timer?.name ?? "") { _ in } }
+
+  func setGoal(_ seconds: Int) {
+    goalS = seconds
+    defaults.set(seconds, forKey: "goalS")
+    if seconds > 0 {
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+        Task { @MainActor in
+          self.scheduledFor = nil
+          self.refresh()
+        }
+      }
+    }
+    scheduledFor = nil
+    refresh()
+  }
+
+  private func add(_ kind: Entry.Kind, name: String, fill: (inout Entry) -> Void) {
+    guard let account = state?.account else { return }
+    refresh()
+    // Whole milliseconds, and never the same twice: the phone recognises a
+    // set it already has by this time.
+    let now = (Date().timeIntervalSince1970 * 1000).rounded(.down)
+    let at = max(now, (waiting.last?.at ?? 0) + 1)
+    var entry = Entry(
+      id: UUID().uuidString, kind: kind, account: account, at: at,
+      date: day?.date ?? dayString(), name: name)
+    fill(&entry)
+    waiting.append(entry)
+    saveWaiting()
+    refresh()
+    flush()
+  }
+
+  // MARK: The phone
+
+  /// Sends what the phone has not confirmed. Sending twice is safe: the phone
+  /// drops an id it already has.
+  private func flush() {
+    let session = WCSession.default
+    guard session.activationState == .activated else { return }
+    let queued = Set(session.outstandingUserInfoTransfers.compactMap { $0.userInfo["id"] as? String })
+    for entry in waiting {
+      guard let data = try? JSONEncoder().encode(entry), let json = String(data: data, encoding: .utf8)
+      else { continue }
+      let message: [String: Any] = ["id": entry.id, "json": json]
+      // The queued copy is the guarantee; the message is the fast path.
+      if !queued.contains(entry.id) { session.transferUserInfo(message) }
+      if session.isReachable {
+        session.sendMessage(message, replyHandler: { _ in }, errorHandler: { _ in })
+      }
+    }
+  }
+
+  fileprivate func receive(json: String, saved: [String], sentAt: Double) {
+    // The same state can come by two routes, and an older one can come last.
+    guard sentAt > self.sentAt, let data = json.data(using: .utf8),
+      let next = try? JSONDecoder().decode(PhoneState.self, from: data)
+    else { return }
+    self.sentAt = sentAt
+    defaults.set(sentAt, forKey: "sentAt")
+    defaults.set(data, forKey: "state")
+
+    let gone = waiting.filter { saved.contains($0.id) }
+    if let lost = gone.first(where: { next.rejected.contains($0.id) && $0.kind == .set }) {
+      problem = "Your iPhone couldn't save a set of \(lost.name). The exercise may have been deleted."
+    }
+    if !gone.isEmpty {
+      waiting.removeAll { saved.contains($0.id) }
+      saveWaiting()
+    }
+    state = next
+    refresh()
+  }
+
+  private func saveWaiting() {
+    defaults.set(try? JSONEncoder().encode(waiting), forKey: "waiting")
+  }
+
+  // MARK: What follows from the state
+
+  /// Rebuilds the day, then the watch face circle and the buzz if they changed.
+  func refresh() {
+    let now = Date()
+    guard let state, let account = state.account else {
+      if day != nil { day = nil }
+      updateFace(nil)
+      schedule(nil)
+      return
+    }
+    let mine = waiting.filter { $0.account == account }
+    let next = DayView(state: state, waiting: mine, now: now, today: dayString(now))
+    if next != day { day = next }
+    updateFace(next)
+    schedule(next.timer)
+  }
+
+  private func updateFace(_ day: DayView?) {
+    let face = FaceData(
+      startedAt: day?.timer.map { Date(timeIntervalSince1970: $0.startedAt / 1000) },
+      endsAt: day?.timer.map { Date(timeIntervalSince1970: $0.endsAt / 1000) },
+      goalS: goalS, sets: day?.setsDone ?? 0, date: day?.date ?? "")
+    guard face != FaceData.load() else { return }
+    face.save()
+    WidgetCenter.shared.reloadAllTimelines()
+  }
+
+  /// A local notification, so the buzz comes with the app closed too.
+  private func schedule(_ timer: PhoneState.RestTimer?) {
+    let due = timer.flatMap { goalS > 0 ? $0.startedAt / 1000 + Double(goalS) : nil }
+    guard due != scheduledFor else { return }
+    scheduledFor = due
+    let center = UNUserNotificationCenter.current()
+    center.removePendingNotificationRequests(withIdentifiers: ["rest"])
+    guard let due, let timer else { return }
+    let delay = due - Date().timeIntervalSince1970
+    guard delay > 0.5 else { return }
+    let content = UNMutableNotificationContent()
+    content.title = "Rest done"
+    content.body = timer.name.isEmpty ? "Time for your next set." : "\(timer.name): time for your next set."
+    content.sound = .default
+    center.add(
+      UNNotificationRequest(
+        identifier: "rest", content: content,
+        trigger: UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)))
+  }
+}
+
+extension WatchStore: WCSessionDelegate {
+  nonisolated private func take(_ payload: [String: Any]) {
+    guard let json = payload["state"] as? String, let sentAt = payload["sentAt"] as? Double else { return }
+    let saved = payload["saved"] as? [String] ?? []
+    Task { @MainActor in self.receive(json: json, saved: saved, sentAt: sentAt) }
+  }
+
+  nonisolated func session(
+    _ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?
+  ) {
+    take(session.receivedApplicationContext)
+    Task { @MainActor in self.opened() }
+  }
+
+  nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+    guard session.isReachable else { return }
+    Task { @MainActor in self.opened() }
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+    take(context)
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+    take(message)
+  }
+
+  nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+    take(userInfo)
+  }
+}
+
+extension WatchStore: UNUserNotificationCenterDelegate {
+  /// The app is open: buzz, with no banner over the form.
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    Task { @MainActor in WKInterfaceDevice.current().play(.notification) }
+    done([])
+  }
+}

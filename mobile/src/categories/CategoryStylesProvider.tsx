@@ -28,6 +28,7 @@ import {
   type CategoryStylesState,
   type CategoryStylesView,
 } from "@lift/core/categoryStyles"
+import { watchLink } from "../watch"
 
 // The palette, labels, slug rules and entry edits live in
 // @lift/core/categoryStyles so the web app follows the same rules. This file
@@ -84,7 +85,9 @@ export function CategoryStylesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries)).catch(() => {})
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
+      .then(watchLink.changed)
+      .catch(() => {})
   }, [entries, hydrated])
 
   // An edit that changes nothing keeps the same state, so nothing re-renders.

@@ -150,6 +150,15 @@ jobs:
         working-directory: .
         run: node scripts/engine/prepare-native.mjs ios
 
+      # Sideloading tools re-sign this .ipa with a free Apple ID and do not
+      # handle an embedded watch app well. Install the watch app from Xcode
+      # (docs/apple-watch.md). Drop this step once builds are signed with a
+      # paid account; the build below must then lose its -sdk flag, which
+      # would force the watch targets onto the iPhone SDK.
+      - name: Leave out the watch app
+        if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
+        run: mv targets/watch targets/watch-widget "$RUNNER_TEMP/"
+
       - name: Expo prebuild (generate ios/)
         if: steps.app-cache.outputs.cache-hit != 'true' && steps.repack.outcome != 'success'
         run: npx expo prebuild --platform ios --clean --no-install

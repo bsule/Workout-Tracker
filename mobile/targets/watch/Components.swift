@@ -1,0 +1,144 @@
+import SwiftUI
+
+/// The app's button: outlined, never filled.
+struct OutlineButton: ButtonStyle {
+  enum Kind { case primary, secondary, destructive }
+  var kind: Kind = .primary
+  @Environment(\.theme) private var theme
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 15, weight: .semibold))
+      .foregroundStyle(text)
+      .lineLimit(1)
+      .minimumScaleFactor(0.8)
+      .frame(maxWidth: .infinity, minHeight: 40)
+      .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(border, lineWidth: 1))
+      .contentShape(Rectangle())
+      .opacity(configuration.isPressed ? 0.6 : 1)
+  }
+
+  private var text: Color {
+    switch kind {
+    case .primary: return theme.foreground
+    case .secondary: return theme.muted
+    case .destructive: return theme.destructive
+    }
+  }
+
+  private var border: Color { kind == .secondary ? theme.line(0.15) : text }
+}
+
+/// A row or card that dims while pressed.
+struct CardButton: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.contentShape(Rectangle()).opacity(configuration.isPressed ? 0.6 : 1)
+  }
+}
+
+struct Card<Content: View>: View {
+  var padding: CGFloat = 10
+  @ViewBuilder var content: Content
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    content
+      .padding(padding)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(theme.line(0.12), lineWidth: 1))
+  }
+}
+
+/// The small heavy caps label above a group.
+struct SectionLabel: View {
+  let text: String
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    Text(text.uppercased())
+      .font(.system(size: 10, weight: .heavy))
+      .kerning(1)
+      .foregroundStyle(theme.muted)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+struct CategoryPill: View {
+  let category: PhoneState.Category
+
+  var body: some View {
+    let color = Color(hex: category.color)
+    Text(category.label)
+      .font(.system(size: 11, weight: .heavy))
+      .kerning(-0.3)
+      .foregroundStyle(color.opacity(0.85))
+      .lineLimit(1)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 2)
+      .overlay(Capsule().strokeBorder(color.opacity(0.55), lineWidth: 1))
+  }
+}
+
+/// A count-up the system ticks by itself, in the Live Activity's type.
+struct RestTime: View {
+  let timer: PhoneState.RestTimer
+  var size: CGFloat = 26
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    let start = Date(timeIntervalSince1970: timer.startedAt / 1000)
+    let end = Date(timeIntervalSince1970: timer.endsAt / 1000)
+    Text(timerInterval: start...max(start, end), countsDown: false, showsHours: false)
+      .font(.system(size: size, weight: .bold, design: .rounded))
+      .monospacedDigit()
+      .foregroundStyle(theme.foreground)
+  }
+}
+
+/// Every screen's frame: the app's background and one scrolling column.
+struct Screen<Content: View>: View {
+  let title: String
+  @ViewBuilder var content: Content
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    ScrollView {
+      VStack(spacing: 8) { content }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 12)
+    }
+    .navigationTitle {
+      Text(title).foregroundStyle(Color(hex: "#f5f5f5"))
+    }
+    .background(alignment: .center) { ScreenBackground() }
+    // watchOS always draws the clock in white. In light mode the bar stays
+    // dark, or the time could not be read.
+    .toolbarBackground(theme.light ? ScreenBackground.bar : theme.background, for: .navigationBar)
+    .toolbarBackground(theme.light ? .visible : .automatic, for: .navigationBar)
+  }
+}
+
+struct ScreenBackground: View {
+  static let bar = Color(hex: "#0a0a0a")
+  @Environment(\.theme) private var theme
+
+  var body: some View {
+    ZStack {
+      (theme.light ? Self.bar : theme.background).ignoresSafeArea()
+      theme.background.ignoresSafeArea(edges: [.horizontal, .bottom])
+    }
+  }
+}
+
+/// A weight with two decimals at most and no trailing zeros, minutes as a
+/// clock. The phone has already rounded the weights it sends.
+func weightText(_ value: Double, cardio: Bool) -> String {
+  if cardio {
+    let seconds = Int((value * 60).rounded())
+    return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+  }
+  var text = String(format: "%.2f", value)
+  while text.hasSuffix("0") { text.removeLast() }
+  if text.hasSuffix(".") { text.removeLast() }
+  return text
+}

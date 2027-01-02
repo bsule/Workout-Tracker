@@ -23,6 +23,9 @@ vi.mock("../mobile/src/restTimer", () => ({
     reconcile: () => calls.push("timer reconciled"),
   },
 }))
+vi.mock("../mobile/src/watch", () => ({
+  watchLink: { bind: (session: unknown) => calls.push(session ? "watch bound" : "watch unbound") },
+}))
 vi.mock("../mobile/src/sync/engineSync", () => ({
   mobileSync: { reset: () => calls.push("sync reset"), maybeAutoSync: async () => {} },
 }))
@@ -63,6 +66,7 @@ describe("unloadForSignOut", () => {
       "timer ended",
       "timer mark cleared",
       "timer unbound",
+      "watch unbound",
       "sync reset",
       "restore point saved",
       "engine closed",
@@ -79,6 +83,6 @@ describe("unloadForSignOut", () => {
     await out
     await next
     expect(calls.indexOf("open 2")).toBeGreaterThan(calls.indexOf("engine closed"))
-    expect(calls.slice(-2)).toEqual(["timer bound", "timer reconciled"])
+    expect(calls.slice(-3)).toEqual(["timer bound", "timer reconciled", "watch bound"])
   })
 })

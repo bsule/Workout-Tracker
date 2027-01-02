@@ -3,6 +3,7 @@ import type { AccountEngineSession } from "@lift/engine-client/session"
 import { mobileSessions } from "../engine/mobileEngine"
 import { restTimer } from "../restTimer"
 import { mobileSync } from "../sync/engineSync"
+import { watchLink } from "../watch"
 import { cancelRestorePoint, saveRestorePointNow } from "./restorePoints"
 
 /** The engine owns the account's data: no @lift/core store loads on mobile. */
@@ -21,6 +22,7 @@ export function unloadForSignOut(): Promise<void> {
   restTimer.disable()
   restTimer.clearMark()
   restTimer.bindEngine(null)
+  watchLink.bind(null)
   mobileSync.reset()
   unloading = unloading
     .then(async () => {
@@ -80,6 +82,8 @@ export async function openForUser(user: { id: number; username: string }): Promi
   // After the settings are read: the rest timer settings live there. On a
   // cold start this picks up a timer the previous process left running.
   restTimer.reconcile()
+  // Also saves the sets the watch logged while the app was closed.
+  watchLink.bind(state.session)
   scheduleAutoSync()
   return state.session
 }

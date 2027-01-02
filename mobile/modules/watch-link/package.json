@@ -1,0 +1,7 @@
+{
+  "name": "watch-link",
+  "version": "0.0.1",
+  "description": "Apple Watch connection: sends the day's workout to the watch and receives the sets logged there.",
+  "main": "index.ts",
+  "private": true
+}

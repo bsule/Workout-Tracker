@@ -56,3 +56,6 @@ test_dbs/
 
 # Brainstorming visual companion sessions (.claude/skills/brainstorming)
 /.superpowers/
+
+# Icons @bacons/apple-targets writes into a target on prebuild
+/mobile/targets/*/Assets.xcassets/
