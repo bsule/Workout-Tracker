@@ -39,6 +39,7 @@ struct RootView: View {
   @EnvironmentObject private var store: WatchStore
   @Environment(\.watchSlideAnimation) private var slideAnimation
   @State private var path: [Route] = []
+  @State private var editing: DayView.Row?
 
   var body: some View {
     NavigationStack {
@@ -62,7 +63,10 @@ struct RootView: View {
     .onChange(of: store.state?.account) { _, _ in
       var transaction = Transaction()
       transaction.disablesAnimations = true
-      withTransaction(transaction) { path = [] }
+      withTransaction(transaction) {
+        editing = nil
+        path = []
+      }
     }
   }
 
@@ -97,7 +101,7 @@ struct RootView: View {
     case .timer: TimerScreen(onStop: goBack)
     case .picker: PickerScreen(path: $path, openExercise: openLibraryExercise)
     case .category(let id): CategoryScreen(id: id, openExercise: openLibraryExercise)
-    case .logger(let id): LoggerScreen(exerciseId: id, path: $path)
+    case .logger(let id): LoggerScreen(exerciseId: id, path: $path, editing: $editing)
     case .history(let id): HistoryScreen(exerciseId: id)
     }
   }
@@ -122,7 +126,11 @@ struct RootView: View {
   }
 
   private func goBack() {
-    if !path.isEmpty { path.removeLast() }
+    if editing != nil {
+      withAnimation(slideAnimation) { editing = nil }
+    } else if !path.isEmpty {
+      path.removeLast()
+    }
   }
 }
 

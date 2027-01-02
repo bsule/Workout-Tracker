@@ -5,6 +5,7 @@ import SwiftUI
 struct LoggerScreen: View {
   let exerciseId: Int
   @Binding var path: [Route]
+  @Binding var editing: DayView.Row?
   @EnvironmentObject private var store: WatchStore
 
   /// On today's workout, or a fresh one from the library.
@@ -19,7 +20,7 @@ struct LoggerScreen: View {
 
   var body: some View {
     if let exercise {
-      ExerciseLogger(exercise: exercise, path: $path)
+      ExerciseLogger(exercise: exercise, path: $path, editing: $editing)
     } else {
       Screen(title: "") {
         Note("Exercise not found.")
@@ -31,16 +32,16 @@ struct LoggerScreen: View {
 private struct ExerciseLogger: View {
   let exercise: DayView.Exercise
   @Binding var path: [Route]
+  @Binding var editing: DayView.Row?
   @EnvironmentObject private var store: WatchStore
   @Environment(\.theme) private var theme
   @Environment(\.watchSlideAnimation) private var slideAnimation
 
   @State private var values: SetValues
-  @State private var editing: DayView.Row?
-
-  init(exercise: DayView.Exercise, path: Binding<[Route]>) {
+  init(exercise: DayView.Exercise, path: Binding<[Route]>, editing: Binding<DayView.Row?>) {
     self.exercise = exercise
     _path = path
+    _editing = editing
     _values = State(initialValue: SetValues(weight: exercise.form.weight, reps: exercise.form.reps))
   }
 
@@ -192,7 +193,7 @@ struct SetValues: Equatable {
 struct SetForm: View {
   @Binding var values: SetValues
   let cardio: Bool
-  /// In front, so the crown turns its numbers.
+  /// Whether this form can receive Crown input.
   let active: Bool
   /// Called with values that can be saved.
   let onSave: () -> Void
@@ -202,7 +203,10 @@ struct SetForm: View {
   @State private var error: String?
   @State private var crown = 0.0
   @State private var lastTick = 0
+  @State private var crownRequested = false
   @FocusState private var crownFocused: Bool
+
+  private var canFocusCrown: Bool { active && crownRequested }
 
   var body: some View {
     VStack(spacing: 8) {
@@ -218,7 +222,7 @@ struct SetForm: View {
           stepButton("plus", 1)
         }
       }
-      .focusable()
+      .focusable(canFocusCrown)
       .focused($crownFocused)
       .focusEffectDisabled()
       // Counts clicks, not values, so an odd weight like 222.5 keeps its .5.
@@ -228,8 +232,7 @@ struct SetForm: View {
       )
       .onChange(of: crown) { _, now in
         let tick = Int(now.rounded())
-        guard tick != lastTick else { return }
-        step(tick - lastTick)
+        if active && crownFocused && tick != lastTick { step(tick - lastTick) }
         lastTick = tick
       }
 
@@ -241,14 +244,17 @@ struct SetForm: View {
       }
       Button("Save", action: save).buttonStyle(OutlineButton())
     }
-    .onAppear { crownFocused = active }
-    .onChange(of: active) { _, now in crownFocused = now }
+    .onChange(of: canFocusCrown) { _, enabled in crownFocused = enabled }
+    .onChange(of: active) { _, visible in
+      if !visible { crownRequested = false }
+    }
   }
 
   private func value(_ which: SetValues.Field, label: String, text: String, unit: String) -> some View {
     Button {
       values.field = which
-      crownFocused = true
+      if canFocusCrown { crownFocused = true }
+      crownRequested = true
     } label: {
       VStack(spacing: 0) {
         Text(label.uppercased())
@@ -279,7 +285,6 @@ struct SetForm: View {
   private func stepButton(_ symbol: String, _ direction: Int) -> some View {
     Button {
       step(direction)
-      crownFocused = true
     } label: {
       Image(systemName: symbol)
         .font(.system(size: 15, weight: .bold))
