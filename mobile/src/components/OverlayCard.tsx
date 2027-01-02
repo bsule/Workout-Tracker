@@ -13,17 +13,13 @@ import { theme, tint } from "../theme/theme"
  * The shell every popup in this app is built from: a dimmed backdrop that
  * dismisses on tap, and a card on top of it.
  *
- * Five popups had grown their own copy of this - the note sheet, a second copy
- * of the note sheet inside the set logger, the gym picker, the record-day
- * popup, and PopupModal - each with the same overlay colour, the same card
- * border, and its own fade. The fade now comes from `usePresence`; this is the
- * markup and the styles.
+ * The fade comes from `usePresence`; this is the markup and the styles.
  *
  * ## Two rules it encodes
  *
  * **The backdrop and the card are siblings, never nested.** A card nested
  * inside the backdrop Pressable needs two taps to dismiss, because the outer
- * Pressable claims the first one. Every popup here hit that at least once.
+ * Pressable claims the first one.
  *
  * **The card does not claim touches unless it has to.** A JS responder on the
  * card blocks the native scroll gesture of any ScrollView inside it, so a long

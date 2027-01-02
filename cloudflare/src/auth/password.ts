@@ -1,7 +1,7 @@
 // Argon2 / scrypt aren't in Workers' Web Crypto, so we use PBKDF2-SHA256.
 // Iteration count is a tradeoff: too low weakens hashes, too high blows the
-// 10ms CPU budget on Workers free tier. 100k is OWASP's 2023 PBKDF2-SHA256
-// minimum and finishes in well under 100ms.
+// 10ms CPU budget on Workers free tier. 100k is the most Workers'
+// Web Crypto is reported to accept, and is below OWASP's recommended 600k.
 const ITERATIONS = 100_000
 const SALT_BYTES = 16
 const KEY_BYTES = 32

@@ -16,16 +16,10 @@ interface Props {
  * A titled card with scrollable content: the form popups on Settings and
  * Categories, and the set logger's planned-set actions.
  *
- * This used to wrap `react-native-modal`, whose card animation and backdrop
- * transition are two separate timings. Every popup elsewhere in the app had
- * already moved off it, because two timings over the same pixels is what reads
- * as a flicker or a double animation on open and close. It now runs the same
- * single `usePresence` fade as the rest, hosted in a core Modal so a popup
- * opened from inside a ScrollView still escapes it.
- *
- * The three call sites all used the default fade, so the old `animationType`
- * prop ("fade" | "slide" | "zoom") is gone rather than reimplemented, as is
- * `onShow` - every one of them uses `autoFocus` on its input instead.
+ * Runs the single `usePresence` fade that every popup uses, hosted in a core
+ * Modal so a popup opened from inside a ScrollView still escapes it. Not
+ * react-native-modal: its card and backdrop animate on two timings, which reads
+ * as a flicker on open and close.
  */
 export function PopupModal({ visible, title, onClose, children }: Props) {
   const { mounted, opacity } = usePresence(visible, { inMs: DUR.fade })

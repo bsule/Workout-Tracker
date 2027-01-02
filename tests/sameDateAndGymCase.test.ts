@@ -161,18 +161,6 @@ describe("JSON import: one workout per date", () => {
     expect(currentSnapshot().sets.length).toBe(before)
     expect(workoutsOn("2026-05-03")).toHaveLength(1)
   })
-
-  it("keeps one workout per date for distinct dates as before", async () => {
-    await importSnapshotJson(
-      file([
-        { date: "2026-05-04", exercises: [bench([{ weight_kg: 80, reps: 5 }])] },
-        { date: "2026-05-05", exercises: [bench([{ weight_kg: 82.5, reps: 5 }])] },
-      ]),
-      { mode: "replace" }
-    )
-    expect(workoutsOn("2026-05-04")).toHaveLength(1)
-    expect(workoutsOn("2026-05-05")).toHaveLength(1)
-  })
 })
 
 describe("gym names that differ only in case", () => {

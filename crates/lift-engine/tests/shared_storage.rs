@@ -36,7 +36,7 @@ fn isolated_preparations_share_untouched_tables_and_return_committed_prs() {
     assert!(!before
         .day_notes
         .shares_storage_with(&note.snapshot.day_notes));
-    let writes = lift_engine::write_set(&engine, &note).unwrap();
+    let writes = lift_engine::write_set(&note).unwrap();
     assert_eq!(writes.rows.len(), 1);
     assert_eq!(writes.rows[0].table, "day_notes");
     engine.publish(note).unwrap();

@@ -16,7 +16,6 @@ interface ConfirmOptions {
   title: string
   message?: string
   confirmLabel?: string
-  cancelLabel?: string
   destructive?: boolean
 }
 
@@ -90,17 +89,17 @@ export function ConfirmDialogProvider({
             onClick={() => close(false)}
             ref={cancelRef}
           >
-            {state.opts.cancelLabel ?? "Cancel"}
+            Cancel
           </Button>
           <Button
             type="button"
             size="lg"
             onClick={() => close(true)}
-            className={cn(
+            className={
               state.opts.destructive
                 ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                : ""
-            )}
+                : undefined
+            }
           >
             {state.opts.confirmLabel ?? "Confirm"}
           </Button>

@@ -22,7 +22,7 @@ import {
   lastWorkoutTopSet,
   matchGymName,
 } from "@lift/core/workouts"
-import type { ExerciseHistoryDay, HistorySet } from "@lift/core"
+import { historyDay } from "./helpers/build"
 
 // These helpers were lifted verbatim from the mobile screens so the web app
 // shares them. The expectations pin mobile's behavior, which is the reference.
@@ -47,7 +47,7 @@ describe("exerciseNameFromSearch", () => {
 
 describe("readSettings", () => {
   it("uses mobile's defaults when keys are missing", () => {
-    expect(readSettings({ weight_unit: "kg", first_day_of_week: 0 })).toEqual({
+    expect(readSettings({ weight_unit: "kg", first_day_of_week: 0 })).toStrictEqual({
       weightUnit: "kg",
       weightStep: 2.5,
       firstDayOfWeek: 0,
@@ -58,15 +58,6 @@ describe("readSettings", () => {
       restTimerEnabled: true,
       restTimerCutoffS: 360,
     })
-  })
-
-  it("ignores the retired per-set 1RM setting in older snapshots", () => {
-    const legacySettings = {
-      weight_unit: "lb",
-      first_day_of_week: 0,
-      show_one_rm: true,
-    } as const
-    expect(readSettings(legacySettings)).not.toHaveProperty("showOneRm")
   })
 
   it("keeps explicit values", () => {
@@ -188,22 +179,11 @@ describe("workout rules", () => {
     expect(isEmptyExercise({ sets: [{}], note: "" })).toBe(false)
   })
 
-  function day(date: string, sets: [number | null, number | null][]): ExerciseHistoryDay {
-    return {
-      date,
-      note: "",
-      sets: sets.map(
-        ([weight, reps], i) =>
-          ({ id: i, weight, reps, distance_m: null, time_seconds: null }) as HistorySet
-      ),
-    }
-  }
-
   it("prefills from the newest other day that has a weight x reps set", () => {
     const history = [
-      day("2026-09-24", [[100, 5]]),
-      day("2026-09-20", [[null, null]]),
-      day("2026-09-18", [
+      historyDay("2026-09-24", [[100, 5]]),
+      historyDay("2026-09-20", [[null, null]]),
+      historyDay("2026-09-18", [
         [60, 10],
         [80, 6],
         [70, 8],

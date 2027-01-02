@@ -1,8 +1,8 @@
-// Pure category-styles model shared by both clients, lifted from mobile's
-// CategoryStylesProvider. Labels and colors are per device: each client keeps
-// the entries in its own storage (web localStorage, mobile AsyncStorage) under
-// CATEGORY_STYLES_STORAGE_KEY and runs them through these functions. Nothing
-// here touches the Snapshot, so nothing here syncs.
+// Pure category-styles model shared by both clients. Labels and colors are
+// per device: each client keeps the entries in its own storage (web
+// localStorage, mobile AsyncStorage) under CATEGORY_STYLES_STORAGE_KEY and runs
+// them through these functions. Nothing here touches the Snapshot, so nothing
+// here syncs.
 //
 // Colors not set by the user are left out of `colors`; each client falls back
 // to the shared dark/light category palettes below.

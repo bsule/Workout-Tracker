@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   Alert,
   LayoutAnimation,
@@ -210,12 +210,7 @@ function CategoryEditorModal({
   const [label, setLabelDraft] = useState("")
   const [color, setColorDraft] = useState(COLOR_PALETTE[0])
 
-  // Reseed local state when the editor opens for a different target.
-  // useEffect-not-needed pattern: derive from props via render-time check
-  // would cause stale state on prop change, so explicit effect.
-  // Using useState with initial value, plus a manual reseed when `visible`
-  // flips to true.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Reseed the draft each time the editor opens.
   useReseedOnOpen(visible, () => {
     setLabelDraft(currentLabel)
     setColorDraft(currentColor)
@@ -276,10 +271,6 @@ function CategoryEditorModal({
   )
 }
 
-// Tiny helper for "run effect when `visible` toggles to true" without
-// pulling another react import. Keeps the editor's local state in sync
-// with whichever target opened it.
-import { useEffect, useRef } from "react"
 function useReseedOnOpen(visible: boolean, fn: () => void) {
   const fnRef = useRef(fn)
   fnRef.current = fn

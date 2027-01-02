@@ -63,7 +63,6 @@ These are the same checks CI runs (`.github/workflows/test.yml`). The toolchain 
 cargo fmt --all --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo check -p lift-domain -p lift-codec -p lift-engine -p lift-wasm --locked --target wasm32-unknown-unknown
 ```
 If you changed types in `lift-domain`, regenerate the TypeScript contracts and commit the result with the change; CI fails when they drift:
 ```bash

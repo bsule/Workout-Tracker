@@ -14,12 +14,6 @@ const nextConfig: NextConfig = {
     // Dev only: no error overlay for pages that never opted into validation.
     instantInsights: { validationLevel: "manual-warning" },
   },
-  async redirects() {
-    return [
-      { source: "/ai-plan", destination: "/calendar", permanent: false },
-      { source: "/settings/ai", destination: "/settings", permanent: false },
-    ]
-  },
 };
 
 export default nextConfig;

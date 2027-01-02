@@ -1,12 +1,5 @@
-import { spawnSync } from 'node:child_process'
 import { copyFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-const root = fileURLToPath(new URL('../../', import.meta.url))
-function run(command,args) {
-  const result=spawnSync(command,args,{cwd:root,stdio:'inherit'})
-  if(result.error) throw result.error
-  if(result.status!==0) process.exit(result.status ?? 1)
-}
+import { root, run } from './run.mjs'
 run(process.execPath,['scripts/engine/bindings.mjs'])
 // Swift executable entrypoint must be named main.swift.
 copyFileSync(root+'scripts/engine/swift-smoke.swift',root+'target/bindings/swift/main.swift')

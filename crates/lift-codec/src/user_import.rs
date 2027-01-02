@@ -3,10 +3,9 @@
 use crate::{
     invalid,
     names::{self, normalize, ExerciseLookup},
-    set_values_key, CodecError,
+    set_values_key, valid_date, CodecError,
 };
 use lift_domain::{
-    ai::valid_date,
     commands::{Context, EXERCISE_KINDS},
     model::*,
     prs,

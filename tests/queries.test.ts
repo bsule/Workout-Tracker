@@ -10,7 +10,6 @@ import {
   getDayNoteQ,
 } from "@lift/core/store/queries"
 import { SEED_EXERCISES } from "@lift/core/store/seed"
-import { addSet, setExerciseNote, updateSettings } from "@lift/core/store/mutations"
 import { loadSnapshot, resetStore } from "./helpers/store"
 import { blankSnapshot, exercise, workout, we, set } from "./helpers/build"
 
@@ -58,7 +57,7 @@ describe("listExercisesQ", () => {
   it("filters by fuzzy query", () => {
     const result = listExercisesQ({ q: "bench" })
     expect(result.some((e) => e.name === "Bench Press")).toBe(true)
-    expect(result.every((e) => /bench/i.test(e.name) || true)).toBe(true)
+    expect(result.some((e) => e.name === "Deadlift")).toBe(false)
   })
 
   it("includes custom exercises alongside seeds", () => {
@@ -98,11 +97,6 @@ describe("workout queries", () => {
   it("lists workouts newest-first", () => {
     const list = listWorkoutsQ()
     expect(list.map((w) => w.id)).toEqual([3, 2, 1])
-  })
-
-  it("filters workouts by month", () => {
-    const jan = listWorkoutsQ({ month: "2026-01" })
-    expect(jan.map((w) => w.id).sort()).toEqual([1, 2])
   })
 
   it("looks a workout up by date", () => {

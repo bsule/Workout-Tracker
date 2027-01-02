@@ -21,8 +21,7 @@ import {
   yAxisScale,
 } from "@lift/core/exerciseStats"
 import { estimateOneRm } from "@lift/core/store/materialize"
-import type { ExerciseHistoryDay, HistorySet } from "@lift/core"
-import { historyDay, historySet } from "./helpers/build"
+import { historyDay } from "./helpers/build"
 
 // These derivations were lifted verbatim from mobile's SetLoggerScreen
 // (GraphPanel, SvgLineChart, SummaryPanel). The expectations pin mobile's

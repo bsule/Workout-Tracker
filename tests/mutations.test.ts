@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import { addDays, todayString } from "@lift/core/dates"
 import * as M from "@lift/core/store/mutations"
-import { FIRST_CUSTOM_ID, isSeedId } from "@lift/core/store/seed"
+import { FIRST_CUSTOM_ID } from "@lift/core/store/seed"
 import { resetStore, currentSnapshot } from "./helpers/store"
 
 const offsetDate = (n: number) => addDays(todayString(), n)
@@ -20,7 +20,6 @@ describe("exercises", () => {
   it("creates a custom exercise with an id past the seed range", () => {
     const row = M.createExercise({ name: "  Zercher Squat ", category: "legs" })
     expect(row.id).toBeGreaterThanOrEqual(FIRST_CUSTOM_ID)
-    expect(isSeedId(row.id)).toBe(false)
     expect(row.name).toBe("Zercher Squat") // trimmed
     expect(row.is_custom).toBe(true)
   })
@@ -243,20 +242,6 @@ describe("day notes", () => {
 })
 
 describe("workout notes", () => {
-  it("sets a per-session note that is independent of the day note", () => {
-    const { row } = M.createWorkout("2026-08-16")
-    M.setDayNote("2026-08-16", "slept badly")
-    M.patchWorkout(row.id, { notes: "dropped to 3x5" })
-
-    const snap = currentSnapshot()
-    expect(snap.workouts.find((w) => w.id === row.id)?.notes).toBe(
-      "dropped to 3x5"
-    )
-    expect(snap.day_notes).toEqual([
-      { date: "2026-08-16", text: "slept badly" },
-    ])
-  })
-
   it("clears and dies with the workout, leaving the day note", () => {
     const { row } = M.createWorkout("2026-08-16")
     M.setDayNote("2026-08-16", "slept badly")

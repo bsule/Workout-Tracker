@@ -39,8 +39,7 @@
     "./sync/autoSync": "./src/sync/autoSync.ts",
     "./sync/syncClock": "./src/sync/syncClock.ts",
     "./import": "./src/import/index.ts",
-    "./export": "./src/export/index.ts",
-    "./ai": "./src/ai/index.ts"
+    "./export": "./src/export/index.ts"
   },
   "dependencies": {
     "fflate": "^0.8.2"

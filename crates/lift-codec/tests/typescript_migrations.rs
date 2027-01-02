@@ -14,10 +14,10 @@ fn matches_typescript_legacy_migrations() {
             case["input"]["schema_version"]
         );
         assert_eq!(migrated, case["migrated"].as_bool().unwrap());
-        let encoded = lift_codec::encode(&output, output["exported_at"].as_str().unwrap()).unwrap();
+        // A migrated snapshot is current: migrating it again changes nothing.
         assert_eq!(
-            lift_codec::decode(&encoded, 16 * 1024 * 1024).unwrap().0,
-            output
+            lift_codec::migrate(output.clone()).unwrap(),
+            (output, false)
         );
     }
 }

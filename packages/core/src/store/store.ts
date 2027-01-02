@@ -1,7 +1,3 @@
-/**
- * @deprecated Legacy TypeScript store. Replaced by the Rust engine and @lift/engine-client.
- * Retained for legacy migrations, test parity oracles, and compatibility.
- */
 import { useSyncExternalStore } from "react"
 import { buildIndexes, type Indexes } from "./indexes"
 import { emptySnapshot, type Snapshot } from "./schema"
@@ -47,8 +43,7 @@ function emit() {
 // causes one re-render across the app instead of N. Mutations that read
 // `state.snapshot` directly still see fresh data within the batch; mutations
 // that read `state.indexes` would see stale indexes, so callers must avoid
-// mid-batch index queries (today only `addExerciseToWorkout` is used inside
-// a batch, and it reads from snapshot).
+// mid-batch index queries.
 let batchDepth = 0
 
 export function applyMutation(mutator: (snap: Snapshot) => Snapshot) {

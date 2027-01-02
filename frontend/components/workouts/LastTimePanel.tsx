@@ -28,12 +28,12 @@ interface Props {
   /** 1-based position the next save takes; 1 means nothing logged today. */
   nextPosition: number
   /** Set positions only mean something for weight x reps exercises. */
-  isWeightReps?: boolean
+  isWeightReps: boolean
   /** Cardio stores minutes in `weight` and a level in `reps`, unconverted. */
-  isCardio?: boolean
+  isCardio: boolean
   unit: "kg" | "lb"
   /** Opens the Summary tab, which carries the full record table. */
-  onShowMore?: () => void
+  onShowMore: () => void
 }
 
 /** Top-weight rows the card shows, overall and per position. */
@@ -54,8 +54,8 @@ export function LastTimePanel({
   days,
   currentDate,
   nextPosition,
-  isWeightReps = true,
-  isCardio = false,
+  isWeightReps,
+  isCardio,
   unit,
   onShowMore,
 }: Props) {
@@ -87,7 +87,7 @@ export function LastTimePanel({
 
   if (!last && top.length === 0) return null
 
-  const posRecords = (byPosition.get(nextPosition) ?? []).slice(0, POSITION_ROWS)
+  const posRecords = byPosition.get(nextPosition) ?? []
   const collapsedLine = last ? lastSessionSummary(last.sets, unit, isCardio) : ""
 
   return (
@@ -178,16 +178,14 @@ export function LastTimePanel({
         )
       )}
 
-      {onShowMore && (
-        <button
-          type="button"
-          onClick={onShowMore}
-          className="flex min-h-10 w-full items-center justify-center gap-1 rounded-b-2xl border-t border-foreground/10 text-xs font-bold text-foreground transition-colors hover:bg-foreground/[.03]"
-        >
-          Show more
-          <ChevronRight className="size-3.5 text-muted-foreground" />
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={onShowMore}
+        className="flex min-h-10 w-full items-center justify-center gap-1 rounded-b-2xl border-t border-foreground/10 text-xs font-bold text-foreground transition-colors hover:bg-foreground/[.03]"
+      >
+        Show more
+        <ChevronRight className="size-3.5 text-muted-foreground" />
+      </button>
     </div>
   )
 }

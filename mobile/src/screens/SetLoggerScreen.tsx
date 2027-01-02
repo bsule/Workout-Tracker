@@ -56,7 +56,6 @@ import {
   lastTimeRead,
   historyAllRead,
   type LastTime,
-  useWorkout,
   useWorkoutApi,
   useWorkoutByDate,
 } from "@lift/engine-client/react"
@@ -64,7 +63,6 @@ import { useScreenQueryOptions } from "../engine/screenQuery"
 import { guardWrite, reportWriteError } from "../components/writeError"
 import { SetSaveQueue, type TapSet } from "../setLogger/saveQueue"
 import { claimNextPlannedSet, releaseLandedPlannedSets } from "../setLogger/plannedClaims"
-import { loggerWorkoutQueries } from "../setLogger/workoutQueries"
 import { leavingRowsAfterDelete } from "../setLogger/leavingRows"
 import { createClaims } from "../state/claims"
 import type {
@@ -222,8 +220,7 @@ function sameLastTime(a: LastTime | null, b: LastTime | null) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-// First-frame placeholder for the editing form. See the use site for the
-// derivation of 254. Transparent so the empty card outline doesn't flash
+// First-frame placeholder for the editing form. Transparent so the empty card outline doesn't flash
 // during the slide; the real form swaps in one rAF later.
 // 260 ≈ card padding (40) + border (2) + 2× NumericField (70 each) +
 // button row (~44) + 2× inter-child gap (32). Slight overshoot is preferred —
@@ -235,13 +232,6 @@ const FORM_PLACEHOLDER_STYLE = {
   borderColor: "transparent" as const,
 }
 
-// Per-row mount fade, with React Native's `Animated`. The wrapper sits
-// *outside* the swipeable so this opacity never shares a node with the
-// swipe's own animated styles, sidestepping the collision that
-// LayoutAnimation.opacity hits.
-//
-// `leaving`: when true, fades the row to 0 (used for delete-then-mutate so
-//   the user sees the fade *before* the heavy mutation/commit blocks JS).
 function IndexCol({
   display,
   isPr,
@@ -351,10 +341,6 @@ const ExerciseHeader = memo(function ExerciseHeader({
           </View>
         </Pressable>
       </NoteReveal>
-      {/* Hidden for the pendingCreate stub, whose id is -1: there is no
-       *  workout_exercise row yet, so a note written here would be
-       *  dropped without telling the user. The stub is replaced within a
-       *  frame or two of the real row landing. */}
     </View>
   )
 })
@@ -550,6 +536,13 @@ const LogSetPanel = memo(function LogSetPanel({
   )
 })
 
+// Per-row mount fade, with React Native's `Animated`. The wrapper sits
+// *outside* the swipeable so this opacity never shares a node with the
+// swipe's own animated styles, sidestepping the collision that
+// LayoutAnimation.opacity hits.
+//
+// `leaving`: when true, fades the row to 0 (used for delete-then-mutate so
+//   the user sees the fade *before* the heavy mutation/commit blocks JS).
 function SetRowFade({
   children,
   leaving,
@@ -658,38 +651,26 @@ function SetRowFade({
     </Animated.View>
   )
 }
-// Metric, METRIC_OPTIONS and SET_INDEX_OPTIONS live in @lift/core/exerciseStats
-// so the web graph offers the same choices.
 
 export function SetLoggerScreen({ route, navigation }: any) {
   const openingFromPicker = useOpeningBackGuard(route.params?.pickerRouteKey)
   const prepareReturn = usePrepareScreenReturn(route.params?.returnRouteKey)
-  // `resolved` holds the real workoutId / weId once they exist in the
-  // snapshot. We avoid mutating on screen entry (which would force a
-  // post-slide buildIndexes + subscriber-emit + re-render hitch) by
-  // resolving in two ways without ever doing a mutation here:
-  //   1. Synchronously: if a workout already exists for `date` and
-  //      already contains this exercise, reuse those ids on the very
-  //      first render — read-only, no mutation, no index rebuild.
-  //   2. Lazily inside the first Save: the create + addExercise
-  //      mutations land in the same rAF callback that already defers
-  //      `addSet`, batched into one index rebuild. The user has paused
-  //      to type weight/reps when this runs, so the cost is off the
-  //      screen-entry critical path entirely. Backing out without saving
-  //      means no mutation ever happened — the beforeRemove cleanup
-  //      below naturally no-ops because workoutId stays -1.
-  // Until either path resolves, the stub UI synthesized from
-  // `pendingCreate` is what the user sees and interacts with.
+  // `resolved` holds the real workoutId / weId once they exist. Opening the
+  // screen never writes: if the day already has this exercise, its ids are
+  // reused on the first render; otherwise the first save creates the workout
+  // and the exercise row (setLogger/saveQueue.ts), and leaving without saving
+  // writes nothing. Until then the screen shows a stub built from
+  // `pendingCreate`.
   const client = useEngineClient()
   const api = useWorkoutApi()
   const queryOptions = useScreenQueryOptions()
   const pendingCreate = route.params?.pendingCreate as
     | { date: string; exerciseId: number; exerciseName: string; exerciseCategory: string }
     | undefined
-  // The day this logger works on. Callers pass it with the ids, so the first
+  // The day this logger works on. Every caller passes it, so the first
   // frame reads the day's workout the Day or Calendar screen already holds
   // instead of waiting a round trip for it.
-  const dayDate: string | null = route.params?.date ?? pendingCreate?.date ?? null
+  const dayDate: string = route.params?.date ?? pendingCreate?.date
   const [resolved, setResolved] = useState<{
     workoutId: number
     weId: number
@@ -740,24 +721,13 @@ export function SetLoggerScreen({ route, navigation }: any) {
   } = useSettings()
   const [tab, setTab] = useState<SubTab>("workout")
 
-  // The day's workout, shared with the Day and Calendar screens' cache. Only
-  // a caller that passes no date reads the workout by id instead; the other
-  // hook stays mounted but disabled.
-  const workoutQueries = loggerWorkoutQueries(queryOptions, dayDate, resolved?.workoutId ?? null)
-  const dayQuery = useWorkoutByDate(workoutQueries.date, workoutQueries.byDate)
-  const byIdQuery = useWorkout(workoutQueries.workoutId, workoutQueries.byId)
-  const dayWorkout: Workout | null = dayDate != null ? queryValue(dayQuery, null) : null
-  const realWorkout: Workout | null = resolved
-    ? dayDate != null
-      ? dayWorkout?.id === resolved.workoutId
-        ? dayWorkout
-        : null
-      : queryValue(byIdQuery, null)
-    : null
+  // The day's workout, shared with the Day and Calendar screens' cache.
+  const dayQuery = useWorkoutByDate(dayDate, queryOptions)
+  const dayWorkout: Workout | null = queryValue(dayQuery, null)
+  const realWorkout: Workout | null =
+    resolved && dayWorkout?.id === resolved.workoutId ? dayWorkout : null
   const workoutLoading =
-    resolved != null &&
-    realWorkout == null &&
-    (dayDate != null ? dayQuery.status === "loading" : byIdQuery.status === "loading")
+    resolved != null && realWorkout == null && dayQuery.status === "loading"
   const realWe = realWorkout?.exercises.find((e) => e.id === weId)
   // Until the exercise row exists (and while the first save's result is on
   // its way back), the screen renders a stub built from the picker's
@@ -916,15 +886,6 @@ export function SetLoggerScreen({ route, navigation }: any) {
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const selectionMode = selectedIds.length > 0
 
-  // Optimistic add: a placeholder row that mounts (and starts its fade-in)
-  // *before* api.addSet runs, so the user sees feedback on the same frame as
-  // the Save click instead of waiting for the heavy mutation/commit. SetList
-  // renders the placeholder as a real SetRow and, once the real row lands,
-  // renders that row under the placeholder's key, so the instance and its
-  // fade-in carry on and nothing swaps. `baseIds` snapshots the set ids at
-  // click time, which is how the new row is detected even if a concurrent
-  // delete keeps `sets.length` unchanged (matchPendingAdds).
-
   // The planned-set save path has no `pendingAdds` placeholder: the row is
   // already in `sets`, it just flips from planned to logged when the mutation
   // commits. Holding the id lets the record card count that set as logged on
@@ -941,6 +902,15 @@ export function SetLoggerScreen({ route, navigation }: any) {
   useEffect(() => {
     releaseLandedPlannedSets(sets, plannedClaims)
   }, [sets, plannedClaims])
+
+  // Optimistic add: a placeholder row that mounts (and starts its fade-in)
+  // *before* api.addSet runs, so the user sees feedback on the same frame as
+  // the Save click instead of waiting for the heavy mutation/commit. SetList
+  // renders the placeholder as a real SetRow and, once the real row lands,
+  // renders that row under the placeholder's key, so the instance and its
+  // fade-in carry on and nothing swaps. `baseIds` snapshots the set ids at
+  // click time, which is how the new row is detected even if a concurrent
+  // delete keeps `sets.length` unchanged (matchPendingAdds).
 
   // One entry per tap, oldest first: a fast second tap on Save queues a second
   // placeholder instead of replacing the first, so neither row blinks.
@@ -1086,13 +1056,6 @@ export function SetLoggerScreen({ route, navigation }: any) {
     return () => swipeHold.dispose()
   }, [swipeHold])
 
-  // On leave, if this exercise has no set and no note, drop the
-  // empty WE so it doesn't litter the day's view as a ghost "Add first set"
-  // card. We hook `beforeRemove` (not the unmount cleanup) so the store
-  // mutation lands *before* the back-transition animation starts —
-  // otherwise DayScreen flashes the empty card for the duration of the
-  // animation. If the exercise was the only thing on a freshly-created
-  // workout (no gym, no started_at, not planned), delete the workout too.
   // The latest data, read by the leave handler below. It binds once per
   // route, so reading the render's values directly would see a stale copy.
   const latestRef = useRef({ workout: realWorkout, workoutId, weId })
@@ -1108,6 +1071,13 @@ export function SetLoggerScreen({ route, navigation }: any) {
     const present = new Set(sets.map((s) => s.id))
     for (const id of [...sent]) if (!present.has(id)) sent.delete(id)
   }, [sets])
+  // On leave, if this exercise has no set and no note, drop the
+  // empty WE so it doesn't litter the day's view as a ghost "Add first set"
+  // card. We hook `beforeRemove` (not the unmount cleanup) so the store
+  // mutation lands *before* the back-transition animation starts —
+  // otherwise DayScreen flashes the empty card for the duration of the
+  // animation. If the exercise was the only thing on a freshly-created
+  // workout (no gym, no started_at, not planned), delete the workout too.
   useEffect(() => {
     const unsub = navigation.addListener("beforeRemove", (event: { defaultPrevented: boolean }) => {
       // An early Back is replayed after the picker handoff finishes.
@@ -1123,7 +1093,7 @@ export function SetLoggerScreen({ route, navigation }: any) {
         if (!currentWe) return
         // Subtract sets that are mid-fade for delete — they're functionally
         // gone, the api.deleteSet just hasn't fired yet. Without this, leaving
-        // the screen during the 180ms fade window leaves the workout/WE
+        // the screen during the fade window leaves the workout/WE
         // orphaned (the cleanup check sees a non-empty WE, the deferred
         // deleteSet runs after we're gone).
         const leaving = leavingIdsRef.current
@@ -1203,8 +1173,6 @@ export function SetLoggerScreen({ route, navigation }: any) {
    * you in the tab rather than over the workout you were looking at. A push
    * keeps MainTabs frozen, so the calendar opens at once and the workout is
    * still underneath when you go back.
-   *
-   * The History tab used to jump. It was the last one that did.
    *
    * Stable identity, so HistoryDayCard's `onPressDate` does not change on an
    * unrelated re-render and force the memoised day cards to re-render mid
@@ -1349,13 +1317,11 @@ export function SetLoggerScreen({ route, navigation }: any) {
         // note on, so a note written then would be dropped silently. The
         // subtitle says why instead of the row just vanishing.
         subtitle: exNoteShown ? undefined : "Log a set first",
-        icon: "document-text-outline",
         disabled: !exNoteShown,
       },
       {
         id: "lastTime",
         title: showLastTime ? "Hide Last time card" : "Show Last time card",
-        icon: showLastTime ? "eye-off-outline" : "eye-outline",
       },
     ],
     [we?.note, exNoteShown, showLastTime]
@@ -1516,10 +1482,8 @@ export function SetLoggerScreen({ route, navigation }: any) {
   // for this exercise today, which is what puts the record card in "Last time"
   // mode; 2 and up put it in position mode.
   //
-  // Deliberately derived from `sets`, never from `history`. `history` is a memo
-  // over the snapshot, and the snapshot only moves when the store mutation
-  // commits - which on the first set of the day is held back 230ms on purpose.
-  // Reading `sets` instead lets the card swap on the click frame, alongside the
+  // Deliberately derived from `sets`, never from `history`, which only moves
+  // once the save has landed and been read again. Reading `sets` lets the card swap on the click frame, alongside the
   // new row's fade-in.
   //
   // The filter matches predictPrFlags and prs.ts: planned sets and sets with no
@@ -2276,9 +2240,7 @@ function TopWeightRow({
 }
 
 /**
- * The record rows for one set position. Always exactly POSITION_ROWS slots
- * tall, so the box never changes height and a swap between positions does no
- * layout work at all.
+ * The record rows for one set position.
  */
 function PositionRows({
   records,
@@ -2409,10 +2371,8 @@ const LastTimePanel = memo(function LastTimePanel({
       toValue: 1,
       duration: POSITION_SWAP_MS,
       easing: Easing.out(Easing.quad),
-      // Native driver on purpose. This fires on the same frame as the PR
-      // recompute, the index rebuild and the list re-render, and a JS-driver
-      // animation would be stalled by all three. Because it cannot be, sets 2
-      // and up need none of the mutation deferral the first set gets.
+      // Native driver on purpose. This fires on the same frame as the list
+      // re-render, which would stall a JS-driver animation.
       useNativeDriver: true,
     })
     swapAnim.current = a
@@ -2501,9 +2461,7 @@ const LastTimePanel = memo(function LastTimePanel({
   // so the chips and records vanished on the spot and just the empty box slid,
   // which read as no animation at all.
   //
-  // Nothing here is a hardcoded height. The position layer measures constant on
-  // its own, because its rows box reserves POSITION_ROWS slots whether or not
-  // there are records to fill them.
+  // The position layer's height is computed, not measured (positionLayerH).
   type LayerKey = "lastTime" | "position" | "collapsed"
   const [heights, setHeights] = useState<Record<LayerKey, number | null>>({
     lastTime: null,
@@ -2735,8 +2693,7 @@ const LastTimePanel = memo(function LastTimePanel({
           )}
         </Animated.View>
 
-        {/* Position layer. Stays mounted in last-time mode so its height is
-            already measured when the first set switches modes. */}
+        {/* Position layer. Stays mounted in last-time mode. */}
         <Animated.View
           pointerEvents={positionMode && open ? "auto" : "none"}
           style={[
@@ -2947,9 +2904,6 @@ export function PastHistoryList({
     />
   )
 }
-
-// dayValueKg and the chart's derivations live in @lift/core/exerciseStats so
-// the web graph plots the same values.
 
 export function GraphPanel({
   days,
@@ -3440,10 +3394,6 @@ export function SettingsPanel({ navigation }: { navigation: any }) {
 // Gold, reused for the "best estimated 1RM" marker on the rep rows.
 const GOLD = theme.colors.gold
 
-// RepSort, REP_SORTS and REP_ROWS_COLLAPSED (how the rep-record rows are
-// ordered and how many show before "Show all") live in
-// @lift/core/exerciseStats.
-
 /**
  * The "Summary" sub-tab (was "Records"): what you did last time for this
  * exercise, the notes attached to that day, and your best set at every rep
@@ -3468,7 +3418,7 @@ export const SummaryPanel = memo(function SummaryPanel({
   /** Cardio stores minutes in `weight` and a level in `reps`, unconverted. */
   isCardio?: boolean
 }) {
-  // getExerciseHistoryQ returns days newest-first, so the first match wins.
+  // Days come newest-first, so the first match wins.
   // Never a session that has not happened yet (a workout dated in the future
   // can carry logged sets, and it sorts to the front).
   const lastDay = useMemo(() => pickLastSession(days, excludeDate), [days, excludeDate])
@@ -3977,8 +3927,7 @@ function SetListEmptyTransition({
 // Three 36px buttons, two 8px gaps, and 8px padding on each side.
 const SET_ACTIONS_WIDTH = 140
 
-// Compare only what a row renders. `getWorkoutQ` rebuilds every view object
-// on each commit and `recomputePrs` spreads every candidate row, so identity
+// Compare only what a row renders. Every read builds new objects, so identity
 // never matches across commits; a field compare is what lets an untouched row
 // skip its render (and its Swipeable's) when a sibling is added or deleted.
 function sameSet(a: WorkoutSet, b: WorkoutSet): boolean {
@@ -4043,9 +3992,6 @@ function setRowPropsEqual(prev: SetRowProps, next: SetRowProps): boolean {
   return sameSet(prev.s, next.s)
 }
 
-// One set row: the pressable body, and for logged sets the Swipeable with
-// its action tray. Memoized so a store commit re-renders only the rows whose
-// data or position changed; every callback it receives is identity-stable.
 /**
  * A set row's number that marks a change (the set was edited, or a planned
  * set was logged with other numbers): the new value shows at once in the
@@ -4127,6 +4073,9 @@ function ChangedText({
   )
 }
 
+// One set row: the pressable body, and for logged sets the Swipeable with
+// its action tray. Memoized so a store commit re-renders only the rows whose
+// data or position changed; every callback it receives is identity-stable.
 const SetRow = memo(function SetRow({
   s,
   index,
@@ -4453,7 +4402,7 @@ const SetList = memo(function SetList({
     note: "",
     order: sets.length + i,
     is_planned: add.planned,
-    // addSet stamps "now"; the click time is within a frame of it.
+    // The saved row carries the same tap time.
     created_at: new Date(add.key).toISOString(),
   }))
   const rows = placeholders.length ? [...sets, ...placeholders] : sets
@@ -4526,9 +4475,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  // Anchored under the header at the right edge, where the button is.
-  // The dim is light: an iOS menu shades what is behind it, it does not
-  // black it out.
   exNoteRow: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -4565,9 +4511,6 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing[8],
   },
   titleWrap: { gap: 4 },
-  // Notes sit inside the card header, under the title — same as the exercise
-  // cards on the day and calendar screens. Keep these two in step with
-  // `exerciseTitleCol` / `exerciseNote` in DayScreen and DayWorkoutContent.
   // Workout tab "Last time" card. Flatter and tighter than the Summary tab's
   // day card on purpose: it sits under the form you are typing into, so it
   // must read as a footnote, not as a second screen.
@@ -4589,11 +4532,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
   },
-  // The one fixed height in the card. It reserves POSITION_ROWS slots whether
-  // or not a position has that many records, which is what makes every
-  // position's body the same height - so a swap from set 2 to set 3 moves no
-  // layout, only opacity.
-  // Deliberately NOT clipped. During a swap into the empty state the box is
+  // The rows box around these is deliberately NOT clipped. During a swap into the empty state the box is
   // already sized for the incoming one-line copy, so the outgoing three rows
   // overflow it. Clipping here cut them to one line on the first frame, before
   // the card had moved at all, which read as the rows being chopped off. Left
@@ -4629,9 +4568,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   // Pushed right by auto margin so the calendar button keeps the far edge.
-  // Holds the ago label and the set number, stacked; the set number is in
-  // flow and sets the slot's width, the ago label is pinned to its right edge
-  // and may extend left into the row's slack.
+  // Holds the ago label and the set number, stacked.
   lastTimeSlot: {
     marginLeft: "auto",
     alignItems: "flex-end",

@@ -40,7 +40,7 @@ export function NoteSheet({
   /** Called after the sheet closes, only when the text changed. */
   onSave: () => void
 }) {
-  const dirty = draft.trim() !== (original ?? "").trim()
+  const dirty = draft.trim() !== original.trim()
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {

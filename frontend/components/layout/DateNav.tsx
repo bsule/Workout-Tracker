@@ -8,9 +8,8 @@ import { ActionMenu, type ActionMenuItem } from "@/components/ui/ActionMenu"
 interface Props {
   date: string
   onChange: (next: string) => void
-  /** The date label's menu (mobile: day note, Open calendar, delete). With
-   *  no items the label is plain text. */
-  menuItems?: ActionMenuItem[]
+  /** The date label's menu (mobile: day note, Open calendar, delete). */
+  menuItems: ActionMenuItem[]
 }
 
 /**
@@ -34,25 +33,19 @@ export function DateNav({ date, onChange, menuItems }: Props) {
       >
         <ChevronLeft className="size-5" />
       </button>
-      {menuItems && menuItems.length > 0 ? (
-        <ActionMenu
-          items={menuItems}
-          align="center"
-          ariaLabel={`${label}, date menu`}
-          className="min-w-0 flex-1 justify-center"
-          triggerClassName="min-w-0 justify-center gap-1 rounded-md px-3 py-2 transition-colors hover:bg-foreground/5"
-          trigger={
-            <>
-              <span className="truncate text-base font-bold">{label}</span>
-              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-            </>
-          }
-        />
-      ) : (
-        <div className="min-w-0 flex-1 truncate py-2 text-center text-base font-bold">
-          {label}
-        </div>
-      )}
+      <ActionMenu
+        items={menuItems}
+        align="center"
+        ariaLabel={`${label}, date menu`}
+        className="min-w-0 flex-1 justify-center"
+        triggerClassName="min-w-0 justify-center gap-1 rounded-md px-3 py-2 transition-colors hover:bg-foreground/5"
+        trigger={
+          <>
+            <span className="truncate text-base font-bold">{label}</span>
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+          </>
+        }
+      />
       <button
         type="button"
         onClick={() => onChange(next)}

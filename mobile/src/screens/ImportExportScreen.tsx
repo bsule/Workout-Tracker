@@ -152,7 +152,7 @@ export function ImportExportScreen() {
     setBusy("fitnotesdb")
     setError(null)
     try {
-      const { uri, filename } = await writeFitnotesDbToCache(undefined, dataApi)
+      const { uri, filename } = await writeFitnotesDbToCache(dataApi)
       await shareUri(uri, {
         mimeType: "application/zip",
         UTI: "public.zip-archive",
@@ -307,13 +307,6 @@ export function ImportExportScreen() {
     }
   }
 
-  function clearResult() {
-    setResult(null)
-  }
-
-  const exportDisabled = busy != null
-  const importDisabled = busy != null
-
   return (
     // Pushed route with a native header, which already clears the status
     // bar. StaticSafeAreaView would pad the top a second time.
@@ -339,7 +332,7 @@ export function ImportExportScreen() {
           <Button
             label={busy === "json" ? "Preparing…" : "Export JSON"}
             onPress={exportJson}
-            disabled={exportDisabled}
+            disabled={busy != null}
           />
         </Card>
 
@@ -354,7 +347,7 @@ export function ImportExportScreen() {
           <Button
             label={busy === "fitnotesdb" ? "Preparing…" : "Export FitNotes DB"}
             onPress={exportFitnotesDb}
-            disabled={exportDisabled}
+            disabled={busy != null}
           />
         </Card>
 
@@ -367,7 +360,7 @@ export function ImportExportScreen() {
           <Button
             label={busy === "pick" ? "Reading…" : "Choose file"}
             onPress={pickAndPreview}
-            disabled={importDisabled}
+            disabled={busy != null}
           />
         </Card>
 
@@ -494,7 +487,7 @@ export function ImportExportScreen() {
                   .join(" · ")}
               </Text>
             )}
-            <Button label="Done" onPress={clearResult} />
+            <Button label="Done" onPress={() => setResult(null)} />
           </Card>
         )}
 

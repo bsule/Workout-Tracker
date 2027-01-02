@@ -35,12 +35,10 @@ import {
 import { unloadWebStore } from "@/lib/store/session"
 import { clearMark } from "@/lib/restTimerMark"
 
-let syncTransport: CloudflareTransport | null = null
-
 /** Each transport owns one credential and cannot adopt late replies after logout. */
 function configureWebSync() {
   const token = getToken()
-  syncTransport = token ? new CloudflareTransport({
+  const syncTransport = token ? new CloudflareTransport({
     apiBase: API_BASE,
     getToken: () => token,
     onEtagChange: writeStoredEtag,
@@ -98,8 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!token) return
     let cancelled = false
     const current = () => !cancelled && request === authRequest.current && getToken() === token
-    installSyncClock()
-    configureWebSync()
+    refreshWebSync()
     api
       .me()
       .then((u) => {
@@ -129,21 +126,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  /** After a log in or sign up. The clock is installed before it is cleared,
+   *  so the clear reaches this browser's storage. */
+  const startSession = useCallback((res: { token: string; user: User }) => {
+    setToken(res.token)
+    setUser(res.user)
+    setCachedUser(res.user)
+    setLoading(false)
+    writeStoredEtag(null)
+    installSyncClock()
+    clearSyncClock()
+    configureWebSync()
+  }, [])
+
   const signup = useCallback(
     async (input: { username: string; email: string; password: string }) => {
       const request = ++authRequest.current
       const res = await api.signup(input)
       if (request !== authRequest.current) return
-      setToken(res.token)
-      setUser(res.user)
-      setCachedUser(res.user)
-      setLoading(false)
-      writeStoredEtag(null)
-      installSyncClock()
-      clearSyncClock()
-      configureWebSync()
+      startSession(res)
     },
-    []
+    [startSession]
   )
 
   const login = useCallback(
@@ -151,16 +154,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const request = ++authRequest.current
       const res = await api.login(input)
       if (request !== authRequest.current) return
-      setToken(res.token)
-      setUser(res.user)
-      setCachedUser(res.user)
-      setLoading(false)
-      writeStoredEtag(null)
-      installSyncClock()
-      clearSyncClock()
-      configureWebSync()
+      startSession(res)
     },
-    []
+    [startSession]
   )
 
   const logout = useCallback(async () => {

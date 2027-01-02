@@ -25,7 +25,6 @@ import { daysBetween, todayString } from "../dates"
 function fuzzySubstringDistance(text: string, query: string): number {
   const m = query.length
   const n = text.length
-  if (m === 0) return 0
   let prev = new Array<number>(n + 1).fill(0)
   let curr = new Array<number>(n + 1).fill(0)
   for (let i = 1; i <= m; i++) {
@@ -153,17 +152,9 @@ export function getExerciseHistoryQ(id: number): ExerciseHistoryDay[] {
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1))
 }
 
-export function listWorkoutsQ(params?: {
-  date?: string
-  month?: string
-}): Workout[] {
+export function listWorkoutsQ(): Workout[] {
   const { snapshot, indexes } = getState()
-  let rows = snapshot.workouts
-  if (params?.date) rows = rows.filter((w) => w.date === params.date)
-  if (params?.month) {
-    rows = rows.filter((w) => w.date.startsWith(params.month! + "-"))
-  }
-  return rows
+  return snapshot.workouts
     .slice()
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .map((w) => workoutFromRow(w, indexes))

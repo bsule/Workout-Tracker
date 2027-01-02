@@ -1,10 +1,9 @@
 "use client"
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react"
+import { createContext, useCallback, useContext } from "react"
 import { localApi, useStore } from "@/lib/store"
 import type { UserSettings } from "@/types"
 import { readSettings } from "@lift/core/settings"
-import { EngineContext } from "@lift/engine-client/react"
 
 const DEFAULTS: UserSettings = {
   weight_unit: "lb",
@@ -19,27 +18,7 @@ interface SettingsState {
 const SettingsContext = createContext<SettingsState | null>(null)
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const engineCtx = useContext(EngineContext)
-  const storeSettings = useStore((s) => s.snapshot.settings) ?? DEFAULTS
-  const [engineSettings, setEngineSettings] = useState<UserSettings | null>(null)
-
-  useEffect(() => {
-    if (!engineCtx) return
-    let live = true
-    const query = { kind: "settings" }
-    const read = () => {
-      const snap = engineCtx.client.snapshot<UserSettings>("settings", query)
-      if (live && snap.status === "ready") setEngineSettings(snap.value)
-    }
-    const unsub = engineCtx.client.subscribe("settings", query, read)
-    read()
-    return () => {
-      live = false
-      unsub()
-    }
-  }, [engineCtx])
-
-  const settings = (engineCtx && engineSettings) ? engineSettings : storeSettings
+  const settings = useStore((s) => s.snapshot.settings) ?? DEFAULTS
 
   const update = useCallback(async (patch: Partial<UserSettings>) => {
     await localApi.updateSettings(patch)

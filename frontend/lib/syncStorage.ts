@@ -36,8 +36,7 @@ function write(key: string, value: string | null): void {
 /**
  * The etag the last push/pull returned. Without it, every push after a page
  * reload sends If-None-Match:* and the server answers 412, so the user gets
- * the "cloud is newer" prompt for a conflict that doesn't exist. Mobile has
- * persisted it since day one (AuthProvider's ETAG_KEY); this matches.
+ * the "cloud is newer" prompt for a conflict that doesn't exist.
  */
 export function readStoredEtag(): string | null {
   return read(ETAG_KEY)

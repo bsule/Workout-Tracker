@@ -18,6 +18,7 @@ import {
 } from "@/components/settings/SettingsProvider"
 
 interface Props {
+  /** Newest first, as getExerciseHistoryQ returns it. */
   history: ExerciseHistoryDay[]
   /** The date being logged. Days after it are not shown: a workout dated in
    *  the future can carry logged sets. Defaults to today. */
@@ -36,12 +37,10 @@ export function calendarHref(date: string): string {
 }
 
 export function ExerciseHistory({ history, currentDate, isCardio = false }: Props) {
-  const past = useMemo(() => {
-    const cutoff = currentDate ?? todayString()
-    // Newest first. getExerciseHistoryQ already returns that order; sort
-    // defensively since this takes whatever the page hands it.
-    return pastDays(history, cutoff).sort((a, b) => (a.date < b.date ? 1 : -1))
-  }, [history, currentDate])
+  const past = useMemo(
+    () => pastDays(history, currentDate ?? todayString()),
+    [history, currentDate]
+  )
 
   const [shown, setShown] = useState(PAGE_DAYS)
   const hasMore = shown < past.length

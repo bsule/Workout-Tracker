@@ -90,8 +90,9 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
     setStatus(null)
     onError(null)
     await run("sync", "Sync failed.", async () => {
-      // Yield so React paints the busy state before serialize() blocks the
-      // main thread (JSON.stringify + gzipSync).
+      // Yield so React paints the busy state first: handing the snapshot to
+      // the encoding worker copies all of it on the main thread, and without a
+      // working worker the encoding runs there too.
       await new Promise((r) => setTimeout(r, 0))
       const result = await autoSync.syncNow()
       if (result.kind === "stale") {
@@ -133,7 +134,6 @@ function CloudSyncCard({ onError, busy, setBusy, disabled }: {
     if (!ok) return
     onError(null)
     await run("force-push", "Couldn't overwrite cloud.", async () => {
-      await new Promise((r) => setTimeout(r, 0))
       await autoSync.forcePush()
       setStatus("Overwrote cloud with this device's data.")
       await refreshQuota()

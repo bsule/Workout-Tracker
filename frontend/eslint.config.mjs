@@ -12,8 +12,7 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Generated browser engine build output (gitignored).
-    "public/wasm/**",
+    // Built by scripts/build-snapshot-worker.mjs (gitignored).
     "public/workers/snapshot.js",
   ]),
   {

@@ -30,9 +30,10 @@ function coversEffort(o: Effort, s: Effort): boolean {
  * current overall PR / position PR for `exerciseId`, and the position it
  * lands at. It applies the same rules recomputePrsForExercise does, with the
  * new set taken as the latest: any logged set that beats it or ties it rules
- * it out, overall and at its position. The mobile set logger calls it at tap
- * time so its placeholder row shows the right star before the (deferred)
- * mutation and the real recompute land. `queued` holds sets already tapped
+ * it out, overall and at its position. The web set logger calls it while the
+ * user types. It is also the reference for the engine's predict_pr, which
+ * mobile uses and which must give the same result (parity fixtures in
+ * scripts/engine/command-fixtures.test.ts). `queued` holds sets already tapped
  * into `weId` whose mutation has not landed yet (a fast second tap on Save):
  * they count as logged sets after the existing ones, oldest first.
  */
@@ -88,7 +89,7 @@ export function recomputePrsForWe(snap: Snapshot, weId: number): Snapshot {
 
 /**
  * Same pass over several exercises, for mutations that touch a whole day
- * (deleting a workout, copying one forward) and imports, which touch all of
+ * (deleting a workout) and imports, which touch all of
  * them. Duplicate ids are collapsed. The rows are split per exercise in one
  * walk of the snapshot, so the cost does not grow with exercises times rows.
  */

@@ -29,10 +29,3 @@ it('late upload result cannot acknowledge a closed account',async()=>{
   await expect(pending).rejects.toThrow('closed')
   expect(engine.acknowledgePush).not.toHaveBeenCalled()
 })
-it('acknowledges the uploaded revision, preserving concurrent local edits for Rust to evaluate',async()=>{
-  const engine:SyncEngine={prepareUpload:async()=>({bytes:new Uint8Array([1]),generation:2,revision:7,etag:'before',deviceId:'device'}),acknowledgePush:vi.fn(async()=>{}),replaceSnapshot:vi.fn(async()=>{})}
-  const http=new SnapshotHttp('https://example.test/api','token',vi.fn(async()=>new Response(JSON.stringify({etag:'after'}))))
-  const sync=new EngineSync(engine,http,()=> 'now');await sync.push()
-  expect(engine.acknowledgePush).toHaveBeenCalledWith(2,7,'before','after','now')
-  sync.close()
-})

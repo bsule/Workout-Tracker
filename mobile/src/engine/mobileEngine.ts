@@ -4,8 +4,6 @@ import { accountDirUri, adoptLegacyStore } from "../store/storage"
 import { getDeviceId, readLegacyEtag } from "../sync/deviceId"
 import { createEngineOpener, withCommitHook, type OpenContext } from "./openEngine"
 
-export type { OpenContext } from "./openEngine"
-
 const commitListeners = new Set<() => void>()
 
 /** Runs after every accepted command, import and replacement. */

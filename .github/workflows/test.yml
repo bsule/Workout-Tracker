@@ -1,8 +1,8 @@
 name: Tests
 
-# Runs the Vitest suite (tests/) on every pull request and on pushes to main and dev. It covers
-# @lift/core, the pure logic under mobile/src, and the web storage adapters;
-# the UI and the Worker have no automated tests (see CLAUDE.md).
+# Runs the Vitest suite (tests/) on every pull request and on pushes to main and dev. See
+# tests/README.md for what it covers. The other jobs check the Rust engine, its
+# bindings and the watch app.
 
 # Pushes run only on main and dev. Other branches run through their pull request,
 # so a PR does not queue the scarce macOS runner twice for the same commit.
@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  wasm-integration:
+  contracts:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -27,15 +27,8 @@ jobs:
           cache: "npm"
       - name: Install dependencies
         run: npm ci --ignore-scripts
-      - name: Install Rust and binding generator
-        run: |
-          rustup show
-          cargo install wasm-bindgen-cli --version 0.2.100 --locked
-      - name: Build and test actual WebAssembly
-        run: |
-          npm run engine:wasm
-          node scripts/engine/wasm-smoke.mjs
-          npm run engine:integration
+      - name: Install pinned Rust toolchain
+        run: rustup show
       - name: Check generated Rust contracts
         run: |
           cargo run -p lift-domain --features typescript --bin lift-typescript -- packages/engine-client/src/generated
@@ -88,8 +81,6 @@ jobs:
         run: cargo test --workspace --locked
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Check browser portability
-        run: cargo check -p lift-domain -p lift-codec -p lift-engine -p lift-wasm --locked --target wasm32-unknown-unknown
 
   test:
     runs-on: ubuntu-latest

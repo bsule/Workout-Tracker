@@ -20,7 +20,7 @@ import { API_BASE } from "../auth/api"
 import { mobileSessions } from "../engine/mobileEngine"
 import { describeSnapshot } from "../../modules/lift-engine"
 
-export { SyncQuotaError, SyncConflict, type SyncQuota } from "@lift/engine-client/snapshot-http"
+export { SyncQuotaError, type SyncQuota } from "@lift/engine-client/snapshot-http"
 export type { CloudPreview } from "@lift/engine-client/auto-sync"
 
 let token: string | null = null

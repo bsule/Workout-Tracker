@@ -275,9 +275,7 @@ function LineChart({
   const userScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scrolledToEnd = useRef(false)
   const [visibleW, setVisibleW] = useState(0)
-  const [activeIdx, setActiveIdx] = useState<number | null>(
-    points.length > 0 ? points.length - 1 : null
-  )
+  const [activeIdx, setActiveIdx] = useState<number | null>(points.length - 1)
 
   // The strip's visible width is the card's inner width minus the Y axis.
   useLayoutEffect(() => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import { deleteWorkout, localApi as api } from "@/lib/store"
-import { getWorkoutQ } from "@/lib/store/queries"
+import { getWorkoutQ } from "@lift/core/store/queries"
 import { isEmptyExercise, isEmptyWorkoutShell } from "@lift/core/workouts"
 
 /**

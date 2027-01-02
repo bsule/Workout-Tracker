@@ -1,5 +1,6 @@
-//! Gym name rules shared by commands, replay and repair, as
-//! packages/core/src/store/gymRules.ts and repair.ts.
+//! Gym name rules shared by commands and repair, as
+//! packages/core/src/store/gymRules.ts and repair.ts. The crash-log replay in
+//! lift-codec works on raw JSON rows and has its own copy of the rename.
 use crate::model::{GymRow, Snapshot};
 use std::collections::HashSet;
 
@@ -17,13 +18,10 @@ pub fn find_saved_gym<'a>(
         .or_else(|| gyms.into_iter().find(|g| g.name.to_lowercase() == lower))
 }
 
-/// Renames gym `id` to `new_name` (trimmed, already checked) and rewrites the
+/// Renames the gym at `idx` to `new_name` (trimmed, already checked) and rewrites the
 /// gym of every workout saved under its old name, including another spelling
-/// of it unless that spelling is a separate saved gym. False when missing.
-pub fn rename_gym_in(snap: &mut Snapshot, id: u64, new_name: &str) -> bool {
-    let Some(idx) = snap.gyms.position(|g| g.id == id) else {
-        return false;
-    };
+/// of it unless that spelling is a separate saved gym.
+pub fn rename_gym_in(snap: &mut Snapshot, idx: usize, new_name: &str) {
     let old_name = snap.gyms[idx].name.clone();
     let others: HashSet<String> = snap
         .gyms
@@ -38,7 +36,6 @@ pub fn rename_gym_in(snap: &mut Snapshot, id: u64, new_name: &str) -> bool {
         |w| w.gym == old_name || (w.gym.to_lowercase() == old_lower && !others.contains(&w.gym)),
         |w| w.gym = new_name.to_string(),
     );
-    true
 }
 
 /// Repairs on every load: gym rows whose name repeats an earlier row exactly

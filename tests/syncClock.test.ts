@@ -419,10 +419,11 @@ describe("the cloud-is-newer prompt", () => {
 
     mockFetch(okPush)
     autoSync._resetAutoSyncState()
-    await autoSync.forcePush().catch(() => {})
+    await autoSync.forcePush()
     expect(hasCloudConflict()).toBe(false)
     expect(shouldPromptCloudNewer()).toBe(false)
-    expect(getSyncClock().lastSyncedAt).not.toBeNull()
+    // The clock started five days old, so this is the new push's time.
+    expect(getSyncClock().lastSyncedAt).toBeGreaterThan(Date.now() - 5_000)
   })
 
   it("survives a restart: the record is on disk", async () => {

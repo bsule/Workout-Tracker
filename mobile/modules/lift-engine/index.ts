@@ -47,14 +47,11 @@ export interface BackupCopy {
 }
 interface EngineInfo { protocolVersion: number; engineVersion: string }
 interface NativeModule {
-  exportLegacyFitnotes(snapshotJson: string, skeleton: Uint8Array, now: string): Promise<Uint8Array>
-  exportLegacyJson(snapshotJson: string, username: string, now: string): Promise<string>
   info(): Promise<EngineInfo>
   describeSnapshot?(bytes: Uint8Array): Promise<PreviewCounts | null>
   readDatabaseFile?(path: string, walPath: string | null, now: string): Promise<DatabaseFile>
   listBackupsFile?(path: string, walPath: string | null): Promise<BackupCopy[] | null>
   readBackupsFile?(path: string, walPath: string | null, slot: string, now: string): Promise<DatabaseFile>
-  parseAiPlan(session: string, raw: string): Promise<string>
   exportJson(session: string, username: string, now: string): Promise<string>
   prepareUpload(session: string, now: string): Promise<UploadSnapshot>
   replaceSnapshot(session: string, bytes: Uint8Array, generation: number, revision: number, etag: string | null, now: string): Promise<string>
@@ -94,7 +91,6 @@ export async function openNativeTransport(session:string,path:string,deviceId:st
     close:()=>native.close(session),
   }
   const data: DataTransport={
-    parseAiPlan:async raw=>JSON.parse(await native.parseAiPlan(session,raw)),
     exportJson:(username,now)=>native.exportJson(session,username,now),
     prepareUpload:now=>native.prepareUpload(session,now),
     replaceSnapshot:async(bytes,generation,revision,etag,now)=>JSON.parse(await native.replaceSnapshot(session,bytes,generation,revision,etag,now)),
@@ -154,17 +150,4 @@ export async function readBackupsFile(uri: string, walUri: string | null, slot: 
   if (!native?.readBackupsFile) throw new Error(NO_DATABASE_FILES)
   const file = await forUser(native.readBackupsFile(uri, walUri, slot, now))
   return { ...file, lastWorkoutDate: file.lastWorkoutDate ?? null }
-}
-
-/** Read-only migration bridge: never opens another authoritative store. */
-export const nativeExports = {
-  available: !!native,
-  fitnotes(snapshot: unknown, skeleton: Uint8Array, now = new Date().toISOString()) {
-    if (!native) throw new Error('Rust export requires a development build with lift-engine included.')
-    return native.exportLegacyFitnotes(encode(snapshot), skeleton, now)
-  },
-  json(snapshot: unknown, username: string, now = new Date().toISOString()) {
-    if (!native) throw new Error('Rust export requires a development build with lift-engine included.')
-    return native.exportLegacyJson(encode(snapshot), username, now)
-  },
 }

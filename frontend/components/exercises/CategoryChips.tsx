@@ -1,8 +1,7 @@
 "use client"
 
 import { useCategoryStyles } from "@/components/categories/CategoryStylesProvider"
-import { cn } from "@/lib/utils"
-import { categoryColor } from "./CategoryBadge"
+import { categoryVar, cn } from "@/lib/utils"
 
 /**
  * A wrapping grid of category chips, each with its color dot, the web copy of
@@ -36,7 +35,7 @@ export function CategoryChips({
           >
             <span
               className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: categoryColor(cat) }}
+              style={{ backgroundColor: categoryVar(cat) }}
             />
             <span className="truncate">{labels[cat] ?? cat}</span>
           </button>

@@ -331,8 +331,11 @@ describe("hydrate: crash-log replay", () => {
   it("starts fresh (no throw) when storage is empty", async () => {
     const key = freshKey()
     configure(key)
+    // Rows already in memory, so an empty result can only come from hydrate().
+    loadSnapshot({ ...blankSnapshot(), exercises: [exercise(1, "Left over")] })
     await hydrate()
-    expect(currentSnapshot()).toBeTruthy()
+    expect(getState().hydrated).toBe(true)
+    expect(currentSnapshot().exercises).toEqual([])
   })
 
   // Set-level ops carry no PR flags: `add_set` records the row as it was
@@ -504,7 +507,6 @@ describe("hydrate: damaged snapshot fallback", () => {
   it("does not fall back or write over a snapshot from a newer app", async () => {
     const snap = emptySnapshot("newer-device")
     snap.schema_version += 1
-    const { gzipSync, strToU8 } = await import("fflate")
     const { s, loaded } = withCandidates([gzipSync(strToU8(JSON.stringify(snap))), await named("Old")])
     setStorageFactory(() => s)
     configure(freshKey())

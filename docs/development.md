@@ -17,12 +17,13 @@ The repo is an npm workspace, so one install at the root covers every package:
 npm install
 ```
 
-| Folder          | Package name  |
-|-----------------|---------------|
-| `packages/core` | `@lift/core`  |
-| `frontend`      | `lift-client` |
-| `mobile`        | `lift-mobile` |
-| `cloudflare`    | (worker)      |
+| Folder                   | Package name          |
+|--------------------------|-----------------------|
+| `packages/core`          | `@lift/core`          |
+| `packages/engine-client` | `@lift/engine-client` |
+| `frontend`               | `lift-client`         |
+| `mobile`                 | `lift-mobile`         |
+| `cloudflare`             | (worker)              |
 
 Use the package name with `npm --workspace <name> run <script>` from the root, or `cd` into the folder and run the script there.
 
@@ -76,11 +77,11 @@ This starts Metro. The app uses its own native code (the rest timer module and t
 ## Tests and checks
 
 ```bash
-npm test                 # Vitest suite for @lift/core and some mobile/src logic (from the root)
+npm test                 # Vitest suite for @lift/core, @lift/engine-client and other logic (from the root)
 npm run test:watch       # re-run on change
 ```
 
-GitHub Actions runs the TypeScript, Rust, Wasm and Swift checks on pushes and pull requests. Run the relevant checks locally before merging. [tests/README.md](../tests/README.md) lists every suite.
+GitHub Actions runs the TypeScript, Rust and Swift checks on pushes and pull requests. Run the relevant checks locally before merging. [tests/README.md](../tests/README.md) lists every suite.
 
 Type and lint checks, per package:
 
@@ -89,6 +90,7 @@ cd frontend && npx tsc --noEmit    # the web app has no typecheck script
 cd frontend && npm run lint
 cd frontend && npm run build       # slowest; a final check
 cd mobile && npm run typecheck
+npm --workspace @lift/engine-client run typecheck   # from the root
 cd cloudflare && npm run typecheck
 ```
 
@@ -105,15 +107,14 @@ For desktop performance diagnostics, run `npm run engine:baseline`, `cargo bench
 - **iOS** (`build-ios-unsigned.yml`) runs on a macOS 26 runner and picks the newest Xcode installed there, because the Expo native dependencies need Xcode 26 or later (Expo SDK 58 built with Xcode 26.6). It makes an unsigned Release `.ipa`.
 - **Android** (`build-android-apk.yml`) runs on Ubuntu. The Release `.apk` is signed with the template's debug key, so it installs without any signing setup.
 
-Both run `expo prebuild --clean` on the runner, so they don't depend on a local `ios/` or `android/` folder.
+Both run `expo prebuild --clean` on the runner, so they don't depend on a local `ios/` or `android/` folder. `ios.appleTeamId` is left out of `mobile/app.json` on purpose: the iOS build is unsigned, and Sideloadly signs the app and its extension when you install it.
 
 The workflows install only the mobile workspace and its dependencies, excluding
 unrelated web/Worker packages and root test tools. The scoped install was checked
 in an isolated checkout with mobile typechecking, Android prebuild and a complete
 Android and iOS Hermes bundle exports. They cache npm downloads, Rust compilation and
 finished app artifacts.
-Android also caches Gradle dependencies/task outputs and enables configuration
-caching. iOS caches CocoaPods downloads, Pods, Xcode build outputs and C/C++
+Android also caches Gradle dependencies and task outputs. iOS caches CocoaPods downloads, Pods, Xcode build outputs and C/C++
 compilation through ccache; it uses incremental `build` rather than `clean build`.
 Expo/React Native already use precompiled iOS dependencies by default in this SDK.
 
@@ -207,7 +208,9 @@ You don't need an API key. Wrangler signs in through your browser.
    npm run deploy
    ```
 
-   Wrangler prints the Worker's URL, such as `https://lift-api.<your-subdomain>.workers.dev`.
+   Wrangler prints the Worker's URL, such as `https://lift-api.<your-subdomain>.workers.dev`. You can also attach a custom domain in the Cloudflare dashboard.
+
+   If a later deploy fails with "No access to the specified service", run `npx wrangler login` again: newer Wrangler versions ask for permissions an older login lacks.
 
 5. Point the apps at it:
    - **Phone:** set `expo.extra.apiBaseUrl` in `mobile/app.json` to `<url>/api`. The GitHub Actions build reads `app.json` from the pushed commit, so commit and push this before you run `ipa:gh` or `apk:gh`.

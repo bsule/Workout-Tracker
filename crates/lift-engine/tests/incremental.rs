@@ -122,7 +122,7 @@ fn incremental_prs_indexes_and_writes_match_full_recompute() {
                     }
                 }
             }
-            write_set(&engine, &pending).unwrap();
+            write_set(&pending).unwrap();
             engine.publish(pending).unwrap();
             let s = engine.snapshot();
             let mut full = s.clone();

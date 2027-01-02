@@ -4,13 +4,10 @@ import {
   toKg,
   roundForDisplay,
   formatWeight,
-  defaultStep,
   weightStep,
   weightStepPatch,
   checkWeightStep,
   weightKey,
-  KG_PER_LB,
-  LB_PER_KG,
 } from "@lift/core/units"
 import { weightFieldValue } from "@lift/core/setLogger"
 
@@ -50,12 +47,6 @@ describe("units: toKg", () => {
   it("round-trips kg -> lb -> kg", () => {
     const kg = 142.5
     expect(toKg(fromKg(kg, "lb"), "lb")).toBeCloseTo(kg, 6)
-  })
-})
-
-describe("units: constants", () => {
-  it("LB_PER_KG is the reciprocal of KG_PER_LB", () => {
-    expect(KG_PER_LB * LB_PER_KG).toBeCloseTo(1, 12)
   })
 })
 
@@ -125,13 +116,6 @@ describe("units: quarter weights", () => {
     expect(formatWeight(toKg(136.25, "lb"), "lb")).toBe("136.25")
     expect(weightFieldValue(61.25, "kg", false)).toBe(61.25)
     expect(formatWeight(61.23, "kg")).toBe("61.2")
-  })
-})
-
-describe("units: defaultStep", () => {
-  it("is 2.5 for kg and 5 for lb", () => {
-    expect(defaultStep("kg")).toBe(2.5)
-    expect(defaultStep("lb")).toBe(5)
   })
 })
 

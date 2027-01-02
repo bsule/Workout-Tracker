@@ -1,5 +1,5 @@
 //! Regression tests for compatibility fixes in the codec and importers.
-use lift_codec::{decode, decode_snapshot, encode, encode_snapshot, migrate};
+use lift_codec::{decode, decode_snapshot, encode_snapshot, migrate};
 use lift_domain::{
     commands::{seed_catalog, Context},
     model::{Snapshot, SCHEMA_VERSION},
@@ -27,13 +27,12 @@ fn session_notes_survive_from_v6_on_and_v5_leftovers_are_blanked() {
         let (out, migrated) = migrate(base(v, "felt strong")).unwrap();
         assert_eq!(out["workouts"][0]["notes"], "felt strong", "v{v}");
         assert_eq!(migrated, v < SCHEMA_VERSION as u64);
-        let typed = decode_snapshot(&encode(&base(v, "felt strong"), "x").unwrap(), 1 << 20)
-            .unwrap()
-            .0;
-        // encode stamps the current version, so this is the current-version
-        // fast path; the note must survive it too.
-        assert_eq!(typed.workouts[0].notes, "felt strong");
     }
+    // The current-version fast path must keep the note too.
+    let current = base(SCHEMA_VERSION as u64, "felt strong").to_string();
+    let (typed, migrated) = decode_snapshot(&gzip(current.as_bytes()), 1 << 20).unwrap();
+    assert!(!migrated);
+    assert_eq!(typed.workouts[0].notes, "felt strong");
     let (out, migrated) = migrate(base(5, "garbage")).unwrap();
     assert!(migrated);
     assert_eq!(out["workouts"][0]["notes"], "");
@@ -51,7 +50,6 @@ fn older_snapshots_take_the_migration_path_through_the_fast_decoder() {
     assert!(migrated);
     assert_eq!(s.day_notes[0].text, "lifted");
     assert!(!s.sets[0].is_position_pr);
-    // encode stamps the current version, so a future one is written by hand.
     let mut future = base(10, "");
     future["schema_version"] = json!(SCHEMA_VERSION + 1);
     let raw = future.to_string();
@@ -62,20 +60,15 @@ fn older_snapshots_take_the_migration_path_through_the_fast_decoder() {
 }
 
 #[test]
-fn typed_encoder_writes_what_the_value_encoder_wrote() {
+fn encoder_writes_every_field_in_the_typescript_key_order() {
     let f: Value =
         serde_json::from_str(include_str!("../../../tests/engine-parity/commands.json")).unwrap();
     let last = f["steps"].as_array().unwrap().last().unwrap()["expected"].clone();
     let snap: Snapshot = serde_json::from_value(last.clone()).unwrap();
     let typed = encode_snapshot(&snap, "2026-05-05T00:00:00.000Z").unwrap();
-    let valued = encode(
-        &serde_json::to_value(&snap).unwrap(),
-        "2026-05-05T00:00:00.000Z",
-    )
-    .unwrap();
-    let a = decode(&typed, 1 << 24).unwrap().0;
-    let b = decode(&valued, 1 << 24).unwrap().0;
-    assert_eq!(a, b);
+    let mut expected = serde_json::to_value(&snap).unwrap();
+    expected["exported_at"] = json!("2026-05-05T00:00:00.000Z");
+    assert_eq!(decode(&typed, 1 << 24).unwrap().0, expected);
     // Key order matches the TypeScript serialize(): {...snap, schema_version, exported_at}.
     let text = {
         use std::io::Read;

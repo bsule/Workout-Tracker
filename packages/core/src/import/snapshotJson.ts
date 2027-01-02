@@ -8,7 +8,7 @@
 import { nextId, nextIdAtLeast } from "../store/ids"
 import { FIRST_CUSTOM_ID } from "../store/seed"
 import { recomputeAllPrs } from "../store/mutations"
-import { runBatched } from "../store/persist"
+import { captureStoreSession, runBatched } from "../store/persist"
 import type {
   DayNoteRow,
   ExerciseRow,
@@ -20,11 +20,10 @@ import type {
 } from "../store/schema"
 import { applyMutation, getState } from "../store/store"
 import type { Category, ExerciseKind, WorkoutStatus } from "../types"
-import { DEFAULT_CATEGORIES } from "../types"
 import { defaultKindForCategory } from "../setLogger"
-import { exerciseNameLookup, normalizeExerciseName } from "./exerciseNames"
+import { ExerciseLookup, normalizeExerciseName } from "./exerciseNames"
 import type { ImportMode, ImportResult } from "./fitnotesCsv"
-import { clearedForReplace, importSession, saveImported, setValueKey } from "./saved"
+import { appendRows, clearedForReplace, saveImported, setValueKey, siblingOrders } from "./saved"
 
 const VALID_STATUSES: WorkoutStatus[] = ["planned", "active", "done"]
 
@@ -188,8 +187,7 @@ function normalizeCategory(raw: string | undefined): Category {
 /** The file's kind, or when it states none the same default a new exercise
  *  gets: cardio is distance_time, so it takes no PR stars. */
 function normalizeKind(raw: string | undefined, category: string): ExerciseKind {
-  const k = (raw || "").trim()
-  return (VALID_KINDS as string[]).includes(k) ? (k as ExerciseKind) : defaultKindForCategory(category)
+  return statedKind(raw) ?? defaultKindForCategory(category)
 }
 
 /** The kind a file states, or undefined when it states none (or garbage). */
@@ -209,7 +207,7 @@ export async function importSnapshotJson(
   const mode = opts.mode
   // Taken before anything is applied: a failed save then tells apart
   // "applied but not saved yet" from "the store went away".
-  const sameStore = importSession()
+  const sameStore = captureStoreSession()
   const data = tryParse(text)
   const errors: { row: number; message: string }[] = []
   const exercisesCreated = new Set<string>()
@@ -238,7 +236,7 @@ export async function importSnapshotJson(
   // FitNotes importer and the date index. Matching on date + gym made a
   // second workout that day whenever the gyms differed, and the screens then
   // disagreed about which one the day was.
-  const exerciseByName = exerciseNameLookup(
+  const exerciseByName = new ExerciseLookup(
     mode === "replace" ? [] : snap.exercises
   )
   const workoutByDate = new Map<string, WorkoutRow>()
@@ -387,22 +385,7 @@ export async function importSnapshotJson(
     return setsByWe.get(weId) ?? []
   }
 
-  // Exercise rows per workout (the device's plus those added here), for the
-  // order of the next one. Counted on the first row that needs it.
-  let siblingCounts: Map<number, number> | null = null
-  function takeSiblingOrder(workoutId: number): number {
-    if (!siblingCounts) {
-      siblingCounts = new Map()
-      if (mode === "merge") {
-        for (const x of snap.workout_exercises) {
-          siblingCounts.set(x.workout_id, (siblingCounts.get(x.workout_id) ?? 0) + 1)
-        }
-      }
-    }
-    const order = siblingCounts.get(workoutId) ?? 0
-    siblingCounts.set(workoutId, order + 1)
-    return order
-  }
+  const takeSiblingOrder = siblingOrders(snap, mode)
 
   // Planned sets share the order space with logged ones. Per exercise row:
   // the device's orders and the highest order of any set (planned or
@@ -560,7 +543,7 @@ export async function importSnapshotJson(
       for (const s of sets) {
         if (!s) continue
         let order: number
-        if (sameSession || !appendAfter) {
+        if (!appendAfter) {
           order =
             typeof s.order === "number"
               ? s.order
@@ -603,7 +586,7 @@ export async function importSnapshotJson(
         if (!s) continue
         const orders = ordersOf(weRow.id)
         let order: number
-        if ((sameSession || !appendAfter) && typeof s.order === "number") {
+        if (!appendAfter && typeof s.order === "number") {
           order = s.order
           if (orders.device.has(order)) continue
           if (orders.added.has(order)) order = orders.max + 1
@@ -632,17 +615,12 @@ export async function importSnapshotJson(
         text,
       }))
       return {
-        ...base,
-        exercises: newExercises.length
-          ? [...base.exercises, ...newExercises]
-          : base.exercises,
-        workouts: newWorkouts.length
-          ? [...base.workouts, ...newWorkouts]
-          : base.workouts,
-        workout_exercises: newWes.length
-          ? [...base.workout_exercises, ...newWes]
-          : base.workout_exercises,
-        sets: newSets.length ? [...base.sets, ...newSets] : base.sets,
+        ...appendRows(base, {
+          exercises: newExercises,
+          workouts: newWorkouts,
+          workout_exercises: newWes,
+          sets: newSets,
+        }),
         gyms: newGyms.length ? [...base.gyms, ...newGyms] : base.gyms,
         day_notes: newDayNotes.length
           ? [...(base.day_notes ?? []), ...newDayNotes]
@@ -691,9 +669,7 @@ function newExerciseRow(
   return {
     id: nextIdAtLeast(FIRST_CUSTOM_ID),
     name,
-    category: (DEFAULT_CATEGORIES as string[]).includes(cat)
-      ? (cat as Category)
-      : cat,
+    category: cat,
     kind: normalizeKind(raw.kind, cat),
     is_custom: isCustom,
   }

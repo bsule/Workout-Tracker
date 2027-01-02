@@ -15,14 +15,11 @@ export function ExerciseSettingsPanel({
   exercise,
   onDeleted,
   confirmDelete,
-  awaitDelete = false,
 }: {
   exercise: Exercise
   onDeleted: () => void
   /** Replaces the default delete confirmation. */
   confirmDelete?: Parameters<ReturnType<typeof useConfirm>>[0]
-  /** Wait for the delete to land before calling onDeleted. */
-  awaitDelete?: boolean
 }) {
   const confirm = useConfirm()
   const { categories, labels } = useCategoryStyles()
@@ -66,11 +63,10 @@ export function ExerciseSettingsPanel({
     if (!ok) return
     setDeleting(true)
     try {
-      // The logger does not await before navigating: the store call is
-      // synchronous, and yielding to React between the mutation and the route
-      // change freezes the page (see CLAUDE.md).
-      if (awaitDelete) await api.deleteExercise(exercise.id)
-      else void api.deleteExercise(exercise.id)
+      // Not awaited before navigating: the store call is synchronous, and
+      // yielding to React between the mutation and the route change freezes
+      // the page (see CLAUDE.md).
+      void api.deleteExercise(exercise.id)
       onDeleted()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete exercise")

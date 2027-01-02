@@ -26,16 +26,9 @@ Each user may push 5 snapshots per UTC day (`DAILY_PUSH_LIMIT` in `src/sync/rout
 
 All routes (except `/api/auth/signup` and `/api/auth/login`) require `Authorization: Token <hex>`.
 
-## First-time setup (already done for this repo)
+## Setup and deploy
 
-```sh
-npm i -g wrangler
-wrangler login
-wrangler d1 create lift-auth        # database_id is in wrangler.toml
-wrangler r2 bucket create lift-snapshots
-```
-
-If `wrangler deploy` later fails with "No access to the specified service", run `wrangler login` again: newer Wrangler versions ask for permissions an older login lacks.
+[docs/development.md](../docs/development.md#run-your-own-sync-server) covers creating the D1 database and R2 bucket, deploying, and pointing the apps at your Worker.
 
 ## Local dev
 
@@ -50,19 +43,6 @@ Then point the clients at the worker:
 
 - **Web** (`frontend/.env.local`): `NEXT_PUBLIC_API_BASE_URL=http://localhost:8787/api`
 - **Mobile** (`mobile/app.json` → `expo.extra.apiBaseUrl`): `http://localhost:8787/api` (use your LAN IP, not localhost, when testing on a real device).
-
-## Deploy
-
-```sh
-npm run db:apply:remote             # apply migrations to production D1
-npm run deploy                      # publishes to https://lift-api.<account>.workers.dev
-```
-
-After the first deploy:
-
-1. Find the URL Wrangler prints (or attach a custom domain in the Cloudflare dashboard).
-2. Update production `NEXT_PUBLIC_API_BASE_URL` to `<url>/api`.
-3. Update `ALLOWED_ORIGINS` in `wrangler.toml` to include your production frontend origin, then redeploy.
 
 ## Smoke test
 
@@ -100,26 +80,6 @@ echo -n "newer bytes" | \
 curl http://localhost:8787/api/sync/quota \
   -H "authorization: Token $TOKEN"
 # → {"used":1,"limit":5,"remaining":4,"resets_at":"<utc-midnight>"}
-```
-
-## Layout
-
-```
-cloudflare/
-├── wrangler.toml             # Worker name + bindings (DB, SNAPSHOTS, ALLOWED_ORIGINS)
-├── migrations/
-│   ├── 0001_init.sql         # users, tokens
-│   └── 0002_sync_quota.sql   # per-user daily push counter
-└── src/
-    ├── index.ts              # Hono app + CORS
-    ├── env.ts                # Env / Variables types for Hono
-    ├── auth/
-    │   ├── routes.ts         # signup/login/logout/me
-    │   ├── password.ts       # PBKDF2-SHA256 (Web Crypto)
-    │   ├── tokens.ts         # 32-byte hex token + D1 lookup/revoke
-    │   └── middleware.ts     # requireAuth
-    └── sync/
-        └── routes.ts         # GET/PUT snapshot, GET quota, R2 conditional puts
 ```
 
 ## Notes

@@ -15,45 +15,6 @@ pub fn engine_info() -> EngineInfo {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn bridge_contract() {
-        assert_eq!(engine_info().protocol_version, 1);
-    }
-}
-
-/// Transitional read-only boundary for clients that still own the legacy
-/// dataset. Export processing runs on the native queue without opening or
-/// writing a second account store. Removed after the full session cutover.
-#[uniffi::export]
-pub fn export_legacy_fitnotes(
-    snapshot_json: String,
-    skeleton: Vec<u8>,
-    now: String,
-) -> Result<Vec<u8>, EngineError> {
-    let mut snapshot: lift_domain::model::Snapshot =
-        serde_json::from_str(&snapshot_json).map_err(|e| bridge_error(e.to_string()))?;
-    lift_domain::model::repair(&mut snapshot);
-    lift_domain::model::validate(&snapshot).map_err(bridge_error)?;
-    fitnotes_export::build(&snapshot, &skeleton, &now).map_err(bridge_error)
-}
-
-#[uniffi::export]
-pub fn export_legacy_json(
-    snapshot_json: String,
-    username: String,
-    now: String,
-) -> Result<String, EngineError> {
-    let mut snapshot: lift_domain::model::Snapshot =
-        serde_json::from_str(&snapshot_json).map_err(|e| bridge_error(e.to_string()))?;
-    lift_domain::model::repair(&mut snapshot);
-    lift_domain::model::validate(&snapshot).map_err(bridge_error)?;
-    serde_json::to_string_pretty(&lift_codec::export::user_json(&snapshot, &username, &now))
-        .map_err(|e| bridge_error(e.to_string()))
-}
-
 #[derive(uniffi::Record)]
 pub struct SnapshotSummary {
     pub exported_at: Option<String>,
@@ -403,10 +364,6 @@ impl NativeEngine {
     pub fn export_fitnotes(&self, skeleton: Vec<u8>, now: String) -> Result<Vec<u8>, EngineError> {
         let snapshot = self.with(|s| Ok(s.engine.snapshot().clone()))?;
         fitnotes_export::build(&snapshot, &skeleton, &now).map_err(bridge_error)
-    }
-    pub fn parse_ai_plan(&self, raw: String) -> Result<String, EngineError> {
-        let value = lift_domain::ai::parse(&raw).map_err(bridge_error)?;
-        json_text(&value)
     }
     pub fn export_json(&self, username: String, now: String) -> Result<String, EngineError> {
         let snapshot = self.with(|s| Ok(s.engine.snapshot().clone()))?;

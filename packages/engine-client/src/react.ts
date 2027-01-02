@@ -87,11 +87,6 @@ export function useWorkoutByDate(date: string, options?: QueryOptions): QuerySta
   return useQuery<Workout | null>(`workout_by_date:${date}`, query, options)
 }
 
-export function useWorkout(id: number, options?: QueryOptions): QueryState<Workout | null> {
-  const query = useMemo(() => ({ kind: 'workout', id }), [id])
-  return useQuery<Workout | null>(`workout:${id}`, query, options)
-}
-
 export function useDayNote(date: string, options?: QueryOptions): QueryState<string | null> {
   const query = useMemo(() => ({ kind: 'day_note', date }), [date])
   return useQuery<string | null>(`day_note:${date}`, query, options)
@@ -134,7 +129,6 @@ export function useExercisesQuery(params?: { sort?: string; q?: string; category
     sort,
     q,
     category,
-    limit: 500,
     today,
   }), [sort, q, category, today])
   const key = `exercises:${sort}:${q ?? ''}:${category ?? ''}:${today}`

@@ -11,7 +11,7 @@
 import { nextId, nextIdAtLeast } from "../store/ids"
 import { FIRST_CUSTOM_ID } from "../store/seed"
 import { recomputeAllPrs } from "../store/mutations"
-import { runBatched } from "../store/persist"
+import { captureStoreSession, runBatched } from "../store/persist"
 import type {
   ExerciseRow,
   SetRow,
@@ -20,13 +20,12 @@ import type {
   WorkoutRow,
 } from "../store/schema"
 import { applyMutation, getState } from "../store/store"
-import { DEFAULT_CATEGORIES } from "../types"
 import type { Category, ExerciseKind } from "../types"
 import { KG_PER_LB } from "../units"
-import { exerciseNameLookup, normalizeExerciseName } from "./exerciseNames"
+import { ExerciseLookup, normalizeExerciseName } from "./exerciseNames"
 import { todayString } from "../dates"
 import { defaultKindForCategory, METERS_PER } from "../setLogger"
-import { clearedForReplace, importSession, saveImported, setValueKey } from "./saved"
+import { appendRows, clearedForReplace, saveImported, setValueKey, siblingOrders } from "./saved"
 
 export type ImportMode = "merge" | "replace"
 
@@ -82,7 +81,7 @@ export async function importFitnotesCsv(
   const mode = opts.mode
   // Taken before anything is applied: a failed save then tells apart
   // "applied but not saved yet" from "the store went away".
-  const sameStore = importSession()
+  const sameStore = captureStoreSession()
   const rows = parseCsv(text)
   if (rows.length === 0) {
     if (mode === "replace") {
@@ -104,7 +103,7 @@ export async function importFitnotesCsv(
   // lookup maps so every CSV row produces a brand-new entity, except that
   // exercise names still resolve to built-in exercises.
   const snap = getState().snapshot
-  const exerciseByName = exerciseNameLookup(
+  const exerciseByName = new ExerciseLookup(
     mode === "replace" ? [] : snap.exercises
   )
   const workoutByDate = new Map<string, WorkoutRow>(
@@ -148,22 +147,7 @@ export async function importFitnotesCsv(
     }
   }
 
-  // Exercise rows per workout (the device's plus those added here), for the
-  // order of the next one. Counted on the first row that needs it.
-  let siblingCounts: Map<number, number> | null = null
-  function takeSiblingOrder(workoutId: number): number {
-    if (!siblingCounts) {
-      siblingCounts = new Map()
-      if (mode === "merge") {
-        for (const x of snap.workout_exercises) {
-          siblingCounts.set(x.workout_id, (siblingCounts.get(x.workout_id) ?? 0) + 1)
-        }
-      }
-    }
-    const order = siblingCounts.get(workoutId) ?? 0
-    siblingCounts.set(workoutId, order + 1)
-    return order
-  }
+  const takeSiblingOrder = siblingOrders(snap, mode)
 
   const nowIso = new Date().toISOString()
   let imported = 0
@@ -241,12 +225,7 @@ export async function importFitnotesCsv(
       // Resolve / create the exercise.
       let exRow = exerciseByName.find(exName, statedKind)
       if (!exRow) {
-        const rawCat = (row["Category"] || "").trim().toLowerCase()
-        const category: Category = (DEFAULT_CATEGORIES as string[]).includes(
-          rawCat
-        )
-          ? (rawCat as Category)
-          : (rawCat || "chest") as Category
+        const category: Category = (row["Category"] || "").trim().toLowerCase() || "chest"
         exRow = {
           id: nextIdAtLeast(FIRST_CUSTOM_ID),
           name: exName,
@@ -349,19 +328,12 @@ export async function importFitnotesCsv(
   await runBatched(async () => {
     applyMutation((s: Snapshot) => {
       const base = mode === "replace" ? clearedForReplace(s) : s
-      return {
-        ...base,
-        exercises: newExercises.length
-          ? [...base.exercises, ...newExercises]
-          : base.exercises,
-        workouts: newWorkouts.length
-          ? [...base.workouts, ...newWorkouts]
-          : base.workouts,
-        workout_exercises: newWes.length
-          ? [...base.workout_exercises, ...newWes]
-          : base.workout_exercises,
-        sets: newSets.length ? [...base.sets, ...newSets] : base.sets,
-      }
+      return appendRows(base, {
+        exercises: newExercises,
+        workouts: newWorkouts,
+        workout_exercises: newWes,
+        sets: newSets,
+      })
     })
     // Recompute PRs once, across all touched exercises. Internally only
     // weight_reps exercises actually do work.

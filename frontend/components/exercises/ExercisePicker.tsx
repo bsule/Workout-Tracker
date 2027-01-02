@@ -17,11 +17,9 @@ import { NewExerciseForm } from "./NewExerciseForm"
 
 interface Props {
   mode?: "browse" | "pick"
+  /** Also gets an exercise made from the "New" form: mobile sends it to the
+   *  set logger the same way as a picked one. */
   onPick?: (exercise: Exercise) => void
-  /** Pick mode: what to do with an exercise made from the "New" form.
-   *  Defaults to `onPick`, since mobile sends a new exercise to the set
-   *  logger the same way as a picked one. */
-  onCreated?: (exercise: Exercise) => void
   /** Pick mode: told when the in-place "New Exercise" form opens or closes,
    *  so the page can drop its own "Choose Exercise" heading meanwhile. */
   onViewChange?: (view: "list" | "new") => void
@@ -32,7 +30,7 @@ interface Props {
  * mobile's ExercisesScreen and ExercisePickerScreen. Reads the store live, so
  * a sync, import, or edit elsewhere shows up without a reload.
  */
-export function ExercisePicker({ mode = "browse", onPick, onCreated, onViewChange }: Props) {
+export function ExercisePicker({ mode = "browse", onPick, onViewChange }: Props) {
   const [view, setViewState] = useState<"list" | "new">("list")
   // What the list was searching for when "New" was clicked, like mobile.
   const [seed, setSeed] = useState<{ name: string; category: string | null }>({
@@ -63,7 +61,7 @@ export function ExercisePicker({ mode = "browse", onPick, onCreated, onViewChang
           placeholder="e.g. Bench Press"
           initialName={seed.name}
           initialCategory={seed.category}
-          onCreated={(ex) => (onCreated ?? onPick)?.(ex)}
+          onCreated={(ex) => onPick?.(ex)}
         />
       </div>
     )

@@ -82,13 +82,7 @@ public class LiftEngineModule: Module {
       return ["protocolVersion": info.protocolVersion, "engineVersion": info.engineVersion]
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("exportLegacyFitnotes") { (snapshotJson: String, skeleton: Data, now: String) throws -> Data in
-      return try coded { try exportLegacyFitnotes(snapshotJson: snapshotJson, skeleton: skeleton, now: now) }
-    }.runOnQueue(captureQueue)
 
-    AsyncFunction("exportLegacyJson") { (snapshotJson: String, username: String, now: String) throws -> String in
-      return try coded { try exportLegacyJson(snapshotJson: snapshotJson, username: username, now: now) }
-    }.runOnQueue(captureQueue)
 
     AsyncFunction("describeSnapshot") { (bytes: Data) throws -> [String: Any]? in
       guard let value = try coded({ try describeSnapshot(bytes: bytes) }) else { return nil }
@@ -171,9 +165,6 @@ public class LiftEngineModule: Module {
       return try coded { try self.active(id).exportFitnotes(skeleton: skeleton, now: now) }
     }.runOnQueue(captureQueue)
 
-    AsyncFunction("parseAiPlan") { (id: String, raw: String) throws -> String in
-      return try coded { try self.active(id).parseAiPlan(raw: raw) }
-    }.runOnQueue(engineQueue)
 
     AsyncFunction("exportJson") { (id: String, username: String, now: String) throws -> String in
       return try coded { try self.active(id).exportJson(username: username, now: now) }

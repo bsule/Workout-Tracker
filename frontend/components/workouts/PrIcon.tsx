@@ -1,11 +1,9 @@
-import { cn } from "@/lib/utils"
-
+/** Drawn only for a set that holds or held a record. */
 interface Props {
   isPr: boolean
   wasPr: boolean
   variant?: "overall" | "position"
   position?: number
-  className?: string
 }
 
 // Tailwind doesn't have a "PR-gold" color out of the box; matching the
@@ -19,22 +17,11 @@ export function PrIcon({
   wasPr,
   variant = "overall",
   position,
-  className,
 }: Props) {
   const isPosition = variant === "position"
 
-  if (!isPr && !wasPr) {
-    // Reserve column width so the rows stay aligned.
-    return <span className={cn("inline-block size-4", className)} aria-hidden="true" />
-  }
-
   const label = isPosition && position != null ? `${position}PR` : "PR"
   const historical = !isPr && wasPr
-
-  const baseClasses =
-    "inline-flex shrink-0 items-center justify-center rounded-[3px] font-bold leading-none tabular-nums"
-
-  const sizeClasses = "px-1 py-[3px] text-[9px]"
 
   const style = historical
     ? { background: "rgba(154,154,154,0.9)", color: "#fff" }
@@ -44,7 +31,7 @@ export function PrIcon({
 
   return (
     <span
-      className={cn(baseClasses, sizeClasses, className)}
+      className="inline-flex shrink-0 items-center justify-center rounded-[3px] px-1 py-[3px] text-[9px] font-bold tabular-nums"
       style={style}
       aria-label={
         historical

@@ -178,20 +178,6 @@ impl Indexes {
             }
         }
     }
-    fn exercise(&self, s: &Snapshot, id: u64) -> ExerciseRow {
-        self.exercises
-            .get(&id)
-            .map(|i| s.exercises[*i].clone())
-            .or_else(|| seed_catalog().iter().find(|e| e.id == id).cloned())
-            .unwrap_or(ExerciseRow {
-                id,
-                name: format!("Unknown exercise (#{id})"),
-                category: "chest".into(),
-                kind: "weight_reps".into(),
-                is_custom: true,
-                is_deleted: None,
-            })
-    }
     fn sets<'a>(&self, s: &'a Snapshot, we: u64) -> Vec<&'a SetRow> {
         self.sets
             .get(&we)
@@ -609,12 +595,6 @@ struct WorkoutView<'a> {
 fn exercise_view(e: &ExerciseRow) -> Value {
     json!({"id":e.id,"name":e.name,"category":e.category,"kind":e.kind,"is_custom":e.is_custom})
 }
-#[cfg(test)]
-fn set_view(s: &SetRow) -> Value {
-    let mut v = serde_json::to_value(s).unwrap();
-    v.as_object_mut().unwrap().remove("workout_exercise_id");
-    v
-}
 pub fn estimate_one_rm(weight: Option<f64>, reps: Option<f64>) -> f64 {
     let (Some(w), Some(r)) = (weight, reps) else {
         return 0.0;
@@ -711,13 +691,6 @@ pub enum Query {
         limit: Option<usize>,
         today: String,
     },
-    AiHistory {
-        from: String,
-        to: String,
-        unit: String,
-        #[cfg_attr(feature = "typescript", ts(type = "number[]"))]
-        exercise_ids: Vec<u64>,
-    },
     PredictPr {
         #[cfg_attr(feature = "typescript", ts(type = "number"))]
         exercise_id: u64,
@@ -758,43 +731,6 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
             json!({"total":total,"items":items})
         }
         Query::LastTime { exercise_id, date } => ix.last_time(s, exercise_id, &date),
-        Query::AiHistory {
-            from,
-            to,
-            unit,
-            exercise_ids,
-        } => {
-            let filter: HashSet<_> = exercise_ids.into_iter().collect();
-            let mut workouts: Vec<_> = s
-                .workouts
-                .iter()
-                .filter(|w| w.date >= from && w.date <= to && w.status != "planned")
-                .collect();
-            workouts.sort_by(|a, b| b.date.cmp(&a.date));
-            let mut days = vec![];
-            let unit = crate::units::WeightUnit::from_label(&unit);
-            for w in workouts {
-                let mut exercises = vec![];
-                for i in ix.wes.get(&w.id).into_iter().flatten() {
-                    let we = &s.workout_exercises[*i];
-                    if !filter.is_empty() && !filter.contains(&we.exercise_id) {
-                        continue;
-                    }
-                    let ex = ix.exercise(s, we.exercise_id);
-                    let sets:Vec<_>=ix.sets(s,we.id).into_iter().filter(|s|!s.is_planned).map(|s|json!({"weight":s.weight.map(|w|crate::units::round_for_display(crate::units::from_kg(Some(w),unit))),"reps":s.reps,"distance_m":s.distance_m,"time_seconds":s.time_seconds})).collect();
-                    if !sets.is_empty() {
-                        exercises.push(json!({"name":ex.name,"category":ex.category,"kind":ex.kind,"sets":sets}));
-                    }
-                }
-                if !exercises.is_empty() {
-                    days.push(json!({"date":w.date,"exercises":exercises}));
-                }
-                if days.len() == 40 {
-                    break;
-                }
-            }
-            json!(days)
-        }
         Query::PredictPr {
             exercise_id,
             we_id,
@@ -822,8 +758,9 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
                 let mut seen = HashSet::new();
                 let mut cats = vec![];
                 for i in ix.wes.get(&w.id).into_iter().flatten() {
-                    let category = ix.exercise(s, s.workout_exercises[*i].exercise_id).category;
-                    if seen.insert(category.clone()) {
+                    let id = s.workout_exercises[*i].exercise_id;
+                    let category = ix.exercise_view_ref(s, id).category;
+                    if seen.insert(category) {
                         cats.push(category);
                     }
                 }
@@ -833,7 +770,7 @@ pub fn query(s: &Snapshot, ix: &Indexes, q: Query) -> Value {
             }
             Value::Object(out)
         }
-        Query::Exercise { id } => exercise_view(&ix.exercise(s, id)),
+        Query::Exercise { id } => json!(ix.exercise_view_ref(s, id)),
         Query::PlannedDates { month } => json!(s
             .workouts
             .iter()
@@ -1027,48 +964,28 @@ mod tests {
         );
         assert_eq!(not_found, Value::Null);
 
-        // Compare every field against the previous Value-based implementation,
-        // including catalog fallback and absent/invalid workout timestamps.
-        for exercise_id in [1, seed_catalog().last().unwrap().id, 9999] {
-            snap.workout_exercises[0].exercise_id = exercise_id;
-            for (start, finish) in [
-                (
-                    Some("2026-11-12T10:00:00.000Z"),
-                    Some("2026-11-12T11:00:00.000Z"),
-                ),
-                (None, None),
-                (
-                    Some("2026-11-12T10:00:00.000Z"),
-                    Some("2026-11-12T10:00:00.600Z"),
-                ),
-                (Some("invalid"), Some("invalid")),
-            ] {
-                snap.workouts[0].started_at = start.map(str::to_owned);
-                snap.workouts[0].finished_at = finish.map(str::to_owned);
-                let ix = Indexes::build(&snap);
-                let w = &snap.workouts[0];
-                let exercises: Vec<_> = ix.wes[&w.id]
-                    .iter()
-                    .map(|&i| {
-                        let we = &snap.workout_exercises[i];
-                        json!({"id":we.id,"order":we.order,"note":we.note,
-                        "exercise":exercise_view(&ix.exercise(&snap,we.exercise_id)),
-                        "sets":ix.sets(&snap,we.id).into_iter().map(set_view).collect::<Vec<_>>()})
-                    })
-                    .collect();
-                let duration = match (&w.started_at, &w.finished_at) {
-                    (Some(a), Some(b)) => Some(
-                        ((timestamp(b) - timestamp(a)) as f64 / 1000.0)
-                            .round()
-                            .max(0.0),
-                    ),
-                    _ => None,
-                };
-                let previous = json!({"id":w.id,"date":w.date,"status":w.status,
-                    "started_at":w.started_at,"finished_at":w.finished_at,"duration_seconds":duration,
-                    "gym":w.gym,"notes":w.notes,"created_at":w.created_at,"exercises":exercises});
-                assert_eq!(ix.workout(&snap, w), previous);
-            }
+        // Durations: sub-second rounding, and absent or invalid timestamps.
+        let at = |s: &str| Some(format!("2026-11-12T{s}Z"));
+        for (start, finish, duration) in [
+            (at("10:00:00.000"), at("11:00:00.000"), json!(3600.0)),
+            (None, None, Value::Null),
+            (at("10:00:00.000"), at("10:00:00.600"), json!(1.0)),
+            (Some("invalid".into()), Some("invalid".into()), json!(0.0)),
+        ] {
+            snap.workouts[0].started_at = start;
+            snap.workouts[0].finished_at = finish;
+            let view = ix.workout(&snap, &snap.workouts[0]);
+            assert_eq!(view["duration_seconds"], duration);
         }
+
+        // A built-in exercise with no saved row shows its catalog entry.
+        let built_in = seed_catalog().last().unwrap();
+        snap.workout_exercises[0].exercise_id = built_in.id;
+        let view = ix.workout(&snap, &snap.workouts[0]);
+        assert_eq!(
+            view["exercises"][0]["exercise"],
+            json!({"id":built_in.id,"name":built_in.name,"category":built_in.category,
+                "kind":built_in.kind,"is_custom":false})
+        );
     }
 }

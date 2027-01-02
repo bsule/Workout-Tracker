@@ -9,7 +9,7 @@ import {
   timestampedFitnotesDbName,
   type SqlJsModule,
 } from "@lift/core/export"
-import type { Snapshot } from "@/lib/store/schema"
+import type { Snapshot } from "@lift/core/store/schema"
 import { downloadBlob } from "@/lib/exports/snapshot"
 
 const SKELETON_URL = "/data/fitnotes_skeleton.fitnotesdb"

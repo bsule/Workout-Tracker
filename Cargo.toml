@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/lift-domain", "crates/lift-native", "crates/lift-codec", "crates/lift-engine", "crates/lift-wasm"]
+members = ["crates/lift-domain", "crates/lift-native", "crates/lift-codec", "crates/lift-engine"]
 resolver = "2"
 
 [workspace.package]

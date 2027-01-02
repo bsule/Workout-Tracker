@@ -16,14 +16,14 @@ import {
   recomputePrsForExercises,
   recomputePrsForWe,
 } from "./prs"
-import { FIRST_CUSTOM_ID, SEED_EXERCISES, isSeedId } from "./seed"
+import { FIRST_CUSTOM_ID, SEED_EXERCISES } from "./seed"
 import { todayString } from "../dates"
 import { findSavedGym, renameGymIn } from "./gymRules"
 
 // All mutations follow the same shape:
 // 1. Compute next snapshot (immutable update).
 // 2. applyMutation -> rebuild indexes, emit, mark dirty.
-// 3. recordPending(op) for crash recovery + future R2 sync.
+// 3. recordPending(op) for crash recovery.
 
 function nowIso() {
   return new Date().toISOString()
@@ -79,9 +79,7 @@ export function patchExercise(
   applyMutation((snap) => {
     const idx = snap.exercises.findIndex((e) => e.id === id)
     const existing = idx >= 0 ? snap.exercises[idx] : undefined
-    const seed = isSeedId(id)
-      ? SEED_EXERCISES.find((e) => e.id === id)
-      : undefined
+    const seed = SEED_EXERCISES.find((e) => e.id === id)
     const cur = existing ?? seed
     if (!cur) return snap
 
@@ -108,9 +106,7 @@ export function deleteExercise(id: number): void {
     const referenced = snap.workout_exercises.some((we) => we.exercise_id === id)
     const idx = snap.exercises.findIndex((e) => e.id === id)
     const existing = idx >= 0 ? snap.exercises[idx] : undefined
-    const seed = isSeedId(id)
-      ? SEED_EXERCISES.find((e) => e.id === id)
-      : undefined
+    const seed = SEED_EXERCISES.find((e) => e.id === id)
 
     if (referenced || seed) {
       const cur = existing ?? seed
@@ -123,7 +119,6 @@ export function deleteExercise(id: number): void {
       return { ...snap, exercises }
     }
 
-    if (id < FIRST_CUSTOM_ID) return snap
     return {
       ...snap,
       exercises: snap.exercises.filter((e) => e.id !== id),
@@ -168,11 +163,7 @@ export function createWorkout(date: string): { row: WorkoutRow } {
     notes: "",
     created_at: now,
   }
-  applyMutation((snap) => {
-    const dup = snap.workouts.find((w) => w.date === date)
-    if (dup) return snap
-    return { ...snap, workouts: [...snap.workouts, row] }
-  })
+  applyMutation((snap) => ({ ...snap, workouts: [...snap.workouts, row] }))
   recordPending({ op: "create_workout", row })
   return { row }
 }
@@ -254,10 +245,6 @@ export function addExerciseToWorkout(
     note: "",
   }
   applyMutation((snap) => {
-    const dup = snap.workout_exercises.find(
-      (we) => we.workout_id === workoutId && we.exercise_id === exerciseId
-    )
-    if (dup) return snap
     const siblings = snap.workout_exercises.filter(
       (we) => we.workout_id === workoutId
     )
@@ -424,10 +411,7 @@ export function createGym(name: string): GymRow {
   const saved = findSavedGym(getState().snapshot.gyms, trimmed)
   if (saved) return saved
   const row: GymRow = { id: nextId(), name: trimmed }
-  applyMutation((snap) => {
-    if (findSavedGym(snap.gyms, row.name)) return snap
-    return { ...snap, gyms: [...snap.gyms, row] }
-  })
+  applyMutation((snap) => ({ ...snap, gyms: [...snap.gyms, row] }))
   recordPending({ op: "create_gym", row })
   return row
 }

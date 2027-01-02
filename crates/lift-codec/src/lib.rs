@@ -87,7 +87,7 @@ fn gzip_json(value: &impl Serialize) -> Result<Vec<u8>, CodecError> {
     let gzip = writer.into_inner().map_err(|e| invalid(e.error()))?;
     gzip.finish().map_err(invalid)
 }
-/// Gzip level for snapshots and restore points. See `encode_level_sizes`.
+/// Gzip level for snapshots and restore points.
 pub const GZIP_LEVEL: u32 = 6;
 /// Typed snapshot to the gzipped wire form the TypeScript `parse` reads.
 pub fn encode_snapshot(s: &Snapshot, now: &str) -> Result<Vec<u8>, CodecError> {
@@ -103,15 +103,6 @@ pub fn encode_snapshot(s: &Snapshot, now: &str) -> Result<Vec<u8>, CodecError> {
         gyms: &s.gyms,
         day_notes: &s.day_notes,
     })
-}
-pub fn encode(snapshot: &Value, now: &str) -> Result<Vec<u8>, CodecError> {
-    let mut stamped = snapshot.clone();
-    let obj = stamped
-        .as_object_mut()
-        .ok_or_else(|| invalid("Snapshot must be an object"))?;
-    obj.insert("schema_version".into(), json!(SCHEMA_VERSION));
-    obj.insert("exported_at".into(), json!(now));
-    gzip_json(&stamped)
 }
 fn rows<'a>(snap: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>, CodecError> {
     snap.get_mut(key)
@@ -218,12 +209,8 @@ mod tests {
     fn bounds_and_future_schema() {
         let input = json!({"schema_version":100});
         assert!(matches!(migrate(input), Err(CodecError::TooNew(100))));
-        let snap = serde_json::to_value(lift_domain::model::Snapshot::empty(
-            "test".into(),
-            "now".into(),
-        ))
-        .unwrap();
-        let bytes = encode(&snap, "later").unwrap();
+        let snap = Snapshot::empty("test".into(), "now".into());
+        let bytes = encode_snapshot(&snap, "later").unwrap();
         assert!(matches!(decode(&bytes, 4), Err(CodecError::TooLarge)));
         assert!(decode(b"bad gzip", 1024).is_err());
         let (decoded, migrated) = decode(&bytes, 1024 * 1024).unwrap();
@@ -268,6 +255,17 @@ impl Ids {
     pub(crate) fn end(&self) -> u64 {
         self.next
     }
+}
+/// A `YYYY-MM-DD` shaped date, as the TypeScript importers check it.
+pub(crate) fn valid_date(s: &str) -> bool {
+    s.len() == 10
+        && s.bytes().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
 }
 /// `setValueKey` in `import/saved.ts`: what makes two sets the same set when
 /// a file is merged in (weight by `weight_key`, reps, distance and time).

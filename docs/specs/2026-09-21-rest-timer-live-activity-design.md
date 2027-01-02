@@ -1,3 +1,5 @@
+> Historical design, kept as a record. [CLAUDE.md](../../CLAUDE.md) describes the current code.
+
 # Rest timer on the Lock Screen and Dynamic Island
 
 Date: 2026-09-21. Status: implemented. See "Changes during implementation" at the end.

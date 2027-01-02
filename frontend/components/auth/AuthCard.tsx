@@ -22,7 +22,6 @@ export function AuthCard({
     <PageWrapper>
       <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center px-4 py-12">
         <div className="w-full max-w-sm">
-          {/* Logo */}
           <div className="mb-8 flex flex-col items-center gap-2">
             <div className="flex size-12 items-center justify-center rounded-xl bg-primary/10">
               <Dumbbell className="size-6 text-primary" />
@@ -31,9 +30,7 @@ export function AuthCard({
             <p className="text-sm text-muted-foreground">{subtitle}</p>
           </div>
 
-          {/* Card */}
           <div className="rounded-2xl border border-foreground/8 bg-card p-6 shadow-2xl">
-            {/* Accent line */}
             <div className="mb-6 h-0.5 w-full rounded-full bg-gradient-to-r from-primary/60 via-primary to-primary/60" />
             {children}
           </div>

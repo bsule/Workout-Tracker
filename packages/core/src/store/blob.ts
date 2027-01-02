@@ -3,31 +3,22 @@ import { SCHEMA_VERSION, type Snapshot } from "./schema"
 
 type SnapshotEncoder = (snapshot: Snapshot) => Promise<Uint8Array>
 let snapshotEncoder: SnapshotEncoder | null = null
-/** Browsers install a worker encoder. Native legacy tooling keeps its portable
- * synchronous fallback; the mobile app's live store is owned by Rust. */
+/** Browsers install a worker encoder. Without one, encodeSnapshot runs on the
+ * calling thread. */
 export function setSnapshotEncoder(encoder: SnapshotEncoder | null) {
   snapshotEncoder = encoder
 }
 
-// Use fflate's *synchronous* API on purpose — the async variants spin up a
-// Web Worker, which doesn't exist in React Native, and the platform
-// CompressionStream / `new Blob([Uint8Array])` path also fails on RN.
-// gzipSync runs on the JS thread; snapshots are small enough that this
-// hasn't been a perf problem in practice.
-function gzip(input: Uint8Array): Promise<Uint8Array> {
-  return Promise.resolve(gzipSync(input))
-}
-
-function gunzip(input: Uint8Array): Promise<Uint8Array> {
-  return Promise.resolve(gunzipSync(input))
-}
+// fflate's *synchronous* API on purpose: the async variants start a Web
+// Worker, which React Native lacks, and mobile runs parse() for cloud previews.
+// CompressionStream and `new Blob([Uint8Array])` fail there too.
 
 /** The portable encoder: JSON and gzip on the calling thread. Browsers use it
  * only when the snapshot worker cannot run (see createSnapshotEncoder). */
 export async function encodeSnapshot(stamped: Snapshot): Promise<Uint8Array> {
   const json = JSON.stringify(stamped)
   const bytes = new TextEncoder().encode(json)
-  return gzip(bytes)
+  return gzipSync(bytes)
 }
 
 /** `exportedAt` re-encodes with an earlier stamp: sync compares the result
@@ -51,7 +42,7 @@ export interface ParseResult {
 }
 
 export async function parse(bytes: Uint8Array): Promise<ParseResult> {
-  const raw = await gunzip(bytes)
+  const raw = gunzipSync(bytes)
   const json = new TextDecoder().decode(raw)
   const obj = JSON.parse(json) as Snapshot
   return migrate(obj)

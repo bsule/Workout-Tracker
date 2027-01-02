@@ -1,7 +1,7 @@
 /**
  * Workout patches without a read-back (packages/engine-client/src/workout-api.ts).
- * patchWorkout read the whole workout back after every gym change, Start and
- * note, and no mobile caller used it. When the workout was deleted in between,
+ * An earlier patchWorkout read the whole workout back after every gym change,
+ * Start and note, and no caller used it. When the workout was deleted in between,
  * the read-back threw "Workout not found" and the user saw "Couldn't set gym"
  * for a write that had succeeded.
  */
@@ -38,21 +38,12 @@ it("updateWorkout sends the patch and reads nothing back", async () => {
   await h.client.close()
 })
 
-it("Start and the session note send one command each and read nothing", async () => {
+it("Start sends one command and reads nothing", async () => {
   const h = harness()
   await h.api.startPlannedWorkout(4)
-  await h.api.setWorkoutNote(4, "  felt strong ")
   expect(h.commands).toEqual([
     { op: "patch_workout", id: 4, patch: { status: "active", started_at: "2026-12-13T10:00:00.000Z" } },
-    { op: "patch_workout", id: 4, patch: { notes: "felt strong" } },
   ])
   expect(h.reads).toEqual([])
-  await h.client.close()
-})
-
-it("patchWorkout keeps its read-back for the web's localApi contract", async () => {
-  const h = harness()
-  await expect(h.api.patchWorkout(4, { gym: "Garage" })).rejects.toThrow("Workout not found")
-  expect(h.reads).toEqual([{ kind: "workout", id: 4 }])
   await h.client.close()
 })

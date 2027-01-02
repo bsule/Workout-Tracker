@@ -17,7 +17,7 @@ import type { Category, Exercise } from "@lift/core"
 import { useExercisesQuery } from "@lift/engine-client/react"
 import { useLastReady } from "../hooks/useLastReady"
 import { todayString } from "../dates"
-import { useActiveDate } from "../state/activeDate"
+import { useActiveDateAndSetter } from "../state/activeDate"
 import { pressedStyle } from "../theme/pressable"
 import { theme } from "../theme/theme"
 import { ModalHeader, ModalHeaderButton } from "../components/ModalHeader"
@@ -31,6 +31,8 @@ import { isPickerListLive } from "../navigation/pickerListLive"
 
 type Mode = "pick" | "new"
 
+const EMPTY_EXERCISES: Exercise[] = []
+
 /**
  * Picker rendered as a stack screen. Picking
  * an exercise pushes the logger. The logger removes this route after its
@@ -38,15 +40,13 @@ type Mode = "pick" | "new"
  * that handoff. Keeping the picker mounted during the push avoids
  * snapshotting an outgoing replacement.
  */
-const EMPTY_EXERCISES: Exercise[] = []
-
 export function ExercisePickerScreen({ route, navigation }: any) {
   const [mode, setMode] = useState<Mode>("pick")
   const [newExerciseDefaults, setNewExerciseDefaults] = useState<{
     name: string
     category: string | null
   }>({ name: "", category: null })
-  const activeDate = useActiveDate()
+  const { date: activeDate } = useActiveDateAndSetter()
   const [selectionReady, setSelectionReady] = useState(false)
   const leaving = useRef(false)
   const selectionGuard = useRef(createPickerSelectionGuard()).current

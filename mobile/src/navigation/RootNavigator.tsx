@@ -31,7 +31,6 @@ import { BackupRestoreScreen } from "../screens/BackupRestoreScreen"
 import { GeneralSettingsScreen } from "../screens/settings/GeneralSettingsScreen"
 import { SetLoggerSettingsScreen } from "../screens/settings/SetLoggerSettingsScreen"
 import { RestTimerSettingsScreen } from "../screens/settings/RestTimerSettingsScreen"
-// import { AiPlanScreen } from "../screens/AiPlanScreen" // AI disabled for now
 import { DayRolloverBinding } from "../state/DayRolloverBinding"
 import { TabFadeIn } from "../components/TabFadeIn"
 import { pickerOpeningGuard } from "./workoutPickerGuard"
@@ -257,7 +256,7 @@ export function RootNavigator() {
               component={MainTabs}
               // Useful for deeper covered routes, but native-stack keeps the
               // immediately previous screen unfrozen on Fabric. Screen data
-              // uses useScreenSnapshot to stop hidden store-driven renders.
+              // uses useScreenQueryOptions to stop hidden refetches.
               options={{ headerShown: false, freezeOnBlur: true }}
             />
             <Stack.Screen
@@ -338,13 +337,6 @@ export function RootNavigator() {
               component={BackupRestoreScreen}
               options={{ title: "Backup & Restore" }}
             />
-            {/* AI plan screen disabled for now.
-            <Stack.Screen
-              name="AiPlan"
-              component={AiPlanScreen}
-              options={{ headerShown: false, presentation: "modal" }}
-            />
-            */}
             <Stack.Screen
               name="SetLogger"
               component={SetLoggerScreen}

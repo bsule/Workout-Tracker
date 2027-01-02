@@ -252,7 +252,7 @@ export function DayView({ date }: Props) {
               {/* Web has no global "+" tab, so the day keeps its own add. */}
               {!selectionMode && (
                 <Link
-                  href={`/exercises?pickFor=${workout.id}`}
+                  href={`/exercises?forDate=${date}`}
                   className="inline-flex items-center justify-center gap-2 rounded-md border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/20"
                 >
                   <Plus className="size-4" />
@@ -262,11 +262,7 @@ export function DayView({ date }: Props) {
             </>
           ) : (
             <Link
-              href={
-                workout
-                  ? `/exercises?pickFor=${workout.id}`
-                  : `/exercises?forDate=${date}`
-              }
+              href={`/exercises?forDate=${date}`}
               className="flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-primary/[.06] px-6 py-10 text-center transition-colors hover:bg-primary/10"
             >
               <CirclePlus className="size-14 fill-primary text-background" />
@@ -302,13 +298,11 @@ function SummaryCard({
   // Start / end / duration whenever the workout has a real `started_at`: it
   // is set when a workout is created on its own day. Past workouts logged
   // retroactively start with started_at=null and stay clean.
-  const hasTime = !!workout?.started_at
-  const lastTime = hasTime && workout ? lastSetTimeOf(workout) : null
-  const started =
-    hasTime && workout?.started_at ? formatTime(workout.started_at) : null
+  const timed = workout?.started_at ? workout : null
+  const lastTime = timed && lastSetTimeOf(timed)
+  const started = timed?.started_at ? formatTime(timed.started_at) : null
   const finished = lastTime ? formatTime(lastTime) : null
-  const duration =
-    hasTime && workout ? formatDuration(workoutDurationSeconds(workout)) : null
+  const duration = timed && formatDuration(workoutDurationSeconds(timed))
 
   return (
     <div className="rounded-lg border border-border bg-foreground/[.02] px-4 py-3">

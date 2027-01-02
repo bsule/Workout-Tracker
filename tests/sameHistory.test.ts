@@ -1,26 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { sameHistory } from "@lift/core/exerciseStats"
 import type { ExerciseHistoryDay, HistorySet } from "@lift/core/types"
+import { historySet } from "./helpers/build"
 
-function set(id: number, over: Partial<HistorySet> = {}): HistorySet {
-  return {
-    id,
-    weight: 100,
-    reps: 5,
-    distance_m: null,
-    distance_unit_display: "",
-    time_seconds: null,
-    is_pr: false,
-    was_pr: false,
-    is_position_pr: false,
-    was_position_pr: false,
-    note: "",
-    order: 0,
-    position: 1,
-    estimated_one_rm: 116.7,
-    ...over,
-  }
-}
+const set = (id: number, over: Partial<HistorySet> = {}) =>
+  historySet(100, 5, 0, { id, distance_unit_display: "", estimated_one_rm: 116.7, ...over })
 
 function day(date: string, sets: HistorySet[], note = ""): ExerciseHistoryDay {
   return { date, note, sets }

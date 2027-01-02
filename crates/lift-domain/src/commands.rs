@@ -58,10 +58,6 @@ pub enum Command {
         exercise_id: u64,
         input: Value,
     },
-    ApplyAiPlan {
-        plan: Value,
-        unit: String,
-    },
     UpdateSettings {
         patch: Value,
     },
@@ -258,15 +254,6 @@ pub fn apply_command_indexed(
             );
         }
 
-        Command::ApplyAiPlan { plan, unit } => {
-            return crate::ai::apply_indexed(
-                snap,
-                &plan,
-                crate::units::WeightUnit::from_label(&unit),
-                ctx,
-                look,
-            )
-        }
         Command::UpdateSettings { patch } => {
             let obj = patch
                 .as_object()
@@ -285,7 +272,7 @@ pub fn apply_command_indexed(
         } => {
             let kind = kind.unwrap_or_else(|| default_kind_for_category(&category).into());
             let row = ExerciseRow {
-                id: id().max(seed_catalog().len() as u64 + 1),
+                id: id(),
                 name: name.trim().into(),
                 category,
                 kind,
@@ -547,7 +534,7 @@ pub fn apply_command_indexed(
             {
                 return Ok(Value::Null);
             }
-            gyms::rename_gym_in(snap, id, &name);
+            gyms::rename_gym_in(snap, idx, &name);
             json(&snap.gyms[idx])
         }
         Command::DeleteGym { id } => {
@@ -633,13 +620,17 @@ fn update_set(
     Ok(out)
 }
 
+/// Applies a command after indexing `snap`. Engines use
+/// `apply_command_indexed` with the committed snapshot's indexes instead.
 pub fn apply_command(
     snap: &mut Snapshot,
     command: Command,
     ctx: &mut Context,
 ) -> Result<Value, String> {
     ctx.next_id = ctx.next_id.max(next_available_id(snap));
-    apply_command_trusted(snap, command, ctx)
+    let ix = Indexes::build(snap);
+    let look = Lookup::new(&ix, snap);
+    apply_command_indexed(snap, command, ctx, &look)
 }
 pub fn next_available_id(snap: &Snapshot) -> u64 {
     snap.exercises
@@ -652,15 +643,4 @@ pub fn next_available_id(snap: &Snapshot) -> u64 {
         .max()
         .unwrap_or(0)
         + 1
-}
-/// Applies a command after indexing `snap`. Engines use
-/// `apply_command_indexed` with the committed snapshot's indexes instead.
-pub fn apply_command_trusted(
-    snap: &mut Snapshot,
-    command: Command,
-    ctx: &mut Context,
-) -> Result<Value, String> {
-    let ix = Indexes::build(snap);
-    let look = Lookup::new(&ix, snap);
-    apply_command_indexed(snap, command, ctx, &look)
 }

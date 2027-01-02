@@ -250,7 +250,7 @@ describe("random histories on the native engine", () => {
       const p = await phone()
       await p.log(1, 1, 5)
       const trace: string[] = []
-      const counts = { success: 0, skipped: 0 }
+      let successes = 0
       const edit = async () => {
         const sets = (await p.local()).sets
         const kind = r.int(5)
@@ -274,15 +274,14 @@ describe("random histories on the native engine", () => {
         raced: async () => { p.cloud.onHead = edit },
         noHead: async () => { p.cloud.head = r.pick(["ok", "unsupported", "offline"]) },
         sync: async () => {
-          const { outcome, calls } = await p.sync()
+          const { outcome } = await p.sync()
           if (outcome !== "pushed") return
-          counts.success++
-          if (calls === "HEAD") counts.skipped++
+          successes++
           await p.expectInStep()
         },
         force: async () => {
           await p.app.service.forcePush()
-          counts.success++
+          successes++
           await p.expectInStep()
         },
       }
@@ -302,7 +301,7 @@ describe("random histories on the native engine", () => {
           }
         }
       }
-      expect(counts.success).toBeGreaterThan(5)
+      expect(successes).toBeGreaterThan(5)
     },
     120_000
   )

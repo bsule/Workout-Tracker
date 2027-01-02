@@ -241,7 +241,6 @@ jobs:
           OUT="$GITHUB_WORKSPACE/target/mobile-artifacts/ios/lift-${VERSION}-unsigned.ipa"
           (cd "$STAGE" && zip -qr "$OUT" Payload)
           ls -lh "$OUT"
-          echo "IPA_PATH=$OUT" >> "$GITHUB_ENV"
 
       - name: Verify app artifact
         working-directory: .

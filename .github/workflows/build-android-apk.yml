@@ -164,7 +164,6 @@ jobs:
           OUT="$GITHUB_WORKSPACE/target/mobile-artifacts/android/lift-${VERSION}-${VARIANT_LC}.apk"
           cp "$APK_PATH" "$OUT"
           ls -lh "$OUT"
-          echo "APK_PATH=$OUT" >> "$GITHUB_ENV"
 
       - name: Verify app artifact
         working-directory: .

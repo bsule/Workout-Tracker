@@ -22,7 +22,6 @@ import { useDayNoteSheet } from "@/components/day/useDayNoteSheet"
 import { FullPageLoader } from "@/components/ui/Spinner"
 import { activeDateOrToday, DATE_RE, setActiveDate } from "@/lib/activeDate"
 
-
 export default function CalendarPage() {
   return (
     <Suspense fallback={<FullPageLoader />}>
@@ -38,7 +37,6 @@ function CalendarGate() {
   return <CalendarInner />
 }
 
-/** The long date over the day detail: "Monday, May 6", never a year. */
 /**
  * The calendar, the web copy of mobile's CalendarScreen. A click selects a
  * day and shows it under the grid; "Go to date" opens it in the day view.

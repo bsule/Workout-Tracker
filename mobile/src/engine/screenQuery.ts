@@ -4,7 +4,7 @@ import type { QueryOptions } from "@lift/engine-client/react"
 import { subscribeScreenReturn } from "../store/focusedStore"
 
 /**
- * The engine equivalent of useScreenSnapshot: a covered screen keeps showing
+ * A covered screen keeps showing
  * its last result and does not refetch on every logged set. Native-stack's
  * Fabric implementation does not freeze the screen below the top one, so
  * freezeOnBlur alone would still refetch and re-render its lists.

@@ -8,7 +8,7 @@
  * existing Main instead.
  */
 import { describe, expect, it, vi } from "vitest"
-import { CommonActions, StackRouter, type StackNavigationState, type ParamListBase } from "@react-navigation/routers"
+import { StackRouter, type StackNavigationState, type ParamListBase } from "@react-navigation/routers"
 
 vi.mock("@react-navigation/native", async () => ({
   CommonActions: (await import("@react-navigation/routers")).CommonActions,
@@ -33,15 +33,6 @@ function stack(names: string[]): StackNavigationState<ParamListBase> {
 }
 
 describe("go to date from the calendar", () => {
-  it("a plain navigate from the pushed calendar stacks a second Main (the bug)", () => {
-    const next = router.getStateForAction(
-      stack(["Main", "ExerciseDetail", "CalendarDate"]),
-      CommonActions.navigate("Main", { screen: "Today", params: { date: "2026-12-01" } }),
-      options
-    ) as StackNavigationState<ParamListBase>
-    expect(next.routes.map((r) => r.name)).toEqual(["Main", "ExerciseDetail", "CalendarDate", "Main"])
-  })
-
   it("from the pushed calendar it pops back to the existing Main with the date", () => {
     const next = router.getStateForAction(
       stack(["Main", "ExerciseDetail", "CalendarDate"]),

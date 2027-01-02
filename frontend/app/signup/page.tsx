@@ -27,12 +27,9 @@ const schema = z
 type FormValues = z.infer<typeof schema>
 
 function PasswordStrength({ password }: { password: string }) {
-  const score = Math.min(
-    4,
-    [/.{8,}/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) =>
-      r.test(password)
-    ).length
-  )
+  const score = [/.{8,}/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) =>
+    r.test(password)
+  ).length
   const labels = ["", "Weak", "Fair", "Good", "Strong"]
   const colors = [
     "bg-muted",

@@ -32,12 +32,6 @@ config.resolver.assetExts = [
   "fitnotesdb",
 ]
 
-// sql.js's asm.js build calls `require("node:fs")` and `require("node:crypto")`
-// inside a Node-only branch. The branch never runs in React Native, but Metro
-// still tries to resolve the specifiers statically and fails ("fs couldn't be
-// found"). Redirect any `node:*` builtin to an empty stub so the bundle builds.
-const NODE_BUILTIN_STUB = path.resolve(projectRoot, "node-builtin-stub.js")
-
 // Force every `react` (and `react/*`) import to resolve to mobile's copy — the
 // version react-native's renderer is built against (Expo's SDK pin). When the
 // web app pins a different react, npm nests mobile's under
@@ -62,9 +56,6 @@ try {
 
 const upstreamResolveRequest = config.resolver.resolveRequest
 config.resolver.resolveRequest = (context, moduleName, platform) => {
-  if (moduleName.startsWith("node:")) {
-    return { type: "sourceFile", filePath: NODE_BUILTIN_STUB }
-  }
   if (moduleName === "react" || moduleName.startsWith("react/")) {
     return context.resolveRequest(
       { ...context, originModulePath: reactAnchor },

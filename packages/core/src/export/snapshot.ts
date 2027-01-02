@@ -4,7 +4,7 @@
  * and React Native (write via expo-file-system) hosts.
  */
 
-import type { Snapshot } from "../store/schema"
+import type { SetRow, Snapshot } from "../store/schema"
 import { SEED_EXERCISES } from "../store/seed"
 
 const CSV_HEADERS = [
@@ -24,23 +24,10 @@ const CSV_HEADERS = [
   "workout_notes",
 ] as const
 
-/** Every exercise a set can point at: saved rows first, then built-ins,
- *  which live in SEED_EXERCISES unless the user has edited them. */
+/** Every exercise a set can point at: the built-ins, then the saved rows,
+ *  which replace a built-in the user has edited. */
 export function exerciseLookup(snap: Snapshot) {
-  const map = new Map<number, { name: string; category: string; kind: string }>()
-  for (const e of snap.exercises) {
-    map.set(e.id, { name: e.name, category: e.category, kind: e.kind })
-  }
-  for (const s of SEED_EXERCISES) {
-    if (!map.has(s.id)) {
-      map.set(s.id, {
-        name: s.name,
-        category: s.category,
-        kind: s.category === "cardio" ? "distance_time" : "weight_reps",
-      })
-    }
-  }
-  return map
+  return new Map([...SEED_EXERCISES, ...snap.exercises].map((e) => [e.id, e] as const))
 }
 
 function escapeCsv(v: string): string {
@@ -130,6 +117,24 @@ export function buildCsv(snap: Snapshot): string {
   return lines.join("\n") + "\n"
 }
 
+function inOrder(sets: SetRow[] = []): SetRow[] {
+  return [...sets].sort((a, b) => a.order - b.order || a.id - b.id)
+}
+
+/** What the file holds for any set. Only logged sets add the record flags. */
+function setFields(s: SetRow) {
+  return {
+    weight_kg: s.weight,
+    reps: s.reps,
+    distance_m: s.distance_m,
+    distance_unit_display: s.distance_unit_display,
+    time_seconds: s.time_seconds,
+    note: s.note,
+    order: s.order,
+    created_at: s.created_at,
+  }
+}
+
 export function buildJson(snap: Snapshot, username = ""): string {
   const exMap = exerciseLookup(snap)
   const wesByWorkout = new Map<number, typeof snap.workout_exercises>()
@@ -165,19 +170,7 @@ export function buildJson(snap: Snapshot, username = ""): string {
         .sort((a, b) => a.order - b.order || a.id - b.id)
         .map((we) => {
           const ex = exMap.get(we.exercise_id)
-          const planned = (plannedByWe.get(we.id) ?? [])
-            .slice()
-            .sort((a, b) => a.order - b.order || a.id - b.id)
-            .map((s) => ({
-              weight_kg: s.weight,
-              reps: s.reps,
-              distance_m: s.distance_m,
-              distance_unit_display: s.distance_unit_display,
-              time_seconds: s.time_seconds,
-              note: s.note,
-              order: s.order,
-              created_at: s.created_at,
-            }))
+          const planned = inOrder(plannedByWe.get(we.id)).map(setFields)
           return {
             order: we.order,
             note: we.note ?? "",
@@ -187,21 +180,11 @@ export function buildJson(snap: Snapshot, username = ""): string {
               kind: ex?.kind ?? "weight_reps",
               is_custom: snap.exercises.some((e) => e.id === we.exercise_id),
             },
-            sets: (setsByWe.get(we.id) ?? [])
-              .slice()
-              .sort((a, b) => a.order - b.order || a.id - b.id)
-              .map((s) => ({
-                weight_kg: s.weight,
-                reps: s.reps,
-                distance_m: s.distance_m,
-                distance_unit_display: s.distance_unit_display,
-                time_seconds: s.time_seconds,
-                is_pr: s.is_pr,
-                was_pr: s.was_pr,
-                note: s.note,
-                order: s.order,
-                created_at: s.created_at,
-              })),
+            sets: inOrder(setsByWe.get(we.id)).map((s) => ({
+              ...setFields(s),
+              is_pr: s.is_pr,
+              was_pr: s.was_pr,
+            })),
             ...(planned.length ? { planned_sets: planned } : {}),
           }
         }),

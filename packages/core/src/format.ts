@@ -35,9 +35,7 @@ export function formatTimestamp(iso: string): string {
   return new Date(t).toLocaleString()
 }
 
-// The labels below were written for the mobile screens (DayScreen,
-// SetLoggerScreen, RestTicker, ExerciseDetailScreen) and moved here unchanged
-// so the web app reads the same. Dates are local "YYYY-MM-DD" strings.
+// Dates below are local "YYYY-MM-DD" strings.
 
 /** "Monday, May 6". */
 export function longDate(d: string): string {

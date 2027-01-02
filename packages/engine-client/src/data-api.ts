@@ -14,7 +14,6 @@ export interface DataTransport {
   saveRestorePoint(now:string):Promise<void>
   restorePoints():Promise<Record<string,unknown>>
   syncState():Promise<Record<string,unknown>>
-  parseAiPlan(raw:string):Promise<unknown>
   exportJson(username:string,now:string):Promise<string>
   exportFitnotes(skeleton:Uint8Array,now:string):Promise<Uint8Array>
 }

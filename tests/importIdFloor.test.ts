@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest"
 import { importFitnotesCsv, importSnapshotJson } from "@lift/core/import"
-import { FIRST_CUSTOM_ID, SEED_EXERCISES } from "@lift/core/store/seed"
+import { FIRST_CUSTOM_ID } from "@lift/core/store/seed"
 import { createExercise } from "@lift/core/store/mutations"
 import { installMemoryStorage, resetStore, currentSnapshot } from "./helpers/store"
 
@@ -36,9 +36,7 @@ it("floors an exercise a JSON workout introduces above the seed catalog", async 
   const snap = currentSnapshot()
   const row = snap.exercises.find((e) => e.name === "Landmine Press")!
   expect(row.id).toBeGreaterThanOrEqual(FIRST_CUSTOM_ID)
-  expect(SEED_EXERCISES.some((e) => e.id === row.id)).toBe(false)
-  // Every built-in is still listed under its own name, and the set points at
-  // the new row.
+  // The workout's exercise row points at the new exercise.
   const we = snap.workout_exercises[0]
   expect(we.exercise_id).toBe(row.id)
 })
@@ -51,8 +49,6 @@ it("floors new exercises from a FitNotes CSV above the seed catalog", async () =
   expect(ids).toHaveLength(2)
   for (const id of ids) expect(id).toBeGreaterThanOrEqual(FIRST_CUSTOM_ID)
   expect(new Set(ids).size).toBe(2)
-  const seedIds = new Set(SEED_EXERCISES.map((e) => e.id))
-  for (const id of ids) expect(seedIds.has(id)).toBe(false)
 })
 
 it("floors custom exercises from a JSON export above the seed catalog", async () => {

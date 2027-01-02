@@ -1,11 +1,14 @@
 "use client"
 
-import { useCallback, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { Check, Plus } from "lucide-react"
 import { localApi as api, listGymsQ } from "@/lib/store"
 import { matchGymName } from "@lift/core/workouts"
 import { cn } from "@/lib/utils"
 import { Modal } from "@/components/ui/Modal"
+
+const rowCls =
+  "flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-base transition-colors"
 
 /**
  * The workout's gym on the day view: "📍 {gym}", or a muted "📍 Add gym"
@@ -20,7 +23,6 @@ export function GymEditor({
   gym: string
 }) {
   const [open, setOpen] = useState(false)
-  const closePicker = useCallback(() => setOpen(false), [])
 
   return (
     <>
@@ -40,7 +42,7 @@ export function GymEditor({
           {gym || "Add gym"}
         </span>
       </button>
-      <GymPicker open={open} workoutId={workoutId} gym={gym} onClose={closePicker} />
+      <GymPicker open={open} workoutId={workoutId} gym={gym} onClose={() => setOpen(false)} />
     </>
   )
 }
@@ -109,9 +111,6 @@ function GymPicker({
     api.patchWorkout(workoutId, { gym: existing ?? name })
   }
 
-  const rowCls =
-    "flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-base transition-colors"
-
   return (
     <Modal open={open} onClose={adding ? cancelAdd : onClose} title="Gym" className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -132,14 +131,13 @@ function GymPicker({
             adding ? "max-h-[132px]" : "max-h-[264px]"
           )}
         >
-          <GymRow label="No gym" muted selected={!gym} first onClick={clearGym} rowCls={rowCls} />
+          <GymRow label="No gym" muted selected={!gym} first onClick={clearGym} />
           {gyms.map((g) => (
             <GymRow
               key={g.id ?? `name:${g.name}`}
               label={g.name}
               selected={g.name === gym}
               onClick={() => selectGym(g.name)}
-              rowCls={rowCls}
             />
           ))}
         </div>
@@ -193,14 +191,12 @@ function GymRow({
   muted = false,
   first = false,
   onClick,
-  rowCls,
 }: {
   label: string
   selected: boolean
   muted?: boolean
   first?: boolean
   onClick: () => void
-  rowCls: string
 }) {
   return (
     <button

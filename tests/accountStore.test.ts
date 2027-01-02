@@ -25,7 +25,6 @@ vi.mock("expo-file-system/legacy", () => {
     [...disk.files.keys()].some((k) => k.startsWith(under(p)))
   return {
     documentDirectory: "file:///docs/",
-    EncodingType: { Base64: "base64", UTF8: "utf8" },
     async getInfoAsync(p: string) {
       const f = disk.files.get(p)
       if (f) return { exists: true, isDirectory: false, modificationTime: f.mtime }
@@ -34,27 +33,10 @@ vi.mock("expo-file-system/legacy", () => {
     async makeDirectoryAsync(p: string) {
       disk.dirs.add(under(p))
     },
-    async writeAsStringAsync(p: string, data: string) {
-      disk.files.set(p, { data, mtime: Date.now() / 1000 })
-    },
-    async readAsStringAsync(p: string) {
-      const f = disk.files.get(p)
-      if (!f) throw new Error(`no file ${p}`)
-      return f.data
-    },
-    async deleteAsync(p: string, opts?: { idempotent?: boolean }) {
-      if (!disk.files.delete(p) && !opts?.idempotent) throw new Error(`no file ${p}`)
-    },
     async moveAsync({ from, to }: { from: string; to: string }) {
       if (disk.failMoves) throw new Error("disk full")
       if (exists(to)) throw new Error(`${to} exists`)
-      const f = disk.files.get(from)
-      if (f) {
-        disk.files.delete(from)
-        disk.files.set(to, f)
-        return
-      }
-      // A directory: move every file and directory under it.
+      // Only directories are moved: take every file and directory under it.
       const src = under(from)
       const dst = under(to)
       if (!exists(from)) throw new Error(`no such path ${from}`)

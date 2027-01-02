@@ -130,6 +130,41 @@ for one exercise in a snapshot spread across ten exercises.
 | 50,000 | 7.887 ms | 3.333 ms |
 | 100,000 | 16.467 ms | 7.161 ms |
 
+## Older baseline: history, snapshot encoding and first open
+
+Means of five recorded desktop samples from `engine:baseline`, `engine_bench` and
+`native_bench`, except the last table, which shows medians. The
+history rows were remeasured on 2026-11-12; the rest are an earlier run.
+
+| Operation | Sets | TypeScript (mean) | Rust (mean) | Result |
+| :--- | :--- | :--- | :--- | :--- |
+| `history` (one exercise, all 100-day pages) | 1,000 | 0.03 ms | 0.24 ms | 7.3x slower |
+|  | 10,000 | 0.12 ms | 2.24 ms | 18.5x slower |
+|  | 50,000 | 0.51 ms | 11.96 ms | 23.3x slower |
+|  | 100,000 | 1.25 ms | 25.69 ms | 20.6x slower |
+| `serialize` (JSON + gzip) | 1,000 | 4.57 ms | 1.53 ms | 3.0x faster |
+|  | 10,000 | 37.76 ms | 11.31 ms | 3.3x faster |
+|  | 50,000 | 191.87 ms | 56.21 ms | 3.4x faster |
+|  | 100,000 | 378.22 ms | 129.76 ms | 2.9x faster |
+| `parse` (gunzip + JSON + version check) | 1,000 | 1.19 ms | 0.73 ms | 1.6x faster |
+|  | 10,000 | 8.59 ms | 5.81 ms | 1.5x faster |
+|  | 50,000 | 38.69 ms | 29.73 ms | 1.3x faster |
+|  | 100,000 | 81.44 ms | 59.67 ms | 1.4x faster |
+
+The history benchmark reads every page and asserts that the returned count equals
+the total. Rust builds JSON values ready for the bridge; TypeScript returns cached
+objects. These numbers exclude native bridge overhead.
+
+| Sets | First open with legacy migration | Cold open from SQLite | `addSet` including SQLite commit |
+| :--- | :--- | :--- | :--- |
+| 1,000 | 26 ms | 2.7 ms | 0.25 ms |
+| 10,000 | 72 ms | 8.8 ms | 0.44 ms |
+| 50,000 | 329 ms | 38.9 ms | 1.63 ms |
+| 100,000 | 825 ms | 95.1 ms | 4.06 ms |
+
+The old mobile save path also compressed the whole snapshot (the `serialize` row)
+up to every 30 seconds of activity. The engine commits only the changed rows.
+
 ## Concentrated histories and concurrent captures
 
 These capture/history measurements precede the deletion optimization; they do

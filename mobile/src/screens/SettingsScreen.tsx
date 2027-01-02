@@ -37,7 +37,7 @@ export function SettingsScreen({ navigation }: any) {
   const { firstDayOfWeek, restTimerEnabled, restTimerCutoffS } = useSettings()
 
   // A refused push shows a dot here, because the automatic sync that hit it
-  // runs in the background and the choice lives on the Import / Export screen.
+  // runs in the background and the choice lives on the Backup & Restore screen.
   const [cloudConflict, setCloudConflict] = useState(() => hasCloudConflict())
   useEffect(() => {
     void loadSyncClock().then(() => setCloudConflict(hasCloudConflict()))

@@ -123,7 +123,7 @@ export function ExerciseCard({
         </div>
       ) : (
         <div className="border-t border-foreground/20">
-          <SetList sets={we.sets} isCardio={isCardioCategory(we.exercise.category)} showNotes />
+          <SetList sets={we.sets} isCardio={isCardioCategory(we.exercise.category)} />
         </div>
       )}
     </div>

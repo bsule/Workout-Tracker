@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { NumericField } from "@/components/workouts/NumericField"
 import { PrIcon } from "@/components/workouts/PrIcon"
 import { RestTicker } from "@/components/workouts/RestTicker"
@@ -28,7 +28,7 @@ import {
 } from "@/lib/store"
 import { predictPrFlags } from "@lift/core/store/prs"
 import { cn } from "@/lib/utils"
-import { formatWeight, toKg } from "@/lib/units"
+import { formatWeight, toKg } from "@lift/core/units"
 import {
   useShowPositionPrs,
   useShowRestTime,
@@ -131,21 +131,10 @@ export function SetLogger({
   const [error, setError] = useState<string | null>(null)
 
   const indexes = useStore((s) => s.indexes)
-  const predicted = useMemo(() => {
-    if (isCardio || isPlanned || !exerciseId || !weight || !reps || reps <= 0) return null
-    try {
-      const storedWeight = toStored(weight)
-      return predictPrFlags(
-        indexes,
-        exerciseId,
-        workoutExerciseId ?? 0,
-        storedWeight,
-        reps
-      )
-    } catch {
-      return null
-    }
-  }, [indexes, exerciseId, workoutExerciseId, weight, reps, isCardio, isPlanned, toStored])
+  const predicted =
+    isCardio || isPlanned || !exerciseId || !weight || !(reps > 0)
+      ? null
+      : predictPrFlags(indexes, exerciseId, workoutExerciseId ?? 0, toStored(weight), reps)
 
   // Edit mode: Save updates this set instead of adding one.
   const [editingSetId, setEditingSetId] = useState<number | null>(null)
@@ -226,9 +215,10 @@ export function SetLogger({
     try {
       if (editingSet) {
         // Changing the rest moves the set's time to anchor + rest.
-        const restChanged = restAnchorIso != null && restSec !== originalRestSec
         const newCreatedAt =
-          restChanged && restAnchorIso ? createdAtForRest(restAnchorIso, restSec) : null
+          restAnchorIso != null && restSec !== originalRestSec
+            ? createdAtForRest(restAnchorIso, restSec)
+            : null
         editEndedAt.current = Date.now()
         cancelEdit()
         // An untouched weight field keeps the stored weight as it is, rather
@@ -307,7 +297,6 @@ export function SetLogger({
     const ok = await confirm({
       title: deleteSetsTitle(ids.length),
       message: "This can't be undone.",
-      cancelLabel: "Cancel",
       confirmLabel: "Delete",
       destructive: true,
     })
@@ -345,7 +334,6 @@ export function SetLogger({
   // "Not hit" on a target logs it now, so it has no rest to edit.
   const restShown =
     editing && !editingSet?.is_planned && showRestTime && restAnchorIso != null
-  const selectedCount = selected.length
 
   return (
     <div className="space-y-6">
@@ -359,7 +347,7 @@ export function SetLogger({
           >
             <X className="size-5" />
           </button>
-          <span className="flex-1 text-sm font-semibold">{selectedCount} selected</span>
+          <span className="flex-1 text-sm font-semibold">{selected.length} selected</span>
           <button
             type="button"
             onClick={confirmDeleteSelected}
@@ -388,7 +376,7 @@ export function SetLogger({
               }
               unit={isCardio ? "min:sec" : unit}
               value={weight}
-              step={isCardio ? 1 : step}
+              step={step}
               min={0}
               onChange={setWeight}
               allowDecimal
@@ -419,7 +407,7 @@ export function SetLogger({
           )}
 
           {predicted && !editing && (predicted.isPr || (predicted.isPosPr && showPositionPrs)) && (
-            <div className="mt-4 flex items-center justify-center gap-1.5 text-xs font-bold text-[#e0c050] [.light_&]:text-[#a16207]">
+            <div className={cn("mt-4 flex items-center justify-center gap-1.5 text-xs font-bold", PR_TEXT)}>
               <Star className="size-3.5 fill-current" />
               <span>{predicted.isPr ? "All-Time PR" : `Set ${predicted.position} PR`}</span>
             </div>

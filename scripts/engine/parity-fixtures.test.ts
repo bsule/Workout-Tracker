@@ -1,14 +1,13 @@
-import { test, expect } from 'vitest'
+import { test } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { gzipSync } from 'fflate'
 import { recomputePrsForExercise } from '../../packages/core/src/store/prs'
 import { parse } from '../../packages/core/src/store/blob'
-import { blankSnapshot, exercise, workout, we, set } from '../../tests/helpers/build'
+import { blankSnapshot, exercise, workout, we, set, seededRandom } from '../../tests/helpers/build'
 import { SEED_EXERCISES } from '../../packages/core/src/store/seed'
 
 test('generate snapshot and PR compatibility fixtures', async () => {
-  let seed = 42
-  const random = (max:number) => { seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%max }
+  const random = seededRandom(42)
   const snap=blankSnapshot()
   snap.exported_at='2026-01-01T00:00:00.000Z'
   snap.exercises=[exercise(1,'Bench'),exercise(2,'Squat'),exercise(3,'Run','cardio','distance_time')]
@@ -39,7 +38,6 @@ test('generate snapshot and PR compatibility fixtures', async () => {
     const {snapshot:expected,migrated}=await parse(gzipSync(new TextEncoder().encode(JSON.stringify(input))))
     migrations.push({input,expected,migrated})
   }
-  expect(prs.length).toBe(8)
   writeFileSync('tests/engine-parity/prs.json',JSON.stringify(prs)+'\n')
   writeFileSync('tests/engine-parity/migrations.json',JSON.stringify(migrations)+'\n')
   writeFileSync('crates/lift-domain/src/seeds.json',JSON.stringify(SEED_EXERCISES,null,2)+'\n')

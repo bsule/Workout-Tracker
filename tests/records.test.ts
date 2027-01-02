@@ -7,7 +7,7 @@ import {
 import { recomputePrsForExercise } from "@lift/core/store/prs"
 import type { ExerciseHistoryDay } from "@lift/core/types"
 import { loadSnapshot, resetStore } from "./helpers/store"
-import { blankSnapshot, exercise, workout, we, set } from "./helpers/build"
+import { blankSnapshot, exercise, historySet, workout, we, set } from "./helpers/build"
 
 /**
  * Two sessions of Bench:
@@ -143,40 +143,6 @@ describe("topRepRecords", () => {
     expect(topRepRecords(getExerciseHistoryQ(100), 2)).toHaveLength(2)
   })
 
-  it("filters to one set position", () => {
-    twoSessions()
-    const days = getExerciseHistoryQ(100)
-    // Position 1 saw 60x5 and 62.5x5. Same rep count, so one row wins.
-    expect(topRepRecords(days, 3, { position: 1 })).toEqual([
-      { reps: 5, weightKg: 62.5, date: "2026-01-12" },
-    ])
-    // Position 2 saw 65x5 and 70x3. Different rep counts, so both survive.
-    expect(topRepRecords(days, 3, { position: 2 })).toEqual([
-      { reps: 3, weightKg: 70, date: "2026-01-12" },
-      { reps: 5, weightKg: 65, date: "2026-01-05" },
-    ])
-  })
-
-  it("returns nothing for a position with no history", () => {
-    twoSessions()
-    expect(topRepRecords(getExerciseHistoryQ(100), 3, { position: 4 })).toEqual(
-      []
-    )
-  })
-
-  it("never matches a set that has no position", () => {
-    const snap = blankSnapshot()
-    snap.exercises = [exercise(100, "Bench")]
-    snap.workouts = [workout(1, "2026-01-05", "", "done")]
-    snap.workout_exercises = [we(10, 1, 100, 0)]
-    snap.sets = [set(1000, 10, { time_seconds: 90, order: 0 })]
-    loadSnapshot(snap)
-
-    const days = getExerciseHistoryQ(100)
-    expect(days[0].sets[0].position).toBe(0)
-    expect(topRepRecords(days, 3, { position: 0 })).toEqual([])
-  })
-
   it("compares on weightKey, so float noise cannot decide a tie", () => {
     // 125 lb typed vs 125 lb imported: the same displayed weight, kg values
     // that differ in the third decimal. Under a raw float compare the larger
@@ -196,7 +162,7 @@ describe("topRepRecords", () => {
         set(1001, 11, { weight: lateKg, reps: 5, order: 0 }),
       ]
       loadSnapshot(snap)
-      return topRepRecords(getExerciseHistoryQ(100), 3, { position: 1 })
+      return topRepRecordsByPosition(getExerciseHistoryQ(100), 3).get(1)!
     }
 
     const noisyLate = build(56.699, 56.7)
@@ -213,14 +179,20 @@ describe("topRepRecords", () => {
 describe("topRepRecordsByPosition", () => {
   beforeEach(() => resetStore())
 
-  it("matches topRepRecords for every position it holds", () => {
+  it("keeps each set position's own records", () => {
     twoSessions()
     const days = getExerciseHistoryQ(100)
     const map = topRepRecordsByPosition(days, 3)
     expect([...map.keys()].sort()).toEqual([1, 2, 3])
-    for (const [position, rows] of map) {
-      expect(rows).toEqual(topRepRecords(days, 3, { position }))
-    }
+    // Position 1 saw 60x5 and 62.5x5. Same rep count, so one row wins.
+    expect(map.get(1)).toEqual([{ reps: 5, weightKg: 62.5, date: "2026-01-12" }])
+    // Position 2 saw 65x5 and 70x3. Different rep counts, so both survive.
+    expect(map.get(2)).toEqual([
+      { reps: 3, weightKg: 70, date: "2026-01-12" },
+      { reps: 5, weightKg: 65, date: "2026-01-05" },
+    ])
+    // Only the first session had a third set.
+    expect(map.get(3)).toEqual([{ reps: 8, weightKg: 62.5, date: "2026-01-05" }])
   })
 
   it("holds no entry for a position with no history", () => {
@@ -242,30 +214,8 @@ describe("topRepRecordsByPosition", () => {
   })
 
   it("takes no store state, so it works on a hand-built day list", () => {
-    const days: ExerciseHistoryDay[] = [
-      {
-        date: "2026-02-01",
-        note: "",
-        sets: [
-          {
-            id: 1,
-            weight: 100,
-            reps: 5,
-            distance_m: null,
-            distance_unit_display: "",
-            time_seconds: null,
-            is_pr: false,
-            was_pr: false,
-            is_position_pr: false,
-            was_position_pr: false,
-            note: "",
-            order: 0,
-            position: 2,
-            estimated_one_rm: 0,
-          },
-        ],
-      },
-    ]
+    const only = historySet(100, 5, 0, { position: 2, distance_unit_display: "", estimated_one_rm: 0 })
+    const days: ExerciseHistoryDay[] = [{ date: "2026-02-01", note: "", sets: [only] }]
     expect(topRepRecordsByPosition(days, 3).get(2)).toEqual([
       { reps: 5, weightKg: 100, date: "2026-02-01" },
     ])

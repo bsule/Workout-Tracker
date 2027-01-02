@@ -1,7 +1,3 @@
-/**
- * @deprecated Legacy TypeScript store export surface.
- * Workouts, sets, exercises, and sync are now driven by the Rust engine (@lift/engine-client).
- */
 import type {
   Category,
   Exercise,
@@ -122,11 +118,6 @@ export const localApi = {
   },
 
   // workouts
-  getWorkout(id: number): Promise<Workout> {
-    const w = Q.getWorkoutQ(id)
-    if (!w) return Promise.reject(new Error("Workout not found"))
-    return Promise.resolve(w)
-  },
   createWorkout(date: string): Promise<Workout> {
     const { row } = M.createWorkout(date)
     return Promise.resolve(Q.getWorkoutQ(row.id)!)

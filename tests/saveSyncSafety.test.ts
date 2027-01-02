@@ -36,8 +36,6 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-// ---- 1. pull and replace -----------------------------------------------------
-
 describe("pullAndReplace", () => {
   let cloud: ReturnType<typeof installFakeCloud>
   let transport: CloudflareTransport
@@ -87,8 +85,6 @@ describe("pullAndReplace", () => {
   })
 })
 
-// ---- 2. hydrate and a failing consolidation save --------------------------
-
 describe("hydrate with a failing save", () => {
   it("still loads after replaying the crash log, and keeps the log for the retry", async () => {
     const base = memoryStorage()
@@ -110,17 +106,7 @@ describe("hydrate with a failing save", () => {
     expect(base.pending).toEqual([])
     expect((await parse(base.lastWritten!)).snapshot.exercises).toHaveLength(2)
   })
-
-  it("still loads a new store whose first save fails", async () => {
-    const base = memoryStorage()
-    setStorageFactory(() => ({ ...base, writeSnapshot: vi.fn().mockRejectedValue(new Error("Disk full")) }))
-    configure(freshKey())
-    await expect(hydrate()).resolves.toBeUndefined()
-    expect(getState().hydrated).toBe(true)
-  })
 })
-
-// ---- 4. OPFS detection --------------------------------------------------------
 
 describe("isOpfsAvailable", () => {
   it("requires createWritable on file handles", () => {
@@ -131,8 +117,6 @@ describe("isOpfsAvailable", () => {
     expect(isOpfsAvailable()).toBe(true)
   })
 })
-
-// ---- 5. IndexedDB commit -------------------------------------------------------
 
 /** Every commit fails (for example over quota) after the put succeeded. */
 function abortPutCommits() {
@@ -172,8 +156,6 @@ describe("IdbStorage", () => {
     expect(await base.readPending()).toHaveLength(1)
   })
 })
-
-// ---- 6. unload after a failed final save ---------------------------------
 
 describe("unload with a failing final save", () => {
   it("detaches: no retry writes after the lock is released, and the edits stay in the crash log", async () => {

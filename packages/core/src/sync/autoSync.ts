@@ -45,7 +45,6 @@ import {
 import {
   CloudflareTransport,
   StaleSnapshotError,
-  SyncQuotaExceededError,
   type Quota,
 } from "./cloudflareTransport"
 
@@ -152,7 +151,6 @@ export async function syncNow(): Promise<SyncOutcome> {
       markCloudNewer(e.remoteEtag)
       return { kind: "stale", remoteEtag: e.remoteEtag }
     }
-    if (e instanceof SyncQuotaExceededError) throw e
     throw e
   }
 }
@@ -286,8 +284,8 @@ export type AutoSyncResult =
   | { kind: "failed"; error: unknown }
 
 /**
- * Push if this device hasn't synced in a day. Hosts call this on app open
- * (web: after hydrate; mobile: after bootstrap and on AppState "active").
+ * Push if this device hasn't synced in a day. The web calls this after
+ * hydrate; mobile runs the same rules in the engine's EngineSyncService.
  *
  * Cheap to call often. After the first call of a session the clock is in
  * memory, so the common "not due" answer costs one subtraction — no disk, no

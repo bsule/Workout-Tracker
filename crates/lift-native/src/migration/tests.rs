@@ -227,16 +227,10 @@ fn snapshot_typescript_could_load_still_migrates() {
     assert!(!s.sets[0].is_pr);
 }
 
-fn empty_engine(target: &Path) {
-    let store = Store::open(target.to_str().unwrap(), "d".into(), "now".into()).unwrap();
-    drop(store);
-}
-
 #[test]
 fn empty_engine_database_beside_legacy_data_is_migrated() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("engine.sqlite");
-    empty_engine(&target);
     {
         // The early build synced once and kept the cloud etag.
         let mut s = Store::open(target.to_str().unwrap(), "d".into(), "now".into()).unwrap();

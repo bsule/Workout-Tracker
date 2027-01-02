@@ -16,17 +16,6 @@ import { useIsClient } from "@/lib/useIsClient"
 import { adoptLegacyWebStore } from "@/lib/store/storage"
 import { accountStorePath, legacyStorePath } from "@lift/core/store/paths"
 import { autoSync, SnapshotTooNewError } from "@lift/core"
-import {
-  WEB_ENGINE_ENABLED,
-  getWebSessions,
-  unloadWebSessions,
-  webEngineErrorMessage,
-} from "@/lib/engine/webEngine"
-import {
-  EngineProvider,
-  type EngineContextValue,
-} from "@lift/engine-client/react"
-import type { AccountEngineSession } from "@lift/engine-client/session"
 
 interface Props {
   children: React.ReactNode
@@ -52,7 +41,6 @@ export function StoreProvider({ children }: Props) {
   const storeEmpty = useStore((s) => isStoreEmpty(s.snapshot))
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [engineSession, setEngineSession] = useState<AccountEngineSession | null>(null)
   // "Start fresh" on the restore prompt holds for this account until the page
   // reloads, like mobile holds it until the app restarts.
   const [restoreDismissedFor, setRestoreDismissedFor] = useState<string | null>(null)
@@ -66,7 +54,6 @@ export function StoreProvider({ children }: Props) {
     setLoadError(null)
     if (userKey == null) {
       setActiveKey(null)
-      setEngineSession(null)
     }
   }
 
@@ -77,42 +64,13 @@ export function StoreProvider({ children }: Props) {
       // Signed out: keep nothing in memory for the next user to see, or for
       // a flush or auto sync to write under their account.
       loadedKey.current = null
-      setEngineSession(null)
-      if (WEB_ENGINE_ENABLED) void unloadWebSessions()
-      else void unloadWebStore()
+      void unloadWebStore()
       return
     }
     let cancelled = false
 
     async function init(key: string) {
       try {
-        if (WEB_ENGINE_ENABLED) {
-          if (loadedKey.current && loadedKey.current !== key) {
-            loadedKey.current = null
-            setEngineSession(null)
-            await unloadWebSessions()
-          }
-          if (cancelled) return
-          const subPath = accountStorePath(Number(key))
-          const name = username.current
-          if (name) await adoptLegacyWebStore(legacyStorePath(name), subPath)
-          if (cancelled) return
-
-          const sessions = getWebSessions()
-          await sessions.switchAccount(key)
-          const state = sessions.getSnapshot()
-          if (state.status === "error") {
-            throw state.error
-          }
-          if (state.status !== "ready") return
-          if (cancelled) return
-          loadedKey.current = key
-          setEngineSession(state.session)
-          setActiveKey(key)
-          scheduleAutoSync()
-          return
-        }
-
         // Save and drop the outgoing user before the incoming one loads.
         if (loadedKey.current && loadedKey.current !== key) {
           loadedKey.current = null
@@ -135,11 +93,9 @@ export function StoreProvider({ children }: Props) {
         console.error("Local store bootstrap failed:", e)
         if (cancelled) return
         setLoadError(
-          WEB_ENGINE_ENABLED
-            ? (webEngineErrorMessage({ status: "error", accountKey: key, error: e as Error }) ?? "Your data could not be loaded. Reload the page to try again.")
-            : e instanceof SnapshotTooNewError
-              ? "Your data was saved by a newer version of Lift. Reload the page to get the latest version and open it. Nothing was changed."
-              : "Your data could not be loaded. Reload the page to try again."
+          e instanceof SnapshotTooNewError
+            ? "Your data was saved by a newer version of Lift. Reload the page to get the latest version and open it. Nothing was changed."
+            : "Your data could not be loaded. Reload the page to try again."
         )
       }
     }
@@ -151,9 +107,6 @@ export function StoreProvider({ children }: Props) {
       cancelAutoSync()
     }
   }, [loading, userKey])
-
-  // StoreOwner holds the browser-wide editor lock throughout this provider's
-  // lifetime. Waiting tabs hydrate from disk only after the previous owner saves.
 
   // Signed out: the pages render without a store. Only after hydration:
   // the server has no localStorage, so it always sees "signed out", and
@@ -173,16 +126,12 @@ export function StoreProvider({ children }: Props) {
     )
   }
 
-  const isReady = WEB_ENGINE_ENABLED
-    ? engineSession != null && activeKey === userKey
-    : hydrated && activeKey === userKey
-
-  if (loading || !isReady) {
+  if (loading || !hydrated || activeKey !== userKey) {
     return <FullPageLoader />
   }
 
   // Empty store and not dismissed: offer to pull from cloud sync.
-  const content = (
+  return (
     <div key={activeKey}>
       {restoreDismissedFor !== userKey && storeEmpty ? (
         <RestoreBackupScreen onDismiss={() => setRestoreDismissedFor(userKey)} />
@@ -191,18 +140,6 @@ export function StoreProvider({ children }: Props) {
       )}
     </div>
   )
-
-  if (WEB_ENGINE_ENABLED && engineSession) {
-    const value: EngineContextValue = {
-      session: engineSession,
-      client: engineSession.client,
-      api: engineSession.api,
-      data: engineSession.data,
-    }
-    return <EngineProvider value={value}>{content}</EngineProvider>
-  }
-
-  return content
 }
 
 function isStoreEmpty(snapshot: {
@@ -213,14 +150,15 @@ function isStoreEmpty(snapshot: {
   return snapshot.exercises.every((e) => e.is_deleted)
 }
 
-/**
- * Push if this device hasn't synced in a day. Runs after hydrate. Deferred to browser idle so serialize()
- * (JSON.stringify + gzip, both synchronous) can't stall a paint. When not due
- * it is one comparison; offline, signed out, or unhydrated it does nothing.
- * See autoSync.maybeAutoSync().
- */
 let cancelPendingAutoSync: (() => void) | null = null
 
+/**
+ * Push if this device hasn't synced in a day. Runs after hydrate, deferred to
+ * browser idle so handing the snapshot to the encoding worker (or encoding it
+ * here, when the worker cannot run) can't stall a paint. When not due it is
+ * one comparison; offline, signed out, or unhydrated it does nothing.
+ * See autoSync.maybeAutoSync().
+ */
 function scheduleAutoSync() {
   cancelAutoSync()
   const run = () => {

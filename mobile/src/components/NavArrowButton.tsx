@@ -2,10 +2,7 @@
  * The app's step-backward / step-forward arrow.
  *
  * One definition for every in-screen pager arrow: the day switcher on the Today
- * tab and the month switcher on the Calendar tab. Before this, those two drew
- * their own and had drifted apart - different chevron sizes, and two different
- * press treatments (a 0.85 scale on one, the standard background tint on the
- * other).
+ * tab and the month switcher on the Calendar tab.
  *
  * ## Why this is a bare chevron and not a disc
  *

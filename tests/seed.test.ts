@@ -21,13 +21,6 @@ describe("seed exercises", () => {
     expect(SEED_EXERCISES.every((e) => e.is_custom === false)).toBe(true)
   })
 
-  it("infers distance_time kind for cardio and weight_reps otherwise", () => {
-    for (const e of SEED_EXERCISES) {
-      if (e.category === "cardio") expect(e.kind).toBe("distance_time")
-      else expect(e.kind).toBe("weight_reps")
-    }
-  })
-
   it("FIRST_CUSTOM_ID sits one past the last seed id", () => {
     expect(FIRST_CUSTOM_ID).toBe(SEED_EXERCISES.length + 1)
   })

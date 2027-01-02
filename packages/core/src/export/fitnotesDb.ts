@@ -17,7 +17,7 @@
 
 import { unzipSync, zipSync } from "fflate"
 import type { Snapshot } from "../store/schema"
-import { isCardioCategory } from "../setLogger"
+import { isCardioCategory, METERS_PER } from "../setLogger"
 import { combinedNoteFor, exerciseLookup as exercisesById, fileTimestamp } from "./snapshot"
 
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1)
@@ -32,12 +32,8 @@ const KIND_INT: Record<string, number> = {
   distance_time: 12,
 }
 
-const DIST_UNIT: Record<string, [number, number]> = {
-  mi: [1, 1609.344],
-  km: [2, 1000.0],
-  m: [3, 1.0],
-  ft: [4, 0.3048],
-}
+/** FitNotes' codes for the units in METERS_PER. */
+const DIST_UNIT: Record<string, number> = { mi: 1, km: 2, m: 3, ft: 4 }
 
 const ENT_EXERCISE = 2
 const ENT_WORKOUT = 23
@@ -99,10 +95,10 @@ function distancePieces(
   unit: string
 ): [number, number] {
   if (distanceM == null || distanceM <= 0) return [0, 0]
-  const info = DIST_UNIT[unit?.toLowerCase()] ?? DIST_UNIT.m
-  const [code, mult] = info
-  const amount = distanceM / mult
-  return [Math.round(amount * 100), code]
+  const typed = unit?.toLowerCase()
+  const known = DIST_UNIT[typed] ? typed : "m"
+  const amount = distanceM / METERS_PER[known]
+  return [Math.round(amount * 100), DIST_UNIT[known]]
 }
 
 class IndexGen {

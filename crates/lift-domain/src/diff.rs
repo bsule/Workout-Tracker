@@ -169,14 +169,9 @@ fn check_inserted<T>(
     Ok(())
 }
 
-/// Validates only the rows `changes` names. `old` must be a validated,
-/// committed snapshot and `ix` its indexes.
-pub fn validate_changes(
-    _old: &Snapshot,
-    ix: &Indexes,
-    new: &Snapshot,
-    changes: &Changes,
-) -> Result<(), String> {
+/// Validates only the rows `changes` names. `ix` must index the validated,
+/// committed snapshot the changes were made against.
+pub fn validate_changes(ix: &Indexes, new: &Snapshot, changes: &Changes) -> Result<(), String> {
     if new.schema_version > SCHEMA_VERSION {
         return Err("Unsupported snapshot schema".into());
     }

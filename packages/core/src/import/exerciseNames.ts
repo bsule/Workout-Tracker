@@ -78,7 +78,3 @@ export class ExerciseLookup {
     }
   }
 }
-
-export function exerciseNameLookup(existing: ExerciseRow[]): ExerciseLookup {
-  return new ExerciseLookup(existing)
-}

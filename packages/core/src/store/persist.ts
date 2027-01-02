@@ -7,7 +7,7 @@ import { clearDirty, getState, markHydrated, markUnhydrated } from "./store"
 import { dedupeGyms } from "./repair"
 import { renameGymIn } from "./gymRules"
 
-// Storage adapter is injected by the host app (web: IDB/OPFS, mobile: FS).
+// Storage adapter is injected by the host app (web: IDB/OPFS).
 type StorageFactory = (subPath: string) => BlobStorage
 let storageFactory: StorageFactory | null = null
 export function setStorageFactory(f: StorageFactory) {
@@ -392,8 +392,7 @@ export function snapshotStats(snap: Snapshot): SnapshotStats {
 /**
  * Replace the in-memory snapshot and on-disk storage with the given bytes
  * (typically pulled from the cloud). Clears the crash log because pending
- * ops are no longer meaningful against the new base. Does NOT invoke flush
- * listeners — this isn't a local change.
+ * ops are no longer meaningful against the new base.
  */
 export async function replaceSnapshotFromBytes(bytes: Uint8Array): Promise<void> {
   if (detached) throw new Error("The account changed during snapshot replacement.")

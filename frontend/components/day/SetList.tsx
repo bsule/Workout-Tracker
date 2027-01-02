@@ -7,7 +7,7 @@ import {
   useShowPositionPrs,
   useWeightUnit,
 } from "@/components/settings/SettingsProvider"
-import { setPositions, setValueText } from "@lift/core/setLogger"
+import { setPositions, setPrBadge, setValueText } from "@lift/core/setLogger"
 import { cn } from "@/lib/utils"
 
 /**
@@ -19,12 +19,10 @@ import { cn } from "@/lib/utils"
 export function SetList({
   sets,
   isCardio = false,
-  showNotes = false,
 }: {
   sets: WorkoutSet[]
   /** Cardio stores minutes in `weight` and a level in `reps`, unconverted. */
   isCardio?: boolean
-  showNotes?: boolean
 }) {
   const unit = useWeightUnit()
   const showPositionPrs = useShowPositionPrs()
@@ -33,6 +31,7 @@ export function SetList({
     <ul>
       {sets.map((s, i) => {
         const value = setValueText(s, unit, isCardio)
+        const badge = setPrBadge(s, showPositionPrs)
         return (
         <li
           key={s.id}
@@ -48,13 +47,11 @@ export function SetList({
                   className="size-2 rounded-full border-[1.5px] border-dashed border-primary"
                   aria-label="Target set"
                 />
-              ) : s.is_pr || s.was_pr ? (
-                <PrIcon isPr={s.is_pr} wasPr={s.was_pr} />
-              ) : showPositionPrs && (s.is_position_pr || s.was_position_pr) ? (
+              ) : badge ? (
                 <PrIcon
-                  isPr={s.is_position_pr}
-                  wasPr={s.was_position_pr}
-                  variant="position"
+                  isPr={!badge.historical}
+                  wasPr={badge.historical}
+                  variant={badge.kind}
                   position={positions[i]}
                 />
               ) : null}
@@ -87,7 +84,7 @@ export function SetList({
               {value.reps}
             </span>
           </div>
-          {showNotes && !s.is_planned && !!s.note && (
+          {!s.is_planned && !!s.note && (
             <div className="ml-10 flex items-start gap-1.5 pr-2 pb-2 -mt-0.5">
               <FileText className="mt-[3px] size-[11px] shrink-0 text-muted-foreground" />
               <p className="flex-1 whitespace-pre-wrap text-[11.5px] leading-4 italic text-muted-foreground">

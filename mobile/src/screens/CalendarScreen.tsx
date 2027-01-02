@@ -421,18 +421,6 @@ export function CalendarScreen({ navigation, route }: any) {
               )}
             </View>
             <View style={styles.detailActions}>
-              {/* AI plan entry point disabled for now.
-              <Pressable
-                onPress={() =>
-                  navigation.navigate("AiPlan", { startDate: selectedDate })
-                }
-                hitSlop={8}
-                style={({ pressed }) => [styles.aiPlanBtn, pressedStyle(pressed)]}
-              >
-                <Ionicons name="sparkles" size={14} color={theme.colors.foreground} />
-                <Text style={styles.goToDateText}>AI</Text>
-              </Pressable>
-              */}
               <Pressable
                 onPress={() => {
                   setActiveDate(selectedDate)
@@ -718,17 +706,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   goToDateBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: tint(0.04),
-  },
-  aiPlanBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,

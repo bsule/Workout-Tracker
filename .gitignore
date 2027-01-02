@@ -27,8 +27,9 @@ mobile/builds/
 
 # Next.js
 frontend/.next/
-# Browser engine build output (scripts/engine/wasm-build.mjs, web-worker-build.mjs)
+# Output of the removed browser engine build; old checkouts may still have it
 frontend/public/wasm/
+# Built by scripts/build-snapshot-worker.mjs
 frontend/public/workers/snapshot.js
 frontend/out/
 frontend/build/

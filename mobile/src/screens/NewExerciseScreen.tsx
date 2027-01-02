@@ -6,7 +6,7 @@ import { theme } from "../theme/theme"
 /** The Exercises tab's + : the same New Exercise form the pickers show. */
 export function NewExerciseScreen({ navigation, route }: any) {
   const prepareReturn = usePrepareScreenReturn()
-  const { initialName, initialCategory } = route.params ?? {}
+  const { initialName } = route.params ?? {}
 
   function back() {
     prepareReturn()
@@ -20,7 +20,6 @@ export function NewExerciseScreen({ navigation, route }: any) {
     >
       <NewExerciseView
         initialName={initialName}
-        initialCategory={initialCategory}
         onBack={back}
         onCreated={back}
       />

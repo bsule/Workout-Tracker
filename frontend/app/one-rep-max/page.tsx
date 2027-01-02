@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { formatWeight } from "@/lib/units"
+import { formatWeight } from "@lift/core/units"
 import {
   ONE_RM_PERCENTS,
   oneRmDisplay as toOneRmDisplay,

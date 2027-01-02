@@ -150,11 +150,6 @@ export function CloudConflictPrompt() {
   return null
 }
 
-/**
- * Both sides of the choice, so the user can judge which copy to keep. Falls
- * back to the bare explanation when the cloud copy could not be read — offline,
- * most likely, in which case neither choice can run anyway.
- */
 async function localCounts(): Promise<{ workouts: number; sets: number } | null> {
   try {
     return (await mobileSessions.session?.api.counts()) ?? null
@@ -163,6 +158,11 @@ async function localCounts(): Promise<{ workouts: number; sets: number } | null>
   }
 }
 
+/**
+ * Both sides of the choice, so the user can judge which copy to keep. Falls
+ * back to the bare explanation when the cloud copy could not be read — offline,
+ * most likely, in which case neither choice can run anyway.
+ */
 function buildMessage(
   preview: CloudPreview | null,
   local: { workouts: number; sets: number } | null

@@ -88,7 +88,7 @@ export function isQueryAffected(query: unknown, command?: unknown, replaced?: bo
       if (kind === 'exercise') return !q.id || !cmd.id || q.id === cmd.id
       // The calendar shows each day's categories, so an exercise's category
       // or deletion changes it. Planned dates can lose a deleted exercise.
-      return kind === 'exercises' || kind === 'workout' || kind === 'workout_by_date' || kind === 'history' || kind === 'history_all' || kind === 'last_time' || kind === 'counts' || kind === 'calendar' || kind === 'planned_dates' || kind === 'ai_history'
+      return kind === 'exercises' || kind === 'workout' || kind === 'workout_by_date' || kind === 'history' || kind === 'history_all' || kind === 'last_time' || kind === 'counts' || kind === 'calendar' || kind === 'planned_dates'
     case 'set_exercise_note':
       return kind === 'workout' || kind === 'workout_by_date' || kind === 'history' || kind === 'history_all'
     default:

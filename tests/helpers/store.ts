@@ -75,9 +75,9 @@ export function memoryStorage(): MemoryStorage {
 }
 
 /**
- * Install an in-memory storage factory so flush/hydrate paths work, and reset
- * the store. Returns the storage instance for the "default" sub-path so tests
- * can inspect what was written.
+ * Install an in-memory storage factory so flush/hydrate paths work. It does not
+ * reset the store: call resetStore() as well. Returns the storage instance for
+ * the "default" sub-path so tests can inspect what was written.
  */
 export function installMemoryStorage(): MemoryStorage {
   const instances = new Map<string, MemoryStorage>()

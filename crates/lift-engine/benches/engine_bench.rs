@@ -58,10 +58,6 @@ pub fn make_snapshot(set_count: usize) -> Snapshot {
             "show_position_prs": true,
             "show_rest_time": true,
             "show_time_since_last_set": true,
-            "warmup_sets_enabled": false,
-            "default_increment": 2.5,
-            "rest_timer_seconds": 90,
-            "auto_start_timer": true,
         }),
         exercises: (1..=10)
             .map(|i| ExerciseRow {
@@ -207,7 +203,7 @@ fn main() {
                         let prepared = engine
                             .prepare(format!("bench-{sample}"), cmd, NOW.into(), TODAY.into())
                             .unwrap();
-                        std::hint::black_box(lift_engine::write_set(&engine, &prepared).unwrap());
+                        std::hint::black_box(lift_engine::write_set(&prepared).unwrap());
                         engine.publish(prepared).unwrap();
                     }
                     // JSON + gzip, what the app writes (baseline: serialize).

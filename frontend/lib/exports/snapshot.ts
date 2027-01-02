@@ -4,7 +4,7 @@
  * DOM-only Blob/anchor download bits.
  */
 
-import type { Snapshot } from "@/lib/store/schema"
+import type { Snapshot } from "@lift/core/store/schema"
 import {
   buildCsv,
   buildJson,

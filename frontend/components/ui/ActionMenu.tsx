@@ -55,7 +55,7 @@ export function ActionMenu({
   /** Optional heading above the items, like mobile's "Rest timer". */
   title?: string
   trigger?: ReactNode
-  align?: "start" | "end" | "center"
+  align?: "end" | "center"
   ariaLabel?: string
   className?: string
   triggerClassName?: string
@@ -85,7 +85,6 @@ export function ActionMenu({
           className={cn(
             "absolute top-full z-50 mt-1 min-w-52 overflow-hidden rounded-xl border border-foreground/10 bg-popover py-1 text-popover-foreground shadow-xl",
             align === "end" && "right-0",
-            align === "start" && "left-0",
             align === "center" && "left-1/2 -translate-x-1/2"
           )}
         >

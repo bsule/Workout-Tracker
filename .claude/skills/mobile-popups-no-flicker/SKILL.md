@@ -22,12 +22,13 @@ Reference implementations:
 
 ## The rules
 
-1. **No `react-native-modal` for a new popup.** Its backdrop transition and its card animation run on two timings, and that reads as a flash or a double animation. The only remaining user is `ExercisePickerSheet`; do not copy it. `PopupModal` no longer wraps it and is safe to use.
+1. **One fade for the backdrop and the card.** Do not add a modal library: one that runs its backdrop transition and its card animation on two timings reads as a flash or a double animation.
 2. **Fade with `usePresence`**, and render nothing while `!mounted`. Never unmount on `visible=false`, or there is nothing left to fade.
 3. **Backdrop and card are siblings, never nested.** `OverlayCard` does this. A card Pressable inside a backdrop Pressable needs two taps to dismiss.
 4. **Claim touches on the card only when it holds a draft.** Pass `claimTouches` to `OverlayCard` for a form, so a stray tap beside an input does not dismiss it and lose the text. Leave it off for a read-only card: a JS responder on the card blocks the scroll gesture of any ScrollView inside it.
-5. **Defer store mutations past the fade.** Call `onClose()` first, then run the `localApi` mutation in `deferPastAnimation(fn, DUR.fade)`. A mutation during the fade re-renders the screen behind the popup and the overlay stutters. This is the same root cause as the repo rule "do not await between a localApi mutation and a navigation".
+5. **Defer writes past the fade.** Call `onClose()` first, then run the `WorkoutApi` command in `deferPastAnimation(fn, DUR.fade)`. A command that lands during the fade refreshes the queries of the screen behind the popup, and the overlay stutters.
 6. **Disarm the backdrop during the entrance** if the popup can open from a tap near the backdrop area. `PopupModal` does this: `onBackdropPress` is undefined until `DUR.fade + ANIM_SLACK_MS` after opening.
+7. **Handle Android's Back.** With `hostInModal`, `OverlayCard` passes Back to `onBackdropPress`. Without it, Back leaves the screen and loses a draft, so add a `BackHandler` listener while `visible`, as `NoteSheet` does.
 
 ## Canonical implementation
 
@@ -68,16 +69,18 @@ If the popup must live inside a ScrollView, pass `hostInModal` to `OverlayCard`.
 
 ## Dropdown and overflow menus
 
-Menus do not use `OverlayCard`. Use `MenuButton` (anchored to a trigger) or `MenuPopup` (controlled by a `visible` flag) from `src/components/MenuPopup.tsx`. Both show the system `Alert.alert`, centred on screen. A UIMenu opened from a nav-bar button covers that button on iOS 26, and the native menu module is gone from the dependencies.
+Do not build a menu from `OverlayCard` yourself. Use `MenuButton` (anchored to a trigger) or `MenuPopup` (controlled by a `visible` flag) from `src/components/MenuPopup.tsx`. Both show the system `Alert.alert`, centred on screen. A UIMenu opened from a nav-bar button covers that button on iOS 26, and the native menu module is gone from the dependencies.
 
-Because an alert is gone before its button's `onPress` runs, a menu needs no fade, no deferral, and no armed backdrop. `onSelect` can mutate the store directly. An alert button has only a title, so `MenuAction`'s extra fields fold into it: a `subtitle` goes in parentheses, `selected` adds a check mark to the title, `icon` is ignored, and a `disabled` row is left off (its subtitle becomes the alert message).
+An Android alert shows three buttons and drops the rest, so on Android a menu with more than two enabled rows plus Cancel is drawn as a list (`MenuList`, built on `OverlayCard` with `hostInModal`). iOS always gets the alert.
+
+Callers need no fade, no deferral, and no armed backdrop: an alert is gone before its button's `onPress` runs, and the Android list defers `onSelect` past its own fade. `onSelect` can send a command directly. An alert button has only a title, so `MenuAction`'s extra fields fold into it: a `subtitle` goes in parentheses, `selected` adds a check mark to the title, and a `disabled` row is left off (its subtitle becomes the alert message).
 
 ## Common mistakes
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Backdrop flashes on close | `react-native-modal` | `usePresence` + `OverlayCard` |
-| Card stutters or double-animates on close | Store mutation during the fade | `onClose()` first, then `deferPastAnimation(fn, DUR.fade)` |
+| Backdrop flashes on close | Backdrop and card animate separately | `usePresence` + `OverlayCard` |
+| Card stutters or double-animates on close | Command sent during the fade | `onClose()` first, then `deferPastAnimation(fn, DUR.fade)` |
 | Must tap twice to dismiss | Card Pressable nested in the backdrop Pressable | Use `OverlayCard`; it keeps them siblings |
 | Popup vanishes with no fade-out | Unmounted on `visible=false` | Gate the render on `usePresence`'s `mounted` |
 | ScrollView inside the card will not scroll | `claimTouches` on a read-only card | Turn `claimTouches` off |
@@ -87,8 +90,8 @@ Because an alert is gone before its button's `onPress` runs, a menu needs no fad
 
 ## Red flags: stop
 
-- Importing `react-native-modal` for a new popup.
+- Adding a modal library for a new popup.
 - Any `animationIn`, `animationOut`, or `backdropTransitionOutTiming` prop.
 - A hand-written `Animated.Value` fade and `mounted` state for a popup, instead of `usePresence`.
-- A `localApi` mutation in the same handler that closes the popup, not deferred past the fade.
+- A `WorkoutApi` command in the same handler that closes the popup, not deferred past the fade.
 - A `Pressable` whose child is another `Pressable` acting as backdrop or card.

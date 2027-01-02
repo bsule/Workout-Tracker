@@ -6,6 +6,7 @@ import { build } from 'esbuild'
 import { gzipSync, gunzipSync } from 'fflate'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { syntheticRows } from './synthetic-snapshot.mjs'
 
 const root = new URL('../../', import.meta.url)
 const built = await build({ entryPoints: [fileURLToPath(new URL('frontend/lib/store/snapshot.worker.ts', root))], bundle: true, format: 'iife', platform: 'browser', write: false })
@@ -46,16 +47,7 @@ async function measure(operation) {
   return { bytes, elapsedMs, maxEventLoopLagMs: maxLag }
 }
 function snapshot(count) {
-  const result = { schema_version: 9, exported_at: '2026-11-12T12:00:00.000Z', device_id: 'synthetic', settings: { weight_unit: 'lb', first_day_of_week: 0 }, exercises: [], workouts: [], workout_exercises: [], sets: [], gyms: [], day_notes: [] }
-  result.exercises = Array.from({ length: 10 }, (_, i) => ({ id: i + 1, name: `Synthetic ${i}`, category: 'chest', kind: 'weight_reps', is_custom: true }))
-  for (let i = 0; i < count / 10; i++) {
-    const date = new Date(Date.UTC(2000, 0, i + 1)).toISOString().slice(0, 10)
-    const created_at = date + 'T08:00:00.000Z'
-    result.workouts.push({ id: 100 + i, date, status: 'done', started_at: null, finished_at: null, gym: '', notes: '', created_at })
-    result.workout_exercises.push({ id: 100_000 + i, workout_id: 100 + i, exercise_id: i % 10 + 1, order: 0, note: '' })
-    for (let j = 0; j < 10; j++) result.sets.push({ id: 1_000_000 + i * 10 + j, workout_exercise_id: 100_000 + i, weight: 40 + i % 80, reps: 5 + j, distance_m: null, distance_unit_display: '', time_seconds: null, is_planned: false, is_pr: false, was_pr: false, is_position_pr: false, was_position_pr: false, note: '', order: j, created_at })
-  }
-  return result
+  return { schema_version: 9, exported_at: '2026-11-12T12:00:00.000Z', device_id: 'synthetic', settings: { weight_unit: 'lb', first_day_of_week: 0 }, ...syntheticRows(count), gyms: [], day_notes: [] }
 }
 const results = []
 try {

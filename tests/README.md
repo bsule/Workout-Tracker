@@ -11,8 +11,9 @@ npm run test:watch  # watch mode
 Vitest transpiles the core's raw `.ts` on the fly, so there's nothing to build
 first. Tests import the core through its published `exports` subpaths
 (`@lift/core/units`, `@lift/core/store/...`, `@lift/core/import`, etc.) — the
-same surface the clients use. A few suites also cover pure logic modules that
-live under `mobile/src`; they import those by relative path.
+same surface the clients use. Other suites cover `@lift/engine-client`, pure logic
+under `mobile/src`, the web storage and sync glue, two Worker modules, and the
+build and agent scripts.
 
 ## Layout
 
@@ -39,7 +40,7 @@ live under `mobile/src`; they import those by relative path.
 | `fitnotesDb.test.ts` | FitNotes DB export (`buildFitnotesDb`, real skeleton, sql.js) includes sets on built-in exercises, which live in `SEED_EXERCISES` rather than `snap.exercises`, alongside custom ones, and keeps note-only days (a workout with no exercises, a day note with no workout) as workout rows with the day's comment |
 | `importExportFixes.test.ts` | FitNotes CSV Merge re-import adds nothing (each saved set matches one file set, new sets go after existing ones) and CSV Replace clears day notes; the JSON backup keeps planned work (`workouts[].status`, `exercises[].planned_sets`, never in `sets`) through export, import and a repeated merge, and keeps deleted custom exercises deleted (`custom_exercises[].is_deleted`) without deleting a live one of the same name |
 | `importSaveFailure.test.ts` | an import whose save fails rejects with `ImportNotSavedError` (the data is applied and the store retries), while a store closed meanwhile is a plain failure |
-| `snapshotJson.test.ts` | JSON export ↔ import round-trip (incl. note-only days, built-in exercises map to their seed ids unless the kind differs, deleted built-ins, collapsed spacing) |
+| `snapshotJson.test.ts` | JSON export ↔ import round-trip (incl. note-only days, built-in exercises map to their seed ids unless the kind differs, deleted built-ins, collapsed spacing); a Replace file whose workouts are all rejected is refused, while a backup with no workouts still replaces |
 | `webRouteShells.test.ts` | web instant navigation: Cache Components stays on, every dynamic page has a prefetched shell (`ROUTE_SHELLS`), and every level with sibling pages has a `template.tsx` that drops the page left behind |
 | `webFreshOnReturn.test.ts` | `FreshOnReturn` catches a page that is still loading itself, so a tap on a slow network cannot loop into the error screen |
 | `webResumeRetry.test.ts` | the request Next makes for a page opened by its address is retried after a drop, a cut-off reply or a server error, and the installed Next still makes it under that name |
@@ -62,7 +63,7 @@ live under `mobile/src`; they import those by relative path.
 | `syncClock.test.ts` | the "last synced" clock and `maybeAutoSync()`: first automatic push without a prior manual sync, due-time checks (20-hour period), failure cooldown (15 minutes), and empty-store/conflict guards |
 | `syncSkipUnchanged.test.ts` | both sync paths skip the upload only when nothing changed and the cloud still holds the last upload: restart, edits (also during the HEAD), repair without a commit, cloud moved or empty, pull, sign-in, HEAD unsupported, and force push reading the etag by HEAD, and a stalled HEAD timing out |
 | `syncSkipRandom.test.ts` | random web histories (edits, restarts, pulls, restores, a second device, lost replies, HEAD failures): every successful sync leaves the cloud decoding to the local data. The same check on the real native engine, plus its dirty flag, is `scripts/engine/sync-native.test.ts` (needs Rust, not run by `npm test`: `npx vitest run --config scripts/engine/vitest.config.mts sync-native`) |
-| `sharedHelpers.test.ts` | the helpers both clients share, lifted from the mobile screens: settings defaults (`readSettings`, which ignores the retired `show_one_rm` key), dates and the month grid, day/record/ago labels, durations and rest labels, the empty-workout and empty-exercise rules, set-form prefill, gym name matching and rename checks, the name a new exercise takes from a search (`exerciseNameFromSearch`) |
+| `sharedHelpers.test.ts` | the helpers both clients share, lifted from the mobile screens: settings defaults (`readSettings`), dates and the month grid, day/record/ago labels, durations and rest labels, the empty-workout and empty-exercise rules, set-form prefill, gym name matching and rename checks, the name a new exercise takes from a search (`exerciseNameFromSearch`) |
 | `setLogger.test.ts` | set-logger rules both clients use (`@lift/core/setLogger`): form seed order, cardio and weight validation, rest editing, position counting, pairing saved rows with their tap-time placeholders (`matchPendingAdds`), Last time card helpers |
 | `setRows.test.ts` | set-row rules both clients share (`@lift/core/setLogger`): an edit that leaves the weight field alone keeps the stored kg and the PR stars (`editedWeight`), cardio rows as a clock and level and weightless rows as distance/time (`setValueText`), the position a "Set N PR" badge names (`setPositions`, matching prs.ts past queued targets and a second run on one date), numeric field input that refuses "1.2.3" (`acceptNumericText`), +/- steps without float noise (`stepNumericValue`), and new cardio exercises defaulting to `distance_time` with no PR stars (`defaultKindForCategory`) |
 | `exerciseStats.test.ts` | History / Graph / Summary derivations (`@lift/core/exerciseStats`): past days only, last-session pick, chart values and axis steps, the mobile chart's tiles (everything visible is drawn at any scroll offset, mounted tiles are capped), rep-record rows |
@@ -77,7 +78,7 @@ core. They import those files by relative path. They render no components.
 | `describeSnapshot.test.ts` | the mobile cloud preview counts: native's answer is used without parsing on the JS thread, `parse` keeps the copies native leaves to it (and their errors), an oversized copy is not parsed, and an older development build without the function still works; `engine-parity/describe.json` is shared with `crates/lift-codec/tests/describe.rs` |
 | `monthPaging.test.ts` | calendar month geometry and paging offsets (the module now lives in `@lift/core/monthPaging`; mobile re-exports it) |
 | `sameHistory.test.ts` | history-equality check that skips mobile re-renders (`@lift/core/exerciseStats`; mobile re-exports it) |
-| `webStorageMove.test.ts` | the web account-store move: `users/<username>` to `accounts/<id>` in IndexedDB (on `fake-indexeddb`, one transaction) and OPFS (an in-memory directory tree; copy then delete, and a copy cut short runs again) |
+| `webStorageMove.test.ts` | the web account-store move: `users/<username>` to `accounts/<id>` in IndexedDB (on `fake-indexeddb`, one transaction) and OPFS (an in-memory directory tree; copy then delete, and a copy cut short runs again), and the move from IndexedDB into OPFS once the browser can write there, which never overwrites an OPFS store |
 | `focusedStore.test.ts` | the screen-return registry in `mobile/src/store/focusedStore.ts` (`getReturnRouteKey`, `prepareScreenReturn`, `subscribeScreenReturn`), which refreshes only the route a pop is about to reveal (the selected tab, or the exact pushed calendar instance) |
 | `screenReturnNavigation.test.ts` | the screen-return hook reads the live nested navigator state rather than sending the refresh to Main (React hooks and navigation context mocked, the return registry real) |
 | `swipeHold.test.ts` | `SwipeHold`, which defers a commit until a swipe ends |
@@ -89,7 +90,6 @@ core. They import those files by relative path. They render no components.
 | `claims.test.ts` | double-tap guards on stale rows (`mobile/src/state/claims.ts`, `setLogger/plannedClaims.ts`): two fast Saves log two different planned sets instead of the same one twice, a claim ends once the rows show the set logged, and Start workout sends one command, freeing it again on failure |
 | `confirmOnce.test.ts` | one confirm alert at a time (`mobile/src/components/confirmOnce.ts`, `react-native` mocked): a double tap shows one alert, every button and a dismissal close it, and the promise form resolves true only on confirm |
 | `calendarGoToDate.test.ts` | "Go to date" on the real stack router: from the calendar pushed over an exercise it pops back to the existing Main (a plain navigate stacks a second one), and from the Calendar tab it stays on the one Main |
-| `setLoggerWorkoutQueries.test.ts` | the set logger reads its workout by date or by id, never both: the unused hook is disabled, so no `workout:0` read (real engine client, React hooks mocked) |
 | `useTick.test.ts` | the rest ticker redraws once per change of its count (`useTick`, `watchElapsed`): just after each second, not while hidden, the 30 minute cutoff, an anchor ahead of the clock, an early timeout, and one wake a second, and the same text as the old 100ms interval (up to 1s late after a clock change) over 31 minutes of stalls, clock changes and new anchors |
 | `newExerciseSubmit.test.ts` | the new-exercise form creates once: the button stays off after a success, a double tap during the create sends one, and a failure lets the user retry |
 | `pickerListLive.test.ts` | the preloaded exercise picker's list stays live only while Main or the picker is on top, so it does not re-read after every set logged under another screen |
@@ -103,8 +103,7 @@ core. They import those files by relative path. They render no components.
 ### Rust engine client
 
 Suites for `@lift/engine-client` (the TypeScript side of the Rust engine) and
-the mobile code built on it. They run against fake transports, a fake Wasm
-factory, `fake-indexeddb` and mocked Expo modules; the Rust parity suites are
+the mobile code built on it. They run against fake transports and mocked Expo modules; the Rust parity suites are
 under `engine-parity/` and `scripts/engine/`.
 History replies are compared byte for byte with the implementation they replaced
 in `crates/lift-native/tests/history_page.rs` (`cargo test`).
@@ -113,21 +112,26 @@ in `crates/lift-native/tests/history_page.rs` (`cargo test`).
 |------|--------|
 | `engineClient.test.ts` | the session client: late reads dropped after close, serialized commands, failed commands not blocking later ones, replacements bumping the generation, selective invalidation |
 | `engineReadSharing.test.ts` | read sharing in the query cache: two subscribers or a subscriber and a prefetch share one read, a read asked for behind a queued command runs after it, a commit mid-read starts a fresh read and a prefetch that joined it still ends current, and back-to-back commands refresh a subscriber once |
-| `workoutApiPatch.test.ts` | `updateWorkout`, Start, finish and the session note send one command and read nothing back (so a workout deleted meanwhile raises no false error); `patchWorkout` keeps its read-back for the web |
+| `workoutApiPatch.test.ts` | `updateWorkout` and Start send one command and read nothing back, so a workout deleted meanwhile raises no false error |
 | `engineQueryCache.test.ts` | retained results (no blank frame on reopen, no refetch while idle, catch-up on resubscribe), `prefetch`, the paged whole-history read from one revision, calendar invalidation on exercise edits, the Last time card's read (what makes it stale, a switch mid-read, held saves), and the query hook under StrictMode double subscribe, unmount mid-read, a key change, a covered screen, and `queryValue` throwing a failed read |
 | `engineSessions.test.ts` | one account session at a time: a late open closes before the next account starts |
 | `engineDataApi.test.ts` | imports and uploads share the command queue; replace refuses a changed local version; a restore refuses a slot that a save has moved |
 | `engineCaptureQueue.test.ts` | restore points wait for earlier saves but never hold up a later one; unchanged data skips the restore point; close waits for a capture in flight |
 | `engineSync.test.ts` | the snapshot HTTP wire (conditional ETags, byte ranges), preview not adopting the cloud etag, late results after close |
 | `engineAutoSync.test.ts` | engine sync on mobile: Sync now, the 412 prompt once per cloud etag, quota errors, preview, force push (including during a push already running, and one retry when the cloud moves after the preview), pull, and `maybeAutoSync` (never synced, signed out, empty, not due, conflict open) |
-| `engineBrowserStorage.test.ts` | the browser worker store: atomic commits and receipts, stale writers refused, replacement generations |
-| `engineWorkerRuntime.test.ts` | the worker runtime that ships to the browser: open, commands, retried command ids, refusal to start from rows, stale generations refused, next id above every table |
-| `webEngine.test.ts` | the web engine adapter: off by default, valid empty core snapshot, legacy read errors and unmigrated legacy data reject instead of opening empty, worker-per-session lifecycle, legacy browser store migration into IndexedDB, and `localApi` delegation |
 | `mobileEngineOpen.test.ts` | the mobile open: legacy move before the engine opens, rejection on a failed move, fresh installs, the legacy etag, username and shared install id passed in, unique session ids across launches |
 | `mobileRestorePoints.test.ts` | engine restore points on mobile: capture cadence (30 seconds after the last edit, and on leaving the foreground), account isolation, listing slots, restore (from a slot or a picked file) against the committed version |
 | `databaseFile.test.ts` | picking `engine.sqlite` or `engine.sqlite.backups` on the mobile import screen: files told apart by their first bytes, each database paired with its own `-wal` file, other mixes refused, and an older build asking for an update; the reader itself is tested in `crates/lift-native/src/database_file/tests.rs` |
 | `setLoggerSaveQueue.test.ts` | the set logger's save queue (`mobile/src/setLogger/saveQueue.ts`): one `log_set` for a fast double tap, failures scoped to their tap, PR previews counting only unwritten earlier taps |
 | `importIdFloor.test.ts` | new custom exercises from CSV and JSON imports (top-level `custom_exercises` and ones a JSON workout introduces), and `createExercise`, get ids above the built-in catalog and never repeat |
+
+### Build and agent scripts
+
+| File | Covers |
+|------|--------|
+| `mobile-fingerprint.test.ts` | the finished-app cache key (`scripts/ci/mobile-fingerprint.mjs`): docs-only edits reuse the build, while source, dependency, workflow and settings changes do not |
+| `ios-native-fingerprint.test.ts` | the native IPA cache key (`scripts/ci/ios-native-fingerprint.mjs`): UI edits reuse the native build, while native, codegen, dependency, build-script and unknown files do not |
+| `guardBash.test.ts` | the agent safety hook (`.claude/hooks/guard-bash.js`) blocks force pushes, hard resets and recursive deletes in their various spellings, and allows the ordinary commands |
 
 ## Helpers (`helpers/`)
 
@@ -139,7 +143,7 @@ in `crates/lift-native/tests/history_page.rs` (`cargo test`).
 ## What is *not* covered
 
 The React / React Native UI components, the native Swift/Kotlin modules and
-widget extension, and the Cloudflare Worker have no
+widget extension, and the rest of the Cloudflare Worker have no
 automated tests — verify those by running the app or curling the worker. Optional local FitNotes
 sample DBs live in `../test_dbs/` (gitignored). The CSV fixture the suite uses
 is tracked at `fixtures/fitnotes-sample.csv` (synthetic, not a personal export).

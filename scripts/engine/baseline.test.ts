@@ -7,21 +7,13 @@ import { addSet } from '../../packages/core/src/store/mutations'
 import { recomputePrsForExercise } from '../../packages/core/src/store/prs'
 import { getExerciseHistoryQ } from '../../packages/core/src/store/queries'
 import { serialize, parse } from '../../packages/core/src/store/blob'
+import { syntheticRows } from './synthetic-snapshot.mjs'
 
 // Desktop diagnostics only: these numbers are not phone or bridge benchmarks.
 test('capture synthetic TypeScript baseline', async () => {
   const results: object[] = []
   for (const count of [1_000, 10_000, 50_000, 100_000]) {
-    const snap = emptySnapshot('synthetic-benchmark')
-    snap.exercises = Array.from({length: 10}, (_, i) => ({id: i + 1, name: `Synthetic ${i}`, category: 'chest', kind: 'weight_reps', is_custom: true}))
-    for (let i = 0; i < count / 10; i++) {
-      const date = new Date(Date.UTC(2000, 0, i + 1)).toISOString().slice(0, 10)
-      const wid = 100 + i
-      const weid = 100_000 + i
-      snap.workouts.push({id: wid, date, status:'done', started_at:null, finished_at:null, gym:'', notes:'', created_at:date + 'T08:00:00.000Z'})
-      snap.workout_exercises.push({id:weid, workout_id:wid, exercise_id:i % 10 + 1, order:0, note:''})
-      for (let j = 0; j < 10; j++) snap.sets.push({id:1_000_000+i*10+j, workout_exercise_id:weid, weight:40+(i%80), reps:5+j, distance_m:null, distance_unit_display:'', time_seconds:null, is_planned:false, is_pr:false, was_pr:false, is_position_pr:false, was_position_pr:false, note:'', order:j, created_at:date+'T08:00:00.000Z'})
-    }
+    const snap = Object.assign(emptySnapshot('synthetic-benchmark'), syntheticRows(count))
     for (const operation of ['cloneAndHydrateIndexes', 'prExercise', 'history', 'addSet', 'serialize', 'parse'] as const) {
       const samples:number[]=[]
       const bytes = await serialize(snap)

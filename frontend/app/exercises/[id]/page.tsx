@@ -14,7 +14,7 @@ import { ExerciseSummary } from "@/components/workouts/ExerciseSummary"
 import { ExerciseTabs } from "@/components/workouts/ExerciseTabs"
 import { useHydrated, useStore } from "@/lib/store"
 import { queryAt } from "@/lib/store/queryAt"
-import { getExerciseHistoryQ, listExercisesQ } from "@/lib/store/queries"
+import { getExerciseHistoryQ, listExercisesQ } from "@lift/core/store/queries"
 import { useCategoryStyles } from "@/components/categories/CategoryStylesProvider"
 import { pendingLoggerHref } from "@/lib/loggerHref"
 import { todayString } from "@lift/core/dates"
@@ -133,7 +133,6 @@ export default function ExerciseDetailPage({
             <ExerciseSettingsPanel
               exercise={exercise}
               onDeleted={() => router.replace("/exercises")}
-              awaitDelete
               confirmDelete={{
                 title: `Delete "${exercise.name}"?`,
                 message:

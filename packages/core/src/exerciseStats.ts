@@ -1,6 +1,4 @@
-// Pure History / Graph / Summary derivations shared by both clients, lifted
-// from mobile's SetLoggerScreen (GraphPanel, SvgLineChart, SummaryPanel). Mobile
-// is the reference: keep the rules here identical to it.
+// Pure History / Graph / Summary derivations shared by both clients.
 
 import type { ExerciseHistoryDay, HistorySet } from "./types"
 import { fromKg, roundForDisplay, weightKey, type WeightUnit } from "./units"
@@ -741,7 +739,7 @@ export function recordRows(scoped: WrSet[], sort: RecordSort, isCardio: boolean)
   return isCardio ? cardioRecordRows(scoped, s as CardioSort) : repRecordRows(scoped, s as RepSort)
 }
 
-// ---- history equality (was mobile/src/store/sameHistory.ts) -------------
+// ---- history equality ----------------------------------------------------
 
 // Field compare for two history sets. Lists every field a panel renders,
 // so a change in any of them makes the arrays different.

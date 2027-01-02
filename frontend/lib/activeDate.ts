@@ -40,7 +40,6 @@ export function setActiveDate(date: string): void {
     window.sessionStorage.setItem(KEY, value)
   } catch {
     // Private mode or quota: the active date is a convenience, not data.
-    return
   }
 }
 

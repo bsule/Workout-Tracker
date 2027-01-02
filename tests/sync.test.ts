@@ -128,10 +128,10 @@ describe("pushSnapshot", () => {
         })
     )
     const { t } = transport()
-    await expect(t.pushSnapshot(new Uint8Array([1]))).rejects.toMatchObject({
-      name: "SyncQuotaExceededError",
-      quota: QUOTA,
-    })
+    const err = await t.pushSnapshot(new Uint8Array([1])).catch((e) => e)
+    // The web backup page and autoSync tell this error apart by its class.
+    expect(err).toBeInstanceOf(SyncQuotaExceededError)
+    expect(err).toMatchObject({ name: "SyncQuotaExceededError", quota: QUOTA })
   })
 
   it("throws a generic error on other non-ok statuses", async () => {
@@ -256,19 +256,11 @@ describe("createDeviceIdSource", () => {
 })
 
 describe("getQuota", () => {
-  it("fetches and caches the quota", async () => {
+  it("fetches the quota", async () => {
     mockFetch(() => new Response(JSON.stringify(QUOTA), { status: 200 }))
     const { t } = transport()
     const q = await t.getQuota()
     expect(q).toEqual(QUOTA)
     expect(calls[0].url).toBe("http://localhost:8787/api/sync/quota")
-  })
-})
-
-describe("SyncQuotaExceededError", () => {
-  it("is an instance check that survives across imports", () => {
-    const err = new SyncQuotaExceededError(QUOTA)
-    expect(err).toBeInstanceOf(SyncQuotaExceededError)
-    expect(err.quota.limit).toBe(5)
   })
 })

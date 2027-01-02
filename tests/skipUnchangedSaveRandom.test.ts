@@ -8,6 +8,7 @@ import { getState } from "@lift/core/store/store"
 import { todayString } from "@lift/core/dates"
 import { blankSnapshot, workout } from "./helpers/build"
 import { memoryStorage, type MemoryStorage } from "./helpers/store"
+import { random } from "./helpers/workerCloud"
 
 /** Memory storage whose calls take a few turns, so edits can land in between,
  *  and that can fail a write or a log clear, or lose everything. */
@@ -41,15 +42,8 @@ function data() {
   return JSON.parse(JSON.stringify(rest))
 }
 
-function random(seed: number) {
-  return (n: number) => {
-    seed = (seed * 1664525 + 1013904223) >>> 0
-    return Math.floor((seed / 4294967296) * n)
-  }
-}
-
 async function session(seed: number) {
-  const r = random(seed)
+  const r = random(seed).int
   const pick = <T,>(list: T[]): T | undefined => list[r(list.length)]
   const disks = [disk(), disk()]
   const path = (i: number) => `random-${seed}-${i}`

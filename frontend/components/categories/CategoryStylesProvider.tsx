@@ -7,7 +7,7 @@ import {
   useMemo,
   useSyncExternalStore,
 } from "react"
-import { DEFAULT_CATEGORIES, type Category } from "@/types"
+import { type Category } from "@/types"
 import {
   CATEGORY_STYLES_STORAGE_KEY,
   DARK_CATEGORY_COLORS,
@@ -24,7 +24,6 @@ import {
   setCategoryLabel,
   stateFromEntries,
   type CategoryEntries,
-  type CategoryEntry,
   type CategoryStylesState,
 } from "@lift/core/categoryStyles"
 
@@ -32,8 +31,6 @@ import {
 // @lift/core/categoryStyles so both clients follow the same rules. This file
 // only keeps it in localStorage, per browser, like mobile keeps it per device.
 export { COLOR_PALETTE }
-
-const LEGACY_KEY = "category-styles-v1"
 
 interface CategoryStylesValue {
   /** All categories the user sees, defaults first then custom in insertion order. */
@@ -57,24 +54,9 @@ interface CategoryStylesValue {
 const Ctx = createContext<CategoryStylesValue | null>(null)
 
 function loadEntries(): CategoryEntries {
-  if (typeof window === "undefined") return {}
   try {
     const raw = window.localStorage.getItem(CATEGORY_STYLES_STORAGE_KEY)
-    if (raw) return parseCategoryEntries(JSON.parse(raw))
-    // Web only: v1 held overrides for the built-ins and nothing else.
-    const legacy = window.localStorage.getItem(LEGACY_KEY)
-    if (!legacy) return {}
-    const parsed = JSON.parse(legacy)
-    if (!parsed || typeof parsed !== "object") return {}
-    const builtIns: Record<string, CategoryEntry> = {}
-    for (const c of DEFAULT_CATEGORIES) {
-      const v = (parsed as Record<string, unknown>)[c]
-      if (v && typeof v === "object") {
-        const { label, color } = v as Record<string, unknown>
-        builtIns[c] = { label: label as string, color: color as string }
-      }
-    }
-    return parseCategoryEntries(builtIns)
+    return raw ? parseCategoryEntries(JSON.parse(raw)) : {}
   } catch {
     return {}
   }
@@ -88,12 +70,7 @@ let styles: CategoryStylesState | null = null
 const styleListeners = new Set<() => void>()
 
 function readStyles(): CategoryStylesState {
-  if (styles == null) {
-    const hadCurrent = window.localStorage.getItem(CATEGORY_STYLES_STORAGE_KEY) != null
-    styles = stateFromEntries(loadEntries())
-    // Entries read from the v1 key are written under the current one.
-    if (!hadCurrent && Object.keys(styles.entries).length > 0) save(styles.entries)
-  }
+  if (styles == null) styles = stateFromEntries(loadEntries())
   return styles
 }
 
@@ -202,7 +179,7 @@ export function CategoryStylesProvider({
 
   return (
     <Ctx value={value}>
-      {styleBody && <style id="category-styles-overrides">{styleBody}</style>}
+      <style id="category-styles-overrides">{styleBody}</style>
       {children}
     </Ctx>
   )

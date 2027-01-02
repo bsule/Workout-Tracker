@@ -62,10 +62,6 @@ export function useHoldDay(open: boolean) {
   }, [open, rollover])
 }
 
-export function useActiveDate(): string {
-  return useContext(Ctx)?.date ?? todayString()
-}
-
 /** Read the date AND the setter — used by screens that own the navigation. */
 export function useActiveDateAndSetter(): ActiveDateValue {
   const v = useContext(Ctx)

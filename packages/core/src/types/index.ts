@@ -128,13 +128,7 @@ export interface UserSettings {
   /** Mobile only: seconds after the last set when the rest timer outside the
    *  app goes away. Defaults to 360 (6:00). Valid range 30..900. */
   rest_timer_cutoff_s?: number
-  /** The active AI provider used by the AI Plan screen. Defaults to
-   *  "openai" when unset. The matching API key is stored separately in
-   *  secure storage (see mobile/src/ai/keys.ts). */
-  ai_provider?: AIProviderId
 }
-
-export type AIProviderId = "openai" | "anthropic" | "gemini" | "deepseek"
 
 export interface User {
   id: number

@@ -42,7 +42,7 @@ Different subsystems, no shared state, no ordering between them. In this repo th
 lines are **`packages/core` / `frontend` / `mobile` / `cloudflare`**.
 
 > Agent 1: "In `frontend/`, update the exercise picker to show the position-PR badge."
-> Agent 2: "In `mobile/src/`, do the same for `ExercisePickerSheet`."
+> Agent 2: "In `mobile/src/`, do the same for `ExercisePickerScreen`."
 
 Dispatch these in one message so they run concurrently. Note the caveat below about shared files.
 

@@ -1,7 +1,6 @@
 /**
- * AsyncStorage adapter for the core's "last synced" clock. Sits next to the
- * etag the AuthProvider already persists, and follows the same lifecycle:
- * configured on boot/login, cleared on login/signup/logout.
+ * AsyncStorage adapter for the core's "last synced" clock. Configured on
+ * boot and login, cleared on login, signup and logout.
  *
  * Every method swallows its own error. A device with unwritable storage loses
  * the label, not the sync.

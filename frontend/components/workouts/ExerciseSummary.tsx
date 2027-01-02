@@ -37,6 +37,7 @@ import {
 } from "@lift/core/exerciseStats"
 
 interface Props {
+  /** Newest first, as getExerciseHistoryQ returns it. */
   history: ExerciseHistoryDay[]
   /** The date being logged right now. The last-session card then shows the
    *  newest session *before* it, so it never mirrors the sets being entered
@@ -55,16 +56,9 @@ interface Props {
 export function ExerciseSummary({ history, excludeDate, isCardio = false }: Props) {
   const unit = useWeightUnit()
 
-  // pickLastSession expects newest first. getExerciseHistoryQ returns that
-  // order, but this takes whatever the page hands it, so sort defensively.
-  const ordered = useMemo(
-    () => [...history].sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [history]
-  )
-
   const lastDay = useMemo(
-    () => pickLastSession(ordered, excludeDate),
-    [ordered, excludeDate]
+    () => pickLastSession(history, excludeDate),
+    [history, excludeDate]
   )
 
   // The three note kinds that can hang off that date. They are independent
@@ -101,8 +95,8 @@ export function ExerciseSummary({ history, excludeDate, isCardio = false }: Prop
   const repRows = useMemo(() => recordRows(scoped, sort, isCardio), [scoped, sort, isCardio])
 
   const shownRecordDay = useMemo(
-    () => ordered.find((d) => d.date === recordDay) ?? null,
-    [ordered, recordDay]
+    () => history.find((d) => d.date === recordDay) ?? null,
+    [history, recordDay]
   )
 
   if (history.length === 0) {

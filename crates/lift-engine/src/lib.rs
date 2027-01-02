@@ -91,7 +91,7 @@ impl Engine {
     ) -> Result<Prepared, String> {
         let changes = diff(&self.snapshot, &snapshot)?;
         if !validated {
-            validate_changes(&self.snapshot, &self.indexes, &snapshot, &changes)?;
+            validate_changes(&self.indexes, &snapshot, &changes)?;
         }
         Ok(Prepared {
             base_revision: self.revision,
@@ -281,30 +281,29 @@ impl Engine {
 mod tests {
     use super::*;
     #[test]
-    fn prepared_change_is_invisible_until_published() {
+    fn publish_refuses_a_change_prepared_against_an_older_revision() {
         let mut engine =
             Engine::new(Snapshot::empty("device".into(), "now".into()), 0, 1, 1).unwrap();
-        let pending = engine
-            .prepare(
-                "c1".into(),
-                Command::SetDayNote {
-                    date: "2026-01-01".into(),
-                    text: "note".into(),
-                },
-                "now".into(),
-                "2026-01-01".into(),
-            )
-            .unwrap();
-        assert!(engine.snapshot.day_notes.is_empty());
-        assert_eq!(engine.revision, 0);
-        engine.publish(pending).unwrap();
-        assert_eq!(engine.snapshot.day_notes.len(), 1);
+        let note = |engine: &Engine, text: &str| {
+            let command = Command::SetDayNote {
+                date: "2026-01-01".into(),
+                text: text.into(),
+            };
+            engine
+                .prepare(text.into(), command, "now".into(), "2026-01-01".into())
+                .unwrap()
+        };
+        let first = note(&engine, "first");
+        let stale = note(&engine, "stale");
+        engine.publish(first).unwrap();
+        assert!(engine.publish(stale).is_err());
+        assert_eq!(engine.snapshot.day_notes[0].text, "first");
         assert_eq!(engine.revision, 1);
     }
 }
 
-/// Cross-platform storage protocol. Only changed rows cross into the browser
-/// adapter; ordinary mutations never transfer the entire snapshot to React.
+/// A commit's changed rows as JSON values. The native store writes
+/// `row_changes` directly instead; only tests and benchmarks use this.
 /// `ordinal` orders rows within a table on reload; it grows along the table
 /// and is kept by surviving rows, so a delete rewrites no other row.
 #[derive(Serialize, Deserialize, Debug)]
@@ -439,7 +438,7 @@ pub fn row_changes(pending: &Prepared) -> Vec<RowChange<'_>> {
 pub fn header(s: &Snapshot) -> Value {
     json!({"schema_version":s.schema_version,"exported_at":s.exported_at,"device_id":s.device_id,"settings":s.settings})
 }
-pub fn write_set(_engine: &Engine, pending: &Prepared) -> Result<WriteSet, String> {
+pub fn write_set(pending: &Prepared) -> Result<WriteSet, String> {
     let mut rows = vec![];
     for change in row_changes(pending) {
         rows.push(RowWrite {

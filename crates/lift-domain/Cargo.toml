@@ -10,7 +10,7 @@ typescript = ["dep:ts-rs"]
 
 [dependencies]
 ts-rs = { version = "=10.1.0", optional = true, features = ["serde-json-impl"] }
-serde = { version = "1", features = ["derive", "rc"] }
+serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -64,7 +64,7 @@ import {
 import { pressedStyle } from "../theme/pressable"
 import { theme, line, tint } from "../theme/theme"
 import { useActiveDateAndSetter, useHoldDay } from "../state/activeDate"
-import { addDays, todayString } from "../dates"
+import { addDays, daysBetween, todayString } from "../dates"
 import { formatTime } from "../format"
 import { formatDuration, labelForDate, noteActionLabel } from "@lift/core/format"
 import { isEmptyExercise, isEmptyWorkoutShell, matchGymName } from "@lift/core/workouts"
@@ -93,20 +93,16 @@ export function DayScreen({ navigation }: any) {
   const { width: pageWidth } = useWindowDimensions()
 
   // Anchor: today as of mount. FlatList index N maps to anchor +
-  // (N - INITIAL_INDEX) days. The pager is now a single virtualized
-  // horizontal list - every swipe just shifts the FlatList's content
-  // offset by one page, no mid-flight recenter. That removes the
-  // entire class of spam-swipe bugs the 3-page version had.
+  // (N - INITIAL_INDEX) days. The pager is one virtualized horizontal
+  // list: a swipe only shifts the content offset by one page. Never
+  // recenter it mid-flight, or fast repeated swipes break.
   //
   // A date outside the window (an old import opened from the Calendar) moves
   // the anchor to that date, and the list remounts on it (its key below).
   const [anchor, setAnchor] = useState(todayString)
 
   const indexForDate = useCallback((d: string) => {
-    const a = new Date(anchor + "T00:00:00")
-    const t = new Date(d + "T00:00:00")
-    const diff = Math.round((t.getTime() - a.getTime()) / 86400000)
-    return INITIAL_INDEX + diff
+    return INITIAL_INDEX + daysBetween(anchor, d)
   }, [anchor])
 
   const dateIndex = indexForDate(date)
@@ -137,7 +133,7 @@ export function DayScreen({ navigation }: any) {
   // correct offset - we should not call scrollToOffset again, otherwise
   // a rapid follow-up gesture gets jolted. This flag lets the
   // sync-effect skip swipe-driven changes; only external sources
-  // (Today button, calendar nav, route param) trigger a programmatic
+  // (Today button, calendar nav) trigger a programmatic
   // scroll.
   const swipeInProgressRef = useRef(false)
 
@@ -493,7 +489,7 @@ function DayContent({
             // than jumping. The removed cards themselves are left alone on
             // purpose: a selected card has FadeHighlight's native-driven
             // opacity on it, and a JS-driven `delete: opacity` over the same
-            // node throws (see SET_ANIM in ../anim).
+            // node throws (see EXPAND_ANIM in ../anim).
             LayoutAnimation.configureNext(SHIFT_ANIM)
             // Not awaited: the engine runs them in order, and the screen
             // updates once they land.
@@ -635,38 +631,31 @@ function DateNav({
   const note = queryValue(useDayNote(date, queryOptions), null) ?? ""
   // A row with no set and no note is a transient placeholder.
   const hasExercises = workout?.exercises.some((we) => !isEmptyExercise(we)) ?? false
-  const menuCtx = useMemo(() => ({ note, hasExercises }), [note, hasExercises])
 
   const dateMenuActions = useMemo<MenuAction[]>(() => {
     // No separate "remove" item: the editor deletes the note when you clear it
     // and save. `setDayNote` drops the row on empty text, and the sheet treats
     // full-to-empty as a real change, so Save stays enabled.
-    const hasNote = !!menuCtx.note.trim()
+    const hasNote = !!note.trim()
     const actions: MenuAction[] = [
       {
         id: "dayNote",
         title: noteActionLabel(date, hasNote),
-        // No subtitle: the title already says what this does. The old one read
-        // "Only this date", which existed to contrast with a workout-note item
-        // that is no longer in this menu.
-        icon: "document-text-outline",
       },
     ]
     actions.push({
       id: "calendar",
       title: "Open calendar",
-      icon: "calendar-outline",
     })
-    if (menuCtx.hasExercises) {
+    if (hasExercises) {
       actions.push({
         id: "deleteWorkout",
         title: "Delete this day's workout",
-        icon: "trash-outline",
         destructive: true,
       })
     }
     return actions
-  }, [menuCtx, date])
+  }, [note, hasExercises, date])
 
   return (
     <View style={styles.dateNav}>
@@ -842,7 +831,6 @@ function SummaryStrip({
 // Picking the workout's gym. Runs the app's shared overlay: one native-driven
 // fade (usePresence), and store mutations deferred past it - mutating during
 // the exit re-renders this screen mid-fade and visibly stutters the overlay.
-const GYM_FADE_MS = DUR.fade
 function GymPickerModal({
   visible,
   workout,
@@ -859,7 +847,7 @@ function GymPickerModal({
   const gymNames = gyms.map((g) => g.name)
   const [adding, setAdding] = useState(false)
   const [newGym, setNewGym] = useState("")
-  const { mounted, opacity } = usePresence(visible, { inMs: GYM_FADE_MS })
+  const { mounted, opacity } = usePresence(visible, { inMs: DUR.fade })
   const newGymInputRef = useRef<TextInputInstance | null>(null)
 
   // Never resume mid-form: an open always lands on the list, not the add field.
@@ -875,18 +863,13 @@ function GymPickerModal({
 
   const selected = workout.gym
 
-  // Close first, then run the (sync) store mutation once the fade has landed.
-  function deferMutation(fn: () => void) {
-    deferPastAnimation(fn, GYM_FADE_MS)
-  }
-
   function selectGym(name: string) {
     Keyboard.dismiss()
     onClose()
     if (name === workout.gym) return
-    deferMutation(() => {
+    deferPastAnimation(() => {
       guardWrite(api.updateWorkout(workout.id, { gym: name }), name ? "Couldn't set gym" : "Couldn't clear gym")
-    })
+    }, DUR.fade)
   }
 
   function commitNew() {
@@ -897,12 +880,12 @@ function GymPickerModal({
     // typed text would add a second gym that differs only in case.
     const existing = matchGymName(gymNames, name)
     onClose()
-    deferMutation(() => {
+    deferPastAnimation(() => {
       // The engine runs these in order: the gym exists before the workout
       // names it.
       if (!existing) guardWrite(api.createGym(name), "Couldn't add gym")
       guardWrite(api.updateWorkout(workout.id, { gym: existing ?? name }), "Couldn't set gym")
-    })
+    }, DUR.fade)
   }
 
   function cancelAdd() {

@@ -34,8 +34,10 @@ describe("blob: serialize/parse round-trip", () => {
     // pretend it came in tagged with an old version
     ;(snap as { schema_version: number }).schema_version = 1
     const bytes = await serialize(snap)
-    const { snapshot } = await parse(bytes)
-    expect(snapshot.schema_version).toBe(SCHEMA_VERSION)
+    // parse() always returns the current version, so only "not migrated" shows
+    // that the bytes themselves carried it.
+    const { migrated } = await parse(bytes)
+    expect(migrated).toBe(false)
   })
 })
 
@@ -244,12 +246,6 @@ describe("blob: migrations", () => {
     expect(snapshot.day_notes).toEqual([
       { date: "2026-08-01", text: "slept badly" },
     ])
-  })
-
-  it("does not mark a current-version snapshot as migrated", async () => {
-    const cur = emptySnapshot("dev")
-    const { migrated } = await parse(gzipJson(cur))
-    expect(migrated).toBe(false)
   })
 
   it("rejects a snapshot from a newer schema version", async () => {

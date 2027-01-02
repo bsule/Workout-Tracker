@@ -135,7 +135,6 @@ function DayCell({
   onSelect: (date: string) => void
 }) {
   const { labels } = useCategoryStyles()
-  const isPlannedOnly = planned && (!cats || cats.length === 0)
   return (
     <button
       type="button"
@@ -170,7 +169,7 @@ function DayCell({
                 aria-label={labels[c] ?? c}
               />
             ))
-          ) : isPlannedOnly ? (
+          ) : planned ? (
             <span
               className="size-1.5 rounded-full border border-dashed border-muted-foreground"
               aria-label="Planned"

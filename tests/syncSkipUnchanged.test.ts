@@ -3,7 +3,6 @@
  * cloud still holds it. Both sync paths: @lift/core (web) on the real store,
  * and the engine client (mobile).
  */
-import { createHash } from "node:crypto"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   autoSync,
@@ -21,45 +20,11 @@ import { EngineSyncService } from "../packages/engine-client/src/auto-sync"
 import { HEAD_TIMEOUT_MS, SnapshotHttp } from "../packages/engine-client/src/snapshot-http"
 import { EngineSync, type SyncEngine, type UploadMarker } from "../packages/engine-client/src/sync-client"
 import { memoryStorage } from "./helpers/store"
-
-/** The worker's wire behaviour: the etag is a hash of the stored bytes. */
-function cloud() {
-  const c = {
-    bytes: null as Uint8Array | null,
-    calls: [] as string[],
-    head: "ok" as "ok" | "unsupported" | "offline" | "stalled",
-    onHead: null as null | (() => void),
-    etag: () => (c.bytes ? createHash("md5").update(c.bytes).digest("hex") : null),
-    fetch: (async (_url: string, init: RequestInit = {}) => {
-      const method = init.method ?? "GET"
-      const headers = new Headers(init.headers)
-      c.calls.push(method)
-      if (method === "PUT") {
-        const current = c.etag()
-        const ok = current ? headers.get("If-Match") === `"${current}"` : headers.get("If-None-Match") === "*"
-        if (!ok) return new Response(JSON.stringify({ etag: current }), { status: 412 })
-        c.bytes = new Uint8Array((init.body as ArrayBuffer).slice(0))
-        return new Response(JSON.stringify({ etag: c.etag(), quota: null }))
-      }
-      if (method === "HEAD") {
-        c.onHead?.()
-        if (c.head === "offline") throw new TypeError("offline")
-        // Never answers: only the caller's abort ends it.
-        if (c.head === "stalled") {
-          return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new TypeError("aborted"))))
-        }
-        if (c.head === "unsupported") return new Response(null, { status: 405 })
-      }
-      if (!c.bytes) return new Response(null, { status: 204 })
-      return new Response(method === "HEAD" ? null : c.bytes.slice(), { headers: { etag: `"${c.etag()}"` } })
-    }) as typeof fetch,
-  }
-  return c
-}
+import { workerCloud } from "./helpers/workerCloud"
 
 /** Runs `work` against a HEAD that never answers: nothing else may go out
  * before the timeout, and the sync goes on right after it. */
-async function pastStalledHead(server: ReturnType<typeof cloud>, work: () => Promise<unknown>) {
+async function pastStalledHead(server: ReturnType<typeof workerCloud>, work: () => Promise<unknown>) {
   server.head = "stalled"
   server.calls.length = 0
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
@@ -77,7 +42,7 @@ async function pastStalledHead(server: ReturnType<typeof cloud>, work: () => Pro
 }
 
 describe("web sync", () => {
-  let server: ReturnType<typeof cloud>
+  let server: ReturnType<typeof workerCloud>
   let deviceEtag: string | null
   let clockValue: string | null
   let account = 0
@@ -114,7 +79,7 @@ describe("web sync", () => {
   beforeEach(async () => {
     await unload().catch(() => {})
     account++
-    server = cloud()
+    server = workerCloud()
     globalThis.fetch = server.fetch
     deviceEtag = null
     clockValue = null
@@ -145,17 +110,16 @@ describe("web sync", () => {
     expect((await sync()).calls).toBe("PUT")
     updateSet(getState().snapshot.sets[0].id, { reps: 6 })
     expect((await sync()).calls).toBe("PUT")
-    expect((await parse(server.bytes!)).snapshot.sets[0].reps).toBe(6)
+    expect((await parse(server.bytes()!)).snapshot.sets[0].reps).toBe(6)
   })
 
   it("does not count an edit made during the HEAD as synced", async () => {
     await sync()
     server.onHead = () => {
-      server.onHead = null
       updateSet(getState().snapshot.sets[0].id, { reps: 9 })
     }
     expect((await sync()).calls).toBe("HEAD PUT")
-    expect((await parse(server.bytes!)).snapshot.sets[0].reps).toBe(9)
+    expect((await parse(server.bytes()!)).snapshot.sets[0].reps).toBe(9)
   })
 
   it.each(["unsupported", "offline"] as const)("uploads as before when HEAD is %s", async (mode) => {
@@ -172,9 +136,9 @@ describe("web sync", () => {
 
   it("takes the 412 path when the cloud moved, and uploads when it is empty", async () => {
     await sync()
-    server.bytes = await serialize(getState().snapshot, "2000-01-01T00:00:00.000Z")
+    server.set(await serialize(getState().snapshot, "2000-01-01T00:00:00.000Z"))
     expect(await sync()).toEqual({ outcome: "stale", calls: "HEAD PUT" })
-    server.bytes = null
+    server.wipe()
     expect((await sync()).calls).toBe("HEAD PUT")
   })
 
@@ -188,12 +152,12 @@ describe("web sync", () => {
 
   it("force pushes with HEAD, downloading only when HEAD does not answer", async () => {
     for (const [mode, calls] of [["ok", "HEAD PUT"], ["unsupported", "HEAD GET PUT"]] as const) {
-      server.bytes = new Uint8Array([1, 2, 3])
+      server.set(new Uint8Array([1, 2, 3]))
       server.head = mode
       server.calls.length = 0
       await autoSync.forcePush()
       expect(server.calls.join(" ")).toBe(calls)
-      expect((await parse(server.bytes!)).snapshot.sets).toHaveLength(1)
+      expect((await parse(server.bytes()!)).snapshot.sets).toHaveLength(1)
     }
     server.head = "ok"
     expect((await sync()).calls).toBe("HEAD")
@@ -202,7 +166,7 @@ describe("web sync", () => {
 
 describe("engine sync", () => {
   function phone() {
-    const server = cloud()
+    const server = workerCloud()
     // Follows lift-engine/src/sync.rs: a commit sets dirty, an upload of the
     // current revision clears it.
     const local = { data: "a", revision: 1, etag: null as string | null, dirty: true }
@@ -259,7 +223,7 @@ describe("engine sync", () => {
   it("does not count a commit made during the HEAD as synced", async () => {
     const p = phone()
     await p.run()
-    p.server.onHead = () => { p.server.onHead = null; p.edit() }
+    p.server.onHead = () => { p.edit() }
     expect((await p.run()).calls).toBe("HEAD PUT")
     expect(p.local.dirty).toBe(false)
   })
@@ -281,7 +245,7 @@ describe("engine sync", () => {
   it("takes the 412 path when the cloud moved", async () => {
     const p = phone()
     await p.run()
-    p.server.bytes = new Uint8Array([9])
+    p.server.set(new Uint8Array([9]))
     expect(await p.run()).toEqual({ outcome: "stale", calls: "HEAD PUT" })
   })
 
@@ -295,7 +259,7 @@ describe("engine sync", () => {
   it("force pushes with HEAD, downloading only when HEAD does not answer", async () => {
     for (const [mode, calls] of [["ok", "HEAD PUT"], ["unsupported", "HEAD GET PUT"]] as const) {
       const p = phone()
-      p.server.bytes = new Uint8Array([9])
+      p.server.set(new Uint8Array([9]))
       p.server.head = mode
       p.server.calls.length = 0
       await p.service.forcePush()

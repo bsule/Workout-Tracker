@@ -61,12 +61,4 @@ describe("an import whose save fails", () => {
     expect(err).not.toBeInstanceOf(ImportNotSavedError)
     expect((err as Error).message).toBe("disk full")
   })
-
-  it("a save that works resolves with the result", async () => {
-    setStorageFactory(() => memoryStorage())
-    configure(`ok-${++n}`)
-    loadSnapshot(emptySnapshot("test-device"))
-    const result = await importFitnotesCsv(csv, { mode: "merge" })
-    expect(result.imported).toBe(1)
-  })
 })

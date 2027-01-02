@@ -20,7 +20,6 @@ export class EngineSync {
   private abort=new AbortController()
   private running:Promise<{quota:SyncQuota|null;uploaded?:UploadMarker}>|null=null
   constructor(private engine:SyncEngine,readonly http:SnapshotHttp,private now=()=>new Date().toISOString()){}
-  get closed(){return !this.active}
   preview():Promise<RemoteSnapshot|null>{
     if(!this.active)return Promise.reject(new Error('Sync session closed.'))
     return this.http.preview(this.abort.signal).then(result=>{this.check();return result})

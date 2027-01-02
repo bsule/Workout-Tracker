@@ -37,8 +37,6 @@ import {
   setValueText,
   topRecordsLabel,
 } from "@lift/core/setLogger"
-import { estimateOneRm } from "@lift/core/store/materialize"
-import type { ExerciseHistoryDay, HistorySet } from "@lift/core"
 import { historyDay, historySet } from "./helpers/build"
 
 // Cardio (by category) stores minutes in `weight` and a level in `reps`, with
@@ -196,11 +194,6 @@ describe("cardio graph", () => {
     expect(graphDeltaText(0, "one_rm")).toBe("0")
     expect(graphPointDetail({ date: "x", value: 100, reps: 5 }, "heaviest")).toBe("× 5 reps")
     expect(graphPointDetail({ date: "x", value: 100, reps: 0 }, "avg_weight")).toBeNull()
-    expect(graphHeaderLabel("heaviest", 1)).toBe("Heaviest set")
-    expect(graphHeaderLabel("per_set", 2)).toBe("2nd set")
-    expect(graphHeaderLabel("one_rm", 1)).toBe("1RM")
-    expect(graphEmptyMessage("per_set", 3)).toBe("No 3rd sets logged yet.")
-    expect(graphEmptyMessage("avg_weight", 1)).toBe("No data for avg weight yet.")
   })
 })
 

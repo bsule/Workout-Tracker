@@ -3,9 +3,9 @@ use crate::{
     names::{normalize, ExerciseLookup},
     set_values_key,
     user_import::new_exercise,
-    CodecError,
+    valid_date, CodecError,
 };
-use lift_domain::{ai::valid_date, commands::Context, model::*, prs, units::KG_PER_LB};
+use lift_domain::{commands::Context, model::*, prs, units::KG_PER_LB};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 fn number(s: &str) -> Option<f64> {
@@ -256,9 +256,8 @@ pub fn import(
         imported += 1;
     }
     if replace && rows > 0 && imported == 0 {
-        // Every row was rejected: most likely the wrong file. TypeScript
-        // would have cleared the account here; nothing is replaced instead.
-        // An empty file still clears it, as before.
+        // Every row was rejected: most likely the wrong file, so nothing is
+        // replaced. An empty file still clears the account.
         return Err(invalid(
             "No row in this file could be imported, so nothing was replaced.",
         ));

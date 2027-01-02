@@ -15,14 +15,11 @@
     "dev": "concurrently -n web,mobile -c cyan,magenta --kill-others --kill-signal SIGINT \"npm:dev:web\" \"npm:dev:mobile\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:ui": "vitest --ui",
     "engine:baseline": "vitest run --config scripts/engine/vitest.config.mts baseline",
     "engine:encoding-bench": "node scripts/engine/web-encoding-bench.mjs",
     "engine:operations": "cargo bench -p lift-engine --bench operations_bench && vitest run --config scripts/engine/vitest.config.mts operations",
     "engine:oracle": "node scripts/engine/units-oracle.ts",
-    "engine:fixtures": "vitest run --config scripts/engine/vitest.config.mts command-fixtures && vitest run --config scripts/engine/vitest.config.mts fixtures --exclude \"**/command-fixtures.test.ts\"",
-    "engine:wasm": "node scripts/engine/wasm-build.mjs",
-    "engine:integration": "vitest run --config scripts/engine/vitest.config.mts worker-integration"
+    "engine:fixtures": "vitest run --config scripts/engine/vitest.config.mts command-fixtures && vitest run --config scripts/engine/vitest.config.mts fixtures --exclude \"**/command-fixtures.test.ts\""
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

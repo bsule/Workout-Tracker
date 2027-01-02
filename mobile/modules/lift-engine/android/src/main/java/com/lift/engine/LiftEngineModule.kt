@@ -7,8 +7,6 @@ import com.lift.engine.generated.DatabaseFile
 import com.lift.engine.generated.NativeEngine
 import com.lift.engine.generated.describeSnapshot
 import com.lift.engine.generated.engineInfo
-import com.lift.engine.generated.exportLegacyFitnotes
-import com.lift.engine.generated.exportLegacyJson
 import com.lift.engine.generated.listBackupsFile
 import com.lift.engine.generated.readBackupsFile
 import com.lift.engine.generated.readDatabaseFile
@@ -85,8 +83,6 @@ class LiftEngineModule : Module() {
       mapOf("protocolVersion" to info.protocolVersion.toDouble(), "engineVersion" to info.engineVersion)
     }.runOnQueue(engineScope)
 
-    AsyncFunction("exportLegacyFitnotes") { snapshotJson: String, skeleton: ByteArray, now: String -> coded { exportLegacyFitnotes(snapshotJson, skeleton, now) } }.runOnQueue(captureScope)
-    AsyncFunction("exportLegacyJson") { snapshotJson: String, username: String, now: String -> coded { exportLegacyJson(snapshotJson, username, now) } }.runOnQueue(captureScope)
 
     AsyncFunction("describeSnapshot") { bytes: ByteArray ->
       coded { describeSnapshot(bytes) }?.let {
@@ -140,7 +136,6 @@ class LiftEngineModule : Module() {
       coded { active(id).acknowledgePush(version(generation), version(revision), expectedEtag, etag, now) }
     }.runOnQueue(engineScope)
     AsyncFunction("exportFitnotes") { id: String, skeleton: ByteArray, now: String -> coded { active(id).exportFitnotes(skeleton, now) } }.runOnQueue(captureScope)
-    AsyncFunction("parseAiPlan") { id: String, raw: String -> coded { active(id).parseAiPlan(raw) } }.runOnQueue(engineScope)
     AsyncFunction("exportJson") { id: String, username: String, now: String -> coded { active(id).exportJson(username, now) } }.runOnQueue(captureScope)
     AsyncFunction("close") { id: String ->
       val current = active(id)

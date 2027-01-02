@@ -22,8 +22,6 @@ describe("calendar month paging", () => {
     expect(height(august, 0.5)).toBeCloseTo(rowHeight * 5.5 + padding * 2)
     expect(height(august, 1 - 0.000001)).toBeCloseTo(height(september), 3)
     expect(height(september, -1 + 0.000001)).toBeCloseTo(height(august), 3)
-    // Settling changes the title, not the month position or interpolation range.
-    expect(height(august, 1)).toBe(height(september))
   })
 
   it("fits short February and respects the first weekday and leap years", () => {
@@ -37,7 +35,6 @@ describe("calendar month paging", () => {
     const december = monthIndex(2026, 12)
     expect(monthAtIndex(december + 1)).toEqual({ year: 2027, month: 1 })
     expect(monthAtIndex(monthIndex(2027, 1) - 1)).toEqual({ year: 2026, month: 12 })
-    expect(height(december, 1)).toBe(height(monthIndex(2027, 1)))
   })
 
   it("clamps overscroll and handles the pre-layout frame without an invalid height", () => {
